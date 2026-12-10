@@ -69,6 +69,7 @@ class Shot(BaseModel):
     sfx_url: Optional[str] = None
     image_url: Optional[str] = None
     visual_source: str = ""
+    visual_warning: str = ""
     word_timestamps: list[WordTimestamp] = Field(default_factory=list)
     status: Literal["draft", "generating", "ready", "error"] = "draft"
     error_message: str = ""
@@ -106,6 +107,7 @@ class Project(BaseModel):
         "assets_ready",
         "rendering",
         "completed",
+        "needs_review",
         "error",
     ] = "created"
     progress_percent: int = 0

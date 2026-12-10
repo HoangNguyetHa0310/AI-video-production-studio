@@ -313,7 +313,7 @@ async def generate_svg_illustration_for_shot(
     width: int = 1920,
     height: int = 1080,
     visual_style: str = "dark_historical_2d",
-) -> str:
+) -> tuple[str, bool]:
     sys_prompt = SVG_ARTIST_SYSTEM_PROMPT.replace("{W}", str(width)).replace("{H}", str(height))
     user_prompt = (
         f"Shot ID: {shot.shot_id}\n"
@@ -334,10 +334,10 @@ async def generate_svg_illustration_for_shot(
         start = cleaned.find("<svg")
         end = cleaned.rfind("</svg>")
         if start != -1 and end != -1:
-            return cleaned[start : end + 6]
+            return cleaned[start : end + 6], False
     except Exception:
         pass
-    return _procedural_fallback_svg(shot, width, height)
+    return _procedural_fallback_svg(shot, width, height), True
 
 
 async def check_llm_status() -> dict[str, Any]:

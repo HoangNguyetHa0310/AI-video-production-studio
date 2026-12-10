@@ -8,6 +8,7 @@ import subprocess
 import uuid
 import os
 import tempfile
+import re
 from pathlib import Path
 
 from backend.config import CHROME_BIN, FFMPEG_BIN, PROJECTS_DIR, ROOT_DIR, find_executable, get_settings
@@ -136,6 +137,50 @@ def _recompute_timeline_and_chapters(project: Project) -> None:
     project.seo.chapters = chapters
 
 
+def validate_storyboard(parsed: dict, raw_input: str = "", input_mode: str = "script") -> None:
+    shots = parsed.get("shots")
+    if not isinstance(shots, list) or not shots:
+        raise ValueError("Storyboard không có cảnh nào. Hãy thử lại hoặc kiểm tra kịch bản.")
+    ids = []
+    for index, shot in enumerate(shots, 1):
+        if not isinstance(shot, dict):
+            raise ValueError(f"Cảnh {index} không hợp lệ.")
+        for field in ("shot_id", "narration_en", "visual_description_vi", "shot_type"):
+            if not isinstance(shot.get(field), str) or not shot[field].strip():
+                raise ValueError(f"Cảnh {index} thiếu {field}.")
+        sid = shot["shot_id"].strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*", sid):
+            raise ValueError(f"Mã cảnh không hợp lệ: {sid}")
+        if sid in ids:
+            raise ValueError(f"Mã cảnh bị trùng: {sid}")
+        ids.append(sid)
+        kind = shot["shot_type"]
+        if kind not in ("2d_cinematic", "motion_graphic"):
+            raise ValueError(f"Cảnh {sid} có loại hình ảnh không hợp lệ.")
+        if kind == "2d_cinematic" and not str(shot.get("art_prompt_en") or "").strip():
+            raise ValueError(f"Cảnh {sid} thiếu prompt minh họa.")
+        if kind == "motion_graphic":
+            mg = shot.get("motion_graphic")
+            if not isinstance(mg, dict) or mg.get("template") not in ("naval_radar_map", "vintage_journal_quote", "data_stat_card"):
+                raise ValueError(f"Cảnh {sid} thiếu mẫu đồ họa hợp lệ.")
+            for key in ("bg_color", "accent_color"):
+                if mg.get(key) and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(mg[key])):
+                    raise ValueError(f"Cảnh {sid} có màu {key} không hợp lệ.")
+    # Only infer IDs from unambiguous Markdown table rows; free-form input varies widely.
+    if input_mode == "script":
+        rows = re.findall(r"(?m)^\s*\|\s*(?:\*\*)?([0-9]+\.[0-9]+)(?:\*\*)?\s*\|(.*)$", raw_input)
+        source_ids = [sid for sid, _ in rows]
+        if source_ids and source_ids != ids:
+            raise ValueError("Mã hoặc thứ tự cảnh không khớp bảng kịch bản đầu vào.")
+        for shot, (_, row) in zip(shots, rows):
+            colors = {color.lower() for color in re.findall(r"#[0-9a-fA-F]{6}\b", row)}
+            if colors and shot["shot_type"] == "motion_graphic":
+                graphic = shot["motion_graphic"]
+                actual = {str(graphic.get(k, "")).lower() for k in ("bg_color", "accent_color")}
+                if not colors.issubset(actual):
+                    raise ValueError(f"Cảnh {shot['shot_id']} chưa giữ đủ mã màu từ kịch bản.")
+
+
 async def step1_parse_storyboard(project_id: str) -> Project:
     project = load_project(project_id)
     project.status = "parsing"
@@ -149,6 +194,7 @@ async def step1_parse_storyboard(project_id: str) -> Project:
         input_mode=project.input_mode,
         visual_style=project.visual_style,
     )
+    validate_storyboard(parsed, project.raw_input, project.input_mode)
 
     project.title = parsed.get("title") or "Untitled Documentary"
     project.subtitle_en = parsed.get("subtitle_en") or ""
@@ -284,7 +330,7 @@ async def step2_generate_assets(project_id: str) -> Project:
             if shot.shot_type == "2d_cinematic":
                 img_path = assets_dir / f"shot_{slug}_{project.aspect_ratio.replace(':', 'x')}.png"
                 if not (shot.image_url and _local_asset(project, shot.image_url) and _local_asset(project, shot.image_url).exists()):
-                    _, source_name = await generate_visual_for_shot(
+                    _, source_name, shot.visual_warning = await generate_visual_for_shot(
                         shot=shot,
                         out_png=img_path,
                         aspect_ratio=project.aspect_ratio,
@@ -345,6 +391,31 @@ async def step2_generate_assets(project_id: str) -> Project:
     return save_project(project)
 
 
+def inspect_render(path: Path, ratio: str, duration: float, srt: Path, subtitles: bool) -> dict[str, str | bool]:
+    checks: dict[str, str | bool] = {
+        "file_ok": path.is_file() and path.stat().st_size > 0,
+        "subtitles_ok": not subtitles or (srt.is_file() and srt.stat().st_size > 0),
+        "video_ok": False, "audio_ok": False, "dimensions_ok": False, "duration_ok": False,
+    }
+    try:
+        probe = subprocess.run(
+            [find_executable("ffprobe", "/opt/homebrew/bin/ffprobe", "/usr/local/bin/ffprobe"), "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", str(path)],
+            check=True, capture_output=True, text=True, timeout=30,
+        )
+        data = json.loads(probe.stdout)
+        streams = data.get("streams", [])
+        video = next((s for s in streams if s.get("codec_type") == "video"), None)
+        checks["video_ok"] = video is not None
+        checks["audio_ok"] = any(s.get("codec_type") == "audio" for s in streams)
+        checks["dimensions_ok"] = bool(video and (video.get("width"), video.get("height")) == ((1080, 1920) if ratio == "9:16" else (1920, 1080)))
+        actual = float(data["format"]["duration"])
+        checks["duration_ok"] = abs(actual - duration) < 1.5
+        checks["rendered_duration_sec"] = f"{actual:.3f}"
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        checks["ffprobe_error"] = str(exc)
+    return checks
+
+
 async def _step3_render_video_unlocked(
     project_id: str,
     aspect_ratio: str | None = None,
@@ -377,9 +448,11 @@ async def _step3_render_video_unlocked(
             or not existing_image.exists()
             or expected_suffix not in existing_image.stem
         ):
+            if shot.review_status == "locked":
+                raise RuntimeError(f"Cảnh {shot.shot_id} đã khóa nhưng chưa có ảnh cho tỷ lệ {target_ratio}. Hãy mở khóa hoặc dùng tỷ lệ cũ.")
             slug = shot.shot_id.replace(".", "_").replace(" ", "_")
             img_path = assets_dir / f"shot_{slug}_{target_ratio.replace(':', 'x')}.png"
-            _, src_name = await generate_visual_for_shot(
+            _, src_name, shot.visual_warning = await generate_visual_for_shot(
                 shot=shot,
                 out_png=img_path,
                 aspect_ratio=target_ratio,
@@ -516,31 +589,17 @@ async def _step3_render_video_unlocked(
 
     await asyncio.to_thread(_mux_final)
 
-    # Lightweight post-render quality gate. Keep the render usable even when
-    # ffprobe is unavailable, but record the result for the UI and resume logic.
-    ffprobe = find_executable("ffprobe", "/opt/homebrew/bin/ffprobe", "/usr/local/bin/ffprobe")
-    try:
-        probe = subprocess.run(
-            [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(final_mp4)],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        rendered_duration = float(probe.stdout.strip())
-        project.quality_checks = {
-            "file_exists": final_mp4.exists(),
-            "duration_ok": abs(rendered_duration - project.total_duration_sec) < 1.5,
-            "rendered_duration_sec": f"{rendered_duration:.3f}",
-        }
-    except Exception as exc:
-        project.quality_checks = {"file_exists": final_mp4.exists(), "ffprobe_error": str(exc)}
+    project.quality_checks = inspect_render(final_mp4, target_ratio, project.total_duration_sec, exports_dir / "subtitles_en.srt", subs_on)
 
     ts_bust = int(dt.datetime.now().timestamp())
     project.outputs[target_ratio] = f"/media/{project.id}/exports/{final_mp4.name}?v={ts_bust}"
-    project.status = "completed"
-    _set_stage(project, "completed", f"Hoàn tất! Video {target_ratio} ({project.total_duration_sec:.1f}s) đã sẵn sàng phát & tải về.")
+    warnings = any(s.visual_warning for s in project.shots)
+    passed = all(value for key, value in project.quality_checks.items() if key.endswith("_ok"))
+    project.status = "needs_review" if not passed or warnings else "completed"
+    message = "Video đã xuất; cần kiểm tra chất lượng hoặc ảnh dự phòng." if project.status == "needs_review" else f"Hoàn tất! Video {target_ratio} ({project.total_duration_sec:.1f}s) đã sẵn sàng phát & tải về."
+    _set_stage(project, project.status, message)
     project.progress_percent = 100
-    project.progress_message = f"Hoàn tất! Video {target_ratio} ({project.total_duration_sec:.1f}s) đã sẵn sàng phát & tải về."
+    project.progress_message = message
     return save_project(project)
 
 
@@ -604,7 +663,7 @@ async def regenerate_shot_asset(
 
     if target in ("visual", "all") and shot.shot_type == "2d_cinematic":
         img_path = assets_dir / f"shot_{slug}_{project.aspect_ratio.replace(':', 'x')}_{nonce}.png"
-        _, src_name = await generate_visual_for_shot(
+        _, src_name, shot.visual_warning = await generate_visual_for_shot(
             shot=shot,
             out_png=img_path,
             aspect_ratio=project.aspect_ratio,

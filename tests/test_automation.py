@@ -1,0 +1,80 @@
+import asyncio
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+from fastapi import HTTPException
+from backend import main
+from backend.models import Project
+from backend.services.pipeline import inspect_render, validate_storyboard
+from backend.services.llm_director import generate_svg_illustration_for_shot
+from backend.models import Shot
+
+
+def valid_shot(shot_id="1.1"):
+    return {"shot_id": shot_id, "narration_en": "A story", "visual_description_vi": "Cảnh biển",
+            "shot_type": "2d_cinematic", "art_prompt_en": "A ship at sea"}
+
+
+class ValidationTests(unittest.TestCase):
+    def test_rejects_missing_and_duplicate_shots(self):
+        for data in ({"shots": []}, {"shots": [valid_shot(), valid_shot()]},
+                     {"shots": [{**valid_shot(), "narration_en": ""}]}):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                validate_storyboard(data)
+
+    def test_rejects_missing_source_shot_and_invalid_graphic(self):
+        source = "| **1.1** | a |\n| **1.2** | b |"
+        with self.assertRaises(ValueError):
+            validate_storyboard({"shots": [valid_shot()]}, source)
+        graphic = {**valid_shot(), "shot_type": "motion_graphic", "motion_graphic": {"template": "naval_radar_map", "bg_color": "red"}}
+        with self.assertRaises(ValueError):
+            validate_storyboard({"shots": [graphic]})
+        graphic["motion_graphic"]["bg_color"] = "#081B29"
+        with self.assertRaises(ValueError):
+            validate_storyboard({"shots": [graphic]}, "| **1.1** | `#F2EAD3` |")
+
+    def test_render_probe_checks_streams_and_dimensions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            video = Path(directory) / "test.mp4"
+            srt = Path(directory) / "test.srt"
+            video.write_bytes(b"video")
+            srt.write_text("subtitle")
+            probe = unittest.mock.Mock(stdout=json.dumps({"format": {"duration": "10"}, "streams": [
+                {"codec_type": "video", "width": 1920, "height": 1080}, {"codec_type": "audio"}]}))
+            with patch("backend.services.pipeline.subprocess.run", return_value=probe):
+                checks = inspect_render(video, "16:9", 10, srt, True)
+            self.assertTrue(all(v for k, v in checks.items() if k.endswith("_ok")))
+            with patch("backend.services.pipeline.subprocess.run", side_effect=FileNotFoundError("ffprobe")):
+                checks = inspect_render(video, "16:9", 10, srt, True)
+            self.assertFalse(checks["video_ok"])
+            self.assertIn("ffprobe_error", checks)
+
+
+class RecoveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_svg_fallback_is_identified(self):
+        with patch("backend.services.llm_director.call_claude_llm", new_callable=AsyncMock, side_effect=RuntimeError("offline")):
+            svg, fallback = await generate_svg_illustration_for_shot(Shot(shot_id="1.1"))
+        self.assertTrue(fallback)
+        self.assertIn("<svg", svg)
+
+    async def test_interrupted_projects_are_recoverable(self):
+        project = Project(id="test", title="Test", status="rendering")
+        with patch.object(main, "list_all_projects", return_value=[project]), patch.object(main, "save_project") as save:
+            await main.mark_interrupted_projects()
+        self.assertEqual(project.status, "error")
+        self.assertIn("Tiếp tục", project.progress_message)
+        save.assert_called_once_with(project)
+
+    async def test_duplicate_jobs_blocked_and_reservation_released(self):
+        main.reserve_project("test")
+        try:
+            with self.assertRaises(HTTPException) as raised:
+                main.reserve_project("test")
+            self.assertEqual(raised.exception.status_code, 409)
+            await main.run_reserved("test", AsyncMock())
+            self.assertNotIn("test", main._active_projects)
+        finally:
+            main._active_projects.discard("test")

@@ -31,6 +31,41 @@ app = FastAPI(
     version="1.0.0",
 )
 
+# Reservations are process-local; run this local app with one worker.
+_active_projects: set[str] = set()
+
+
+@app.on_event("startup")
+async def mark_interrupted_projects() -> None:
+    for project in list_all_projects():
+        if project.status in ("created", "parsing", "generating_assets", "rendering"):
+            project.status = "error"
+            project.progress_message = "Tác vụ bị gián đoạn khi ứng dụng dừng. Bấm Tiếp tục để khôi phục từ checkpoint."
+            save_project(project)
+
+
+def reserve_project(project_id: str) -> None:
+    if project_id in _active_projects:
+        raise HTTPException(status_code=409, detail="Dự án đang xử lý; hãy đợi tác vụ hiện tại hoàn thành.")
+    _active_projects.add(project_id)
+
+
+async def run_reserved(project_id: str, operation, *args, **kwargs) -> None:
+    try:
+        await operation(project_id, *args, **kwargs)
+    except Exception as exc:
+        project = load_project(project_id)
+        project.status = "error"
+        project.progress_message = f"Lỗi xử lý: {exc}"
+        save_project(project)
+    finally:
+        _active_projects.discard(project_id)
+
+
+def ensure_not_busy(project_id: str) -> None:
+    if project_id in _active_projects:
+        raise HTTPException(status_code=409, detail="Dự án đang xử lý; hãy đợi tác vụ hiện tại hoàn thành.")
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin.strip() for origin in os.getenv("CORS_ORIGINS", "").split(",") if origin.strip()] or ["http://127.0.0.1:8000", "http://localhost:8000"],
@@ -149,10 +184,9 @@ async def api_create_project(req: CreateProjectRequest, background_tasks: Backgr
         subtitles_enabled=req.subtitles_enabled,
     )
 
-    if req.auto_run_full_pipeline:
-        background_tasks.add_task(run_full_production_pipeline, proj.id)
-    else:
-        background_tasks.add_task(step1_parse_storyboard, proj.id)
+    reserve_project(proj.id)
+    operation = run_full_production_pipeline if req.auto_run_full_pipeline else step1_parse_storyboard
+    background_tasks.add_task(run_reserved, proj.id, operation)
 
     return proj.model_dump()
 
@@ -160,7 +194,8 @@ async def api_create_project(req: CreateProjectRequest, background_tasks: Backgr
 @app.post("/api/projects/{project_id}/generate-assets")
 async def api_generate_assets(project_id: str, background_tasks: BackgroundTasks) -> dict:
     proj = load_project(project_id)
-    background_tasks.add_task(step2_generate_assets, project_id)
+    reserve_project(project_id)
+    background_tasks.add_task(run_reserved, project_id, step2_generate_assets)
     return proj.model_dump()
 
 
@@ -168,37 +203,27 @@ async def api_generate_assets(project_id: str, background_tasks: BackgroundTasks
 async def api_resume_project(project_id: str, background_tasks: BackgroundTasks) -> dict:
     """Resume from the last durable pipeline checkpoint."""
     proj = load_project(project_id)
-    background_tasks.add_task(run_full_production_pipeline, project_id)
+    reserve_project(project_id)
+    background_tasks.add_task(run_reserved, project_id, run_full_production_pipeline)
     return proj.model_dump()
 
 
 @app.post("/api/projects/{project_id}/render")
 async def api_render_project(project_id: str, req: RenderRequest, background_tasks: BackgroundTasks) -> dict:
     proj = load_project(project_id)
+    reserve_project(project_id)
     proj.status = "rendering"
     proj.progress_percent = 70
     proj.progress_message = f"Đang khởi động kết xuất video {req.aspect_ratio or proj.aspect_ratio}..."
     save_project(proj)
 
-    async def _safe_render() -> None:
-        try:
-            await step3_render_video(
-                project_id=project_id,
-                aspect_ratio=req.aspect_ratio,
-                subtitles_enabled=req.subtitles_enabled,
-            )
-        except Exception as exc:
-            p = load_project(project_id)
-            p.status = "error"
-            p.progress_message = f"Lỗi render: {exc}"
-            save_project(p)
-
-    background_tasks.add_task(_safe_render)
+    background_tasks.add_task(run_reserved, project_id, step3_render_video, aspect_ratio=req.aspect_ratio, subtitles_enabled=req.subtitles_enabled)
     return proj.model_dump()
 
 
 @app.put("/api/projects/{project_id}/shots/{shot_id}")
 async def api_update_shot(project_id: str, shot_id: str, req: UpdateShotRequest) -> dict:
+    ensure_not_busy(project_id)
     proj = load_project(project_id)
     shot = next((s for s in proj.shots if s.shot_id == shot_id), None)
     if not shot:
@@ -225,6 +250,7 @@ async def api_update_shot(project_id: str, shot_id: str, req: UpdateShotRequest)
 
 @app.post("/api/projects/{project_id}/shots/{shot_id}/review")
 async def api_review_shot(project_id: str, shot_id: str, req: ReviewShotRequest) -> dict:
+    ensure_not_busy(project_id)
     proj = load_project(project_id)
     shot = next((s for s in proj.shots if s.shot_id == shot_id), None)
     if not shot:
@@ -243,11 +269,14 @@ async def api_review_shot(project_id: str, shot_id: str, req: ReviewShotRequest)
 
 @app.post("/api/projects/{project_id}/shots/{shot_id}/regenerate")
 async def api_regenerate_shot(project_id: str, shot_id: str, target: str = "visual") -> dict:
+    reserve_project(project_id)
     try:
         proj = await regenerate_shot_asset(project_id=project_id, shot_id=shot_id, target=target)
         return proj.model_dump()
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+    finally:
+        _active_projects.discard(project_id)
 
 
 @app.get("/")

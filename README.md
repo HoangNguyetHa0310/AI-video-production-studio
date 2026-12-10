@@ -29,6 +29,12 @@ export MLX_WHISPER_MODEL=mlx-community/whisper-small-mlx
 
 Nếu MLX Whisper chưa cài hoặc model chưa tải, hệ thống tự quay về Edge-TTS WordBoundary và phân bổ thời gian dự phòng.
 
+Storyboard được kiểm tra trước khi tạo tài nguyên; bảng Markdown có mã cảnh được đối chiếu thứ tự và màu đồ họa. Ảnh từ nguồn dự phòng có cảnh báo ở từng cảnh. Sau khi xuất, ứng dụng kiểm tra tệp, hình, âm thanh, kích thước, thời lượng và tệp SRT nếu bật phụ đề; trạng thái **Cần kiểm tra** cho biết có kiểm tra chưa đạt hoặc ảnh dự phòng. Hãy xem và nghe video trước khi xuất bản.
+
+Nếu server bị dừng giữa chừng, mở lại ứng dụng và bấm **Tiếp tục từ checkpoint**. Chỉ chạy một worker server: cơ chế ngăn các tác vụ trùng cho cùng dự án hoạt động trong một tiến trình, không phải hàng đợi phân tán.
+
+Kiểm tra offline: `.venv/bin/python -m unittest discover -s tests -v` và `npx tsc --noEmit`. GitHub Actions chạy các kiểm tra này khi push hoặc mở pull request; chúng không gọi API hay đánh giá chất lượng hình ảnh/giọng đọc thực tế.
+
 ## 🚀 Cách khởi động nhanh (Chỉ 1 lệnh)
 
 ```bash

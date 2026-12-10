@@ -118,6 +118,7 @@ async function refreshProjectList(autoSelectLatest = false) {
     assets_ready: 'Chờ render',
     rendering: 'Đang kết xuất MP4...',
     completed: '✅ Hoàn tất',
+    needs_review: '⚠️ Cần kiểm tra',
     error: '⚠️ Lỗi',
   };
 
@@ -205,8 +206,12 @@ async function fetchAndRenderProject() {
   el('progressPercentText').innerText = `${p.progress_percent || 0}%`;
   el('progressBarFill').style.width = `${p.progress_percent || 0}%`;
   el('progressMessageText').innerText = p.progress_message || '';
-  el('progressStatusTitle').innerText =
-    p.status === 'error' ? '⚠️ Xảy ra lỗi khi xử lý' : '⚙️ Dây chuyền AI đang sản xuất tự động...';
+  el('progressStatusTitle').innerText = p.status === 'error' ? '⚠️ Xảy ra lỗi khi xử lý' :
+    p.status === 'needs_review' ? '⚠️ Video cần kiểm tra' : '⚙️ Dây chuyền AI đang sản xuất tự động...';
+  if (p.status === 'needs_review') {
+    const failed = Object.entries(p.quality_checks || {}).filter(([key, value]) => key.endsWith('_ok') && !value).map(([key]) => key);
+    if (failed.length) el('progressMessageText').innerText += ` Kiểm tra chưa đạt: ${failed.join(', ')}.`;
+  }
   if (el('resumeProjectBtn')) {
     el('resumeProjectBtn').classList.toggle('hidden', !['error', 'ready_to_generate', 'assets_ready'].includes(p.status));
   }
@@ -311,6 +316,7 @@ function renderShotCards(p) {
           <div style="font-size:12px; color:var(--text-muted);">
             <strong>🇻🇳 Nghĩa gốc:</strong> ${escapeHtml(s.narration_vi)}
           </div>
+          ${s.visual_warning ? `<div style="font-size:12px;color:#fbbf24;">⚠️ ${escapeHtml(s.visual_warning)}</div>` : ''}
           ${
             s.voice_url
               ? `<audio controls preload="none" src="${s.voice_url}" style="width:100%; height:32px;"></audio>`

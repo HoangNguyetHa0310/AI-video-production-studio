@@ -128,7 +128,7 @@ async def generate_visual_for_shot(
     visual_style: str = "dark_historical_2d",
     visual_provider: str = "auto",
     variation_nonce: int = 0,
-) -> tuple[Path, str]:
+) -> tuple[Path, str, str]:
     """
     Generates 1080p 2D artwork for a `2d_cinematic` shot using a resilient multi-tier cascade:
       1. Google Imagen 3 (if GEMINI_API_KEY configured & provider != svg_2d)
@@ -141,34 +141,38 @@ async def generate_visual_for_shot(
     settings = get_settings()
     prompt = shot.art_prompt_en or shot.visual_description_vi
     seed = int(hashlib.md5(f"{shot.shot_id}-{variation_nonce}".encode()).hexdigest()[:6], 16)
+    failed: list[str] = []
 
     if visual_provider != "svg_2d":
         if settings.gemini_api_key:
             try:
                 img_bytes = await _try_gemini_imagen(prompt, width, height, settings.gemini_api_key)
                 if img_bytes:
-                    return _save_and_upscale_image(img_bytes, out_png, width, height), "gemini_imagen3"
+                    return _save_and_upscale_image(img_bytes, out_png, width, height), "gemini_imagen3", ""
             except Exception:
                 pass
+            failed.append("Gemini Imagen")
 
         if settings.fal_key:
             try:
                 img_bytes = await _try_fal_flux(prompt, width, height, settings.fal_key)
                 if img_bytes:
-                    return _save_and_upscale_image(img_bytes, out_png, width, height), "fal_flux_schnell"
+                    return _save_and_upscale_image(img_bytes, out_png, width, height), "fal_flux_schnell", _fallback_warning(failed)
             except Exception:
                 pass
+            failed.append("fal.ai")
 
         if visual_provider in ("auto", "ai_image"):
             try:
                 img_bytes = await _try_free_pollinations_flux(prompt, width, height, seed=seed)
                 if img_bytes:
-                    return _save_and_upscale_image(img_bytes, out_png, width, height), "flux_2d_free"
+                    return _save_and_upscale_image(img_bytes, out_png, width, height), "flux_2d_free", _fallback_warning(failed)
             except Exception:
                 pass
+            failed.append("Pollinations")
 
     # Guaranteed high-precision 2D Graphic-Novel Vector Illustration via Claude + Chrome 1080p
-    svg_code = await generate_svg_illustration_for_shot(
+    svg_code, procedural = await generate_svg_illustration_for_shot(
         shot=shot,
         width=width,
         height=height,
@@ -178,4 +182,13 @@ async def generate_visual_for_shot(
     out_svg.parent.mkdir(parents=True, exist_ok=True)
     out_svg.write_text(svg_code, encoding="utf-8")
     _rasterize_svg_to_png(svg_code, out_png, width, height)
-    return out_png, "claude_2d_vector"
+    warning = _fallback_warning(failed)
+    if procedural:
+        warning = (warning + " " if warning else "") + "Không tạo được SVG bằng LLM; đang dùng hình minh họa dự phòng đơn giản."
+    return out_png, "procedural_svg" if procedural else "claude_2d_vector", warning
+
+
+def _fallback_warning(failed: list[str]) -> str:
+    if not failed:
+        return ""
+    return "Không nhận được ảnh hợp lệ từ " + ", ".join(failed) + "; đã dùng nguồn dự phòng. Kiểm tra kết nối, khóa hoặc trạng thái dịch vụ."
