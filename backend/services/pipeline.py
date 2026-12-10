@@ -1,0 +1,634 @@
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import json
+import shutil
+import subprocess
+import uuid
+import os
+import tempfile
+from pathlib import Path
+
+from backend.config import FFMPEG_BIN, PROJECTS_DIR, ROOT_DIR, find_executable
+from backend.models import MotionGraphicSpec, Project, SeoMetadata, Shot
+from backend.services.llm_director import build_storyboard_from_input
+from backend.services.sfx_engine import build_master_soundtrack, synthesize_sfx_for_shot
+from backend.services.visual_engine import generate_visual_for_shot
+from backend.services.voice_engine import export_srt_subtitles, synthesize_voiceover_for_shot
+
+
+_SAVE_LOCK = asyncio.Lock()
+
+
+def _now_iso() -> str:
+    return dt.datetime.now().isoformat(timespec="seconds")
+
+
+def project_dir(project_id: str) -> Path:
+    return PROJECTS_DIR / project_id
+
+
+def save_project(project: Project) -> Project:
+    pdir = project_dir(project.id)
+    pdir.mkdir(parents=True, exist_ok=True)
+    project.updated_at = _now_iso()
+    # Atomic replace prevents a partially written project after a crash.
+    payload = project.model_dump_json(indent=2)
+    fd, tmp_name = tempfile.mkstemp(prefix="project.", suffix=".json", dir=pdir)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, pdir / "project.json")
+    finally:
+        Path(tmp_name).unlink(missing_ok=True)
+    return project
+
+
+async def _save_project_async(project: Project) -> None:
+    async with _SAVE_LOCK:
+        save_project(project)
+
+
+def _set_stage(project: Project, stage: str, message: str | None = None) -> None:
+    project.pipeline_stage = stage
+    project.stage_history.append({"stage": stage, "at": _now_iso()})
+    if message:
+        project.progress_message = message
+
+
+def _local_asset(project: Project, url: str | None) -> Path | None:
+    if not url:
+        return None
+    clean = url.split("?", 1)[0]
+    name = Path(clean).name
+    parent = "exports" if "/exports/" in clean else "assets"
+    return project_dir(project.id) / parent / name
+
+
+def load_project(project_id: str) -> Project:
+    pfile = project_dir(project_id) / "project.json"
+    if not pfile.exists():
+        raise FileNotFoundError(f"Không tìm thấy project {project_id}")
+    return Project.model_validate_json(pfile.read_text(encoding="utf-8"))
+
+
+def list_all_projects() -> list[Project]:
+    items: list[Project] = []
+    if not PROJECTS_DIR.exists():
+        return items
+    for sub in PROJECTS_DIR.iterdir():
+        pfile = sub / "project.json"
+        if sub.is_dir() and pfile.exists():
+            try:
+                items.append(Project.model_validate_json(pfile.read_text(encoding="utf-8")))
+            except Exception:
+                continue
+    items.sort(key=lambda x: x.created_at, reverse=True)
+    return items
+
+
+def create_project_record(
+    raw_input: str,
+    input_mode: str = "script",
+    aspect_ratio: str = "16:9",
+    voice_id: str = "en-US-ChristopherNeural",
+    visual_style: str = "dark_historical_2d",
+    visual_provider: str = "auto",
+    subtitles_enabled: bool = True,
+) -> Project:
+    pid = dt.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
+    now = _now_iso()
+    proj = Project(
+        id=pid,
+        title="Dự án Video AI mới",
+        input_mode=input_mode,  # type: ignore[arg-type]
+        raw_input=raw_input,
+        aspect_ratio=aspect_ratio,  # type: ignore[arg-type]
+        voice_id=voice_id,
+        visual_style=visual_style,
+        visual_provider=visual_provider,  # type: ignore[arg-type]
+        subtitles_enabled=subtitles_enabled,
+        status="created",
+        progress_percent=2,
+        progress_message="Đã khởi tạo dự án...",
+        created_at=now,
+        updated_at=now,
+    )
+    return save_project(proj)
+
+
+def _recompute_timeline_and_chapters(project: Project) -> None:
+    cursor = 0.0
+    chapters: list[str] = []
+    for shot in project.shots:
+        shot.start_sec = round(cursor, 2)
+        shot.end_sec = round(cursor + shot.duration_sec, 2)
+        mm = int(shot.start_sec) // 60
+        ss = int(shot.start_sec) % 60
+        snippet = " ".join(shot.narration_en.split()[:6]).rstrip(".,;:")
+        chapters.append(f"{mm:02d}:{ss:02d} — Shot {shot.shot_id}: {snippet}...")
+        cursor = shot.end_sec
+    project.total_duration_sec = round(cursor, 2)
+    project.seo.chapters = chapters
+
+
+async def step1_parse_storyboard(project_id: str) -> Project:
+    project = load_project(project_id)
+    project.status = "parsing"
+    project.progress_percent = 8
+    project.progress_message = "Đạo diễn AI (Claude Sonnet 5.5) đang bóc tách phân cảnh & chuyển thể Tiếng Anh..."
+    _set_stage(project, "parse", project.progress_message)
+    save_project(project)
+
+    parsed = await build_storyboard_from_input(
+        raw_input=project.raw_input,
+        input_mode=project.input_mode,
+        visual_style=project.visual_style,
+    )
+
+    project.title = parsed.get("title") or "Untitled Documentary"
+    project.subtitle_en = parsed.get("subtitle_en") or ""
+
+    shots: list[Shot] = []
+    for idx, sdata in enumerate(parsed.get("shots", []), start=1):
+        mg_raw = sdata.get("motion_graphic") or {}
+        mg = MotionGraphicSpec(
+            template=mg_raw.get("template") if mg_raw.get("template") in ("naval_radar_map", "vintage_journal_quote", "data_stat_card") else "none",
+            bg_color=mg_raw.get("bg_color") or "#081B29",
+            accent_color=mg_raw.get("accent_color") or "#C93B2B",
+            headline=mg_raw.get("headline") or "",
+            subheadline=mg_raw.get("subheadline") or "",
+            quote_text=mg_raw.get("quote_text") or "",
+            attribution=mg_raw.get("attribution") or "",
+            telemetry_label=mg_raw.get("telemetry_label") or "",
+            coordinates=mg_raw.get("coordinates") or "",
+            stat_value=mg_raw.get("stat_value") or "",
+        )
+        shot_type = sdata.get("shot_type") if sdata.get("shot_type") in ("2d_cinematic", "motion_graphic") else "2d_cinematic"
+        if mg.template != "none":
+            shot_type = "motion_graphic"
+
+        cam = sdata.get("camera_motion", "slow_zoom_in")
+        valid_cams = {
+            "shake_push_in",
+            "split_pan_down_up",
+            "topdown_zoom_out",
+            "closeup_pan",
+            "birdseye_descend",
+            "orbital_dissolve",
+            "macro_tilt",
+            "establishing_pan_right",
+            "slow_zoom_in",
+        }
+        if cam not in valid_cams:
+            cam = "slow_zoom_in"
+
+        vfx = sdata.get("atmosphere_vfx", "none")
+        valid_vfx = {"explosion_fire", "underwater_abyss", "dawn_glare", "ocean_sharks", "sunny_ocean", "dust_motes", "none"}
+        if vfx not in valid_vfx:
+            vfx = "none"
+
+        shots.append(
+            Shot(
+                shot_id=str(sdata.get("shot_id") or f"1.{idx}"),
+                timing_hint=str(sdata.get("timing_hint") or ""),
+                narration_vi=str(sdata.get("narration_vi") or ""),
+                narration_en=str(sdata.get("narration_en") or ""),
+                visual_description_vi=str(sdata.get("visual_description_vi") or ""),
+                shot_type=shot_type,  # type: ignore[arg-type]
+                art_prompt_en=str(sdata.get("art_prompt_en") or ""),
+                atmosphere_vfx=vfx,  # type: ignore[arg-type]
+                camera_motion=cam,  # type: ignore[arg-type]
+                camera_description_vi=str(sdata.get("camera_description_vi") or ""),
+                sfx_description_vi=str(sdata.get("sfx_description_vi") or ""),
+                sfx_tags=[str(t) for t in (sdata.get("sfx_tags") or ["night_waves"])],
+                motion_graphic=mg,
+            )
+        )
+
+    seo_raw = parsed.get("seo") or {}
+    project.seo = SeoMetadata(
+        youtube_title=str(seo_raw.get("youtube_title") or project.title),
+        youtube_description=str(seo_raw.get("youtube_description") or ""),
+        tiktok_caption=str(seo_raw.get("tiktok_caption") or ""),
+        facebook_caption=str(seo_raw.get("facebook_caption") or ""),
+        hashtags=[str(h) for h in (seo_raw.get("hashtags") or [])],
+    )
+    project.shots = shots
+    _recompute_timeline_and_chapters(project)
+    project.status = "ready_to_generate"
+    project.progress_percent = 20
+    project.progress_message = f"Đã tách thành công {len(shots)} phân cảnh điện ảnh."
+    return save_project(project)
+
+
+async def step2_generate_assets(project_id: str) -> Project:
+    project = load_project(project_id)
+    pdir = project_dir(project_id)
+    assets_dir = pdir / "assets"
+    exports_dir = pdir / "exports"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    exports_dir.mkdir(parents=True, exist_ok=True)
+
+    project.status = "generating_assets"
+    project.progress_percent = 24
+    project.progress_message = "Đang thu âm giọng đọc Tiếng Anh, hiệu ứng SFX và vẽ tranh 2D cho từng cảnh..."
+    _set_stage(project, "assets", project.progress_message)
+    save_project(project)
+
+    sem = asyncio.Semaphore(3)
+    total_shots = max(1, len(project.shots))
+    completed_count = 0
+
+    async def _process_one_shot(idx: int, shot: Shot) -> None:
+        nonlocal completed_count
+        async with sem:
+            if shot.review_status == "locked":
+                return
+            shot.status = "generating"
+            shot.error_message = ""
+            shot.generation_attempt += 1
+            slug = shot.shot_id.replace(".", "_").replace(" ", "_")
+
+            # 1. Voiceover + Word-level timestamps
+            vo_path = assets_dir / f"shot_{slug}_voice.mp3"
+            if shot.voice_url and _local_asset(project, shot.voice_url) and _local_asset(project, shot.voice_url).exists():
+                vo_dur = shot.duration_sec - 0.95
+            else:
+                vo_dur, words = await synthesize_voiceover_for_shot(
+                    text=shot.narration_en,
+                    voice_id=project.voice_id,
+                    out_audio_path=vo_path,
+                )
+                shot.duration_sec = round(max(5.5, vo_dur + 0.95), 2)
+                shot.voice_url = f"/media/{project.id}/assets/{vo_path.name}"
+                shot.word_timestamps = words
+
+            # 2. Procedural Studio SFX stem
+            sfx_path = assets_dir / f"shot_{slug}_sfx.wav"
+            if not (shot.sfx_url and _local_asset(project, shot.sfx_url) and _local_asset(project, shot.sfx_url).exists()):
+                await asyncio.to_thread(
+                    synthesize_sfx_for_shot,
+                    shot.sfx_tags,
+                    shot.duration_sec,
+                    sfx_path,
+                    idx * 53 + 17,
+                )
+                shot.sfx_url = f"/media/{project.id}/assets/{sfx_path.name}"
+
+            # 3. 2D Illustration if shot_type == 2d_cinematic
+            if shot.shot_type == "2d_cinematic":
+                img_path = assets_dir / f"shot_{slug}_{project.aspect_ratio.replace(':', 'x')}.png"
+                if not (shot.image_url and _local_asset(project, shot.image_url) and _local_asset(project, shot.image_url).exists()):
+                    _, source_name = await generate_visual_for_shot(
+                        shot=shot,
+                        out_png=img_path,
+                        aspect_ratio=project.aspect_ratio,
+                        visual_style=project.visual_style,
+                        visual_provider=project.visual_provider,
+                    )
+                    shot.image_url = f"/media/{project.id}/assets/{img_path.name}"
+                    shot.visual_source = source_name
+            else:
+                shot.visual_source = f"remotion_{shot.motion_graphic.template}"
+
+            shot.status = "ready"
+            shot.review_status = "review"
+            shot.asset_manifest = {
+                "voice": shot.voice_url or "",
+                "sfx": shot.sfx_url or "",
+                "image": shot.image_url or "",
+            }
+            completed_count += 1
+            project.progress_percent = 24 + int((completed_count / total_shots) * 42)
+            project.progress_message = (
+                f"Đã tạo xong tài nguyên cảnh {shot.shot_id} ({completed_count}/{total_shots})..."
+            )
+            await _save_project_async(project)
+
+    results = await asyncio.gather(*[_process_one_shot(i, s) for i, s in enumerate(project.shots)], return_exceptions=True)
+    failures = [str(r) for r in results if isinstance(r, Exception)]
+    if failures:
+        for shot, result in zip(project.shots, results):
+            if isinstance(result, Exception):
+                shot.status = "error"
+                shot.error_message = str(result)
+        project.status = "error"
+        project.pipeline_stage = "assets_failed"
+        project.progress_message = f"Lỗi ở {len(failures)} cảnh. Bạn có thể chạy lại pipeline để tiếp tục từ asset còn thiếu."
+        return save_project(project)
+
+    _recompute_timeline_and_chapters(project)
+
+    # Export SRT Subtitles
+    srt_path = exports_dir / "subtitles_en.srt"
+    export_srt_subtitles(project.shots, srt_path)
+    project.outputs["srt"] = f"/media/{project.id}/exports/{srt_path.name}"
+
+    # Save Thumbnail from first 2D shot
+    first_img_shot = next((s for s in project.shots if s.image_url), None)
+    if first_img_shot and first_img_shot.image_url:
+        src_img = assets_dir / Path(first_img_shot.image_url).name
+        if src_img.exists():
+            thumb_path = exports_dir / "thumbnail.png"
+            shutil.copyfile(src_img, thumb_path)
+            project.outputs["thumbnail"] = f"/media/{project.id}/exports/{thumb_path.name}"
+
+    project.status = "assets_ready"
+    _set_stage(project, "review", "Tài nguyên đã sẵn sàng. Hãy duyệt/khóa các shot trước khi render.")
+    project.progress_percent = 68
+    project.progress_message = "Tất cả giọng đọc, tranh 2D, đồ họa động & SFX đã sẵn sàng kết xuất!"
+    return save_project(project)
+
+
+async def step3_render_video(
+    project_id: str,
+    aspect_ratio: str | None = None,
+    subtitles_enabled: bool | None = None,
+) -> Project:
+    project = load_project(project_id)
+    target_ratio = aspect_ratio or project.aspect_ratio
+    subs_on = project.subtitles_enabled if subtitles_enabled is None else subtitles_enabled
+
+    pdir = project_dir(project_id)
+    assets_dir = pdir / "assets"
+    exports_dir = pdir / "exports"
+    work_dir = pdir / "work"
+    exports_dir.mkdir(parents=True, exist_ok=True)
+    work_dir.mkdir(parents=True, exist_ok=True)
+
+    project.status = "rendering"
+    project.progress_percent = 72
+    project.progress_message = f"Đang hòa âm Master Soundtrack (-15 LUFS + Audio Ducking) cho bản {target_ratio}..."
+    _set_stage(project, "render", project.progress_message)
+    save_project(project)
+
+    # Ensure any 2d_cinematic shot has artwork if rendering a new aspect ratio
+    for shot in project.shots:
+        expected_suffix = target_ratio.replace(":", "x")
+        existing_image = _local_asset(project, shot.image_url)
+        if shot.shot_type == "2d_cinematic" and (
+            not shot.image_url
+            or not existing_image
+            or not existing_image.exists()
+            or expected_suffix not in existing_image.stem
+        ):
+            slug = shot.shot_id.replace(".", "_").replace(" ", "_")
+            img_path = assets_dir / f"shot_{slug}_{target_ratio.replace(':', 'x')}.png"
+            _, src_name = await generate_visual_for_shot(
+                shot=shot,
+                out_png=img_path,
+                aspect_ratio=target_ratio,
+                visual_style=project.visual_style,
+                visual_provider=project.visual_provider,
+            )
+            shot.image_url = f"/media/{project.id}/assets/{img_path.name}"
+            shot.visual_source = src_name
+
+    _recompute_timeline_and_chapters(project)
+
+    # 1. Build Master Audio Track (VO + Foley SFX + Dark Documentary Score + Audio Ducking)
+    shot_timings = []
+    for shot in project.shots:
+        vo_file = assets_dir / Path(shot.voice_url).name if shot.voice_url else None
+        sfx_file = assets_dir / Path(shot.sfx_url).name if shot.sfx_url else None
+        shot_timings.append(
+            {
+                "start_sec": shot.start_sec,
+                "duration_sec": shot.duration_sec,
+                "voice_path": vo_file,
+                "sfx_path": sfx_file,
+            }
+        )
+
+    master_wav = work_dir / "master_soundtrack.wav"
+    await asyncio.to_thread(
+        build_master_soundtrack,
+        shot_timings,
+        project.total_duration_sec,
+        work_dir,
+        master_wav,
+    )
+
+    project.progress_percent = 80
+    project.progress_message = f"Đang render khung hình chuyển động Remotion 1080p ({target_ratio})..."
+    save_project(project)
+
+    # 2. Build Remotion JSON Props
+    remotion_shots = []
+    for shot in project.shots:
+        rel_asset = None
+        if shot.image_url:
+            img_name = Path(shot.image_url).name
+            rel_asset = f"{project.id}/assets/{img_name}"
+        remotion_shots.append(
+            {
+                "shot_id": shot.shot_id,
+                "timing_hint": shot.timing_hint,
+                "narration_vi": shot.narration_vi,
+                "narration_en": shot.narration_en,
+                "visual_description_vi": shot.visual_description_vi,
+                "shot_type": shot.shot_type,
+                "art_prompt_en": shot.art_prompt_en,
+                "atmosphere_vfx": shot.atmosphere_vfx,
+                "camera_motion": shot.camera_motion,
+                "duration_sec": shot.duration_sec,
+                "start_sec": shot.start_sec,
+                "end_sec": shot.end_sec,
+                "asset_rel_path": rel_asset,
+                "word_timestamps": [w.model_dump() for w in shot.word_timestamps],
+                "motion_graphic": shot.motion_graphic.model_dump(),
+            }
+        )
+
+    props_payload = {
+        "projectId": project.id,
+        "title": project.title,
+        "subtitle_en": project.subtitle_en,
+        "aspectRatio": target_ratio,
+        "subtitlesEnabled": subs_on,
+        "totalDurationSec": project.total_duration_sec,
+        "shots": remotion_shots,
+    }
+    props_file = work_dir / f"remotion_props_{target_ratio.replace(':', 'x')}.json"
+    props_file.write_text(json.dumps(props_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    ratio_slug = target_ratio.replace(":", "x")
+    silent_mp4 = work_dir / f"silent_{ratio_slug}.mp4"
+    final_mp4 = exports_dir / f"video_{ratio_slug}.mp4"
+
+    # 3. Run Remotion Renderer
+    remotion_bin = ROOT_DIR / "node_modules" / ".bin" / "remotion"
+    entry_ts = ROOT_DIR / "renderer" / "index.ts"
+    cfg_ts = ROOT_DIR / "remotion.config.ts"
+
+    def _run_remotion() -> None:
+        cmd = [
+            str(remotion_bin),
+            "render",
+            str(entry_ts),
+            "Documentary16x9",
+            str(silent_mp4),
+            f"--props={props_file}",
+            f"--config={cfg_ts}",
+            "--browser-executable=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "--concurrency=6",
+            "--muted",
+        ]
+        proc = subprocess.run(cmd, cwd=str(ROOT_DIR), capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise RuntimeError(f"Remotion render thất bại:\n{proc.stderr[-800:]}\n{proc.stdout[-400:]}")
+
+    await asyncio.to_thread(_run_remotion)
+
+    project.progress_percent = 95
+    project.progress_message = "Đang ghép Master Audio AAC 192kbps và đóng gói MP4 hoàn chỉnh..."
+    save_project(project)
+
+    # 4. Mux Video + Master Soundtrack via FFmpeg
+    def _mux_final() -> None:
+        subprocess.run(
+            [
+                FFMPEG_BIN,
+                "-y",
+                "-i",
+                str(silent_mp4),
+                "-i",
+                str(master_wav),
+                "-c:v",
+                "copy",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+                "-movflags",
+                "+faststart",
+                "-shortest",
+                str(final_mp4),
+            ],
+            check=True,
+            capture_output=True,
+        )
+
+    await asyncio.to_thread(_mux_final)
+
+    # Lightweight post-render quality gate. Keep the render usable even when
+    # ffprobe is unavailable, but record the result for the UI and resume logic.
+    ffprobe = find_executable("ffprobe", "/opt/homebrew/bin/ffprobe", "/usr/local/bin/ffprobe")
+    try:
+        probe = subprocess.run(
+            [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(final_mp4)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        rendered_duration = float(probe.stdout.strip())
+        project.quality_checks = {
+            "file_exists": final_mp4.exists(),
+            "duration_ok": abs(rendered_duration - project.total_duration_sec) < 1.5,
+            "rendered_duration_sec": f"{rendered_duration:.3f}",
+        }
+    except Exception as exc:
+        project.quality_checks = {"file_exists": final_mp4.exists(), "ffprobe_error": str(exc)}
+
+    ts_bust = int(dt.datetime.now().timestamp())
+    project.outputs[target_ratio] = f"/media/{project.id}/exports/{final_mp4.name}?v={ts_bust}"
+    project.status = "completed"
+    _set_stage(project, "completed", f"Hoàn tất! Video {target_ratio} ({project.total_duration_sec:.1f}s) đã sẵn sàng phát & tải về.")
+    project.progress_percent = 100
+    project.progress_message = f"Hoàn tất! Video {target_ratio} ({project.total_duration_sec:.1f}s) đã sẵn sàng phát & tải về."
+    return save_project(project)
+
+
+async def run_full_production_pipeline(project_id: str) -> Project:
+    try:
+        project = load_project(project_id)
+        # Resume from the last durable checkpoint instead of rebuilding work.
+        if not project.shots or (
+            project.pipeline_stage in ("created", "parse", "parse_failed")
+            and project.status not in ("assets_ready", "completed")
+        ):
+            project = await step1_parse_storyboard(project_id)
+        if project.status not in ("assets_ready", "completed") or any(
+            shot.status != "ready" and shot.review_status != "locked" for shot in project.shots
+        ):
+            project = await step2_generate_assets(project_id)
+        if project.status not in ("assets_ready", "completed"):
+            raise RuntimeError(project.progress_message or "Asset generation did not complete")
+        if project.status != "completed":
+            project = await step3_render_video(project_id)
+        return project
+    except Exception as exc:
+        proj = load_project(project_id)
+        proj.status = "error"
+        proj.progress_message = f"Lỗi xử lý: {exc}"
+        return save_project(proj)
+
+
+async def regenerate_shot_asset(
+    project_id: str,
+    shot_id: str,
+    target: str = "visual",
+) -> Project:
+    project = load_project(project_id)
+    pdir = project_dir(project_id)
+    assets_dir = pdir / "assets"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+
+    shot = next((s for s in project.shots if s.shot_id == shot_id), None)
+    if not shot:
+        raise ValueError(f"Không tìm thấy cảnh {shot_id}")
+    if shot.review_status == "locked":
+        raise ValueError(f"Cảnh {shot_id} đã khóa và không thể tự động tạo lại.")
+
+    slug = shot.shot_id.replace(".", "_").replace(" ", "_")
+    nonce = int(dt.datetime.now().timestamp()) % 10000
+
+    if target in ("visual", "all") and shot.shot_type == "2d_cinematic":
+        img_path = assets_dir / f"shot_{slug}_{project.aspect_ratio.replace(':', 'x')}_{nonce}.png"
+        _, src_name = await generate_visual_for_shot(
+            shot=shot,
+            out_png=img_path,
+            aspect_ratio=project.aspect_ratio,
+            visual_style=project.visual_style,
+            visual_provider=project.visual_provider,
+            variation_nonce=nonce,
+        )
+        shot.image_url = f"/media/{project.id}/assets/{img_path.name}"
+        shot.visual_source = src_name
+
+    if target in ("audio", "all"):
+        vo_path = assets_dir / f"shot_{slug}_voice_{nonce}.mp3"
+        vo_dur, words = await synthesize_voiceover_for_shot(
+            text=shot.narration_en,
+            voice_id=project.voice_id,
+            out_audio_path=vo_path,
+        )
+        shot.duration_sec = round(max(5.5, vo_dur + 0.95), 2)
+        shot.voice_url = f"/media/{project.id}/assets/{vo_path.name}"
+        shot.word_timestamps = words
+
+        sfx_path = assets_dir / f"shot_{slug}_sfx_{nonce}.wav"
+        await asyncio.to_thread(
+            synthesize_sfx_for_shot,
+            shot.sfx_tags,
+            shot.duration_sec,
+            sfx_path,
+            nonce,
+        )
+        shot.sfx_url = f"/media/{project.id}/assets/{sfx_path.name}"
+        _recompute_timeline_and_chapters(project)
+        export_srt_subtitles(project.shots, pdir / "exports" / "subtitles_en.srt")
+
+    shot.status = "ready"
+    shot.review_status = "review"
+    shot.generation_attempt += 1
+    shot.asset_manifest = {
+        "voice": shot.voice_url or "",
+        "sfx": shot.sfx_url or "",
+        "image": shot.image_url or "",
+    }
+    return save_project(project)

@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+import os
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+from dotenv import dotenv_values
+
+ROOT_DIR = Path("/Users/hoangpv/Project/video-ai")
+ENV_PATH = ROOT_DIR / ".env"
+PROJECTS_DIR = ROOT_DIR / "projects"
+FRONTEND_DIR = ROOT_DIR / "frontend"
+RENDERER_DIR = ROOT_DIR / "renderer"
+DOCS_DIR = ROOT_DIR / "docs"
+
+PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def find_executable(name: str, *candidates: str) -> str:
+    """Resolve a system binary across Homebrew, Intel macOS and PATH installs."""
+    found = shutil.which(name)
+    if found:
+        return found
+    for candidate in candidates:
+        if Path(candidate).exists():
+            return candidate
+    return name
+
+
+FFMPEG_BIN = find_executable("ffmpeg", "/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg")
+FFPROBE_BIN = find_executable("ffprobe", "/opt/homebrew/bin/ffprobe", "/usr/local/bin/ffprobe")
+CHROME_BIN = find_executable(
+    "Google Chrome",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+)
+
+
+@dataclass
+class Settings:
+    nhubcode_base_url: str
+    nhubcode_model: str
+    nhubcode_api_key: str
+    nhubcode_quota_url: str
+    gemini_api_key: str
+    fal_key: str
+    freesound_api_key: str
+    elevenlabs_api_key: str
+
+
+def get_settings() -> Settings:
+    vals = dotenv_values(ENV_PATH) if ENV_PATH.exists() else {}
+    return Settings(
+        nhubcode_base_url=(vals.get("NHUBCODE_BASE_URL") or os.getenv("NHUBCODE_BASE_URL") or "https://api.nhubcode.io.vn/v1").rstrip("/"),
+        nhubcode_model=(vals.get("NHUBCODE_MODEL") or os.getenv("NHUBCODE_MODEL") or "claude-sonet-5.5-high").strip(),
+        nhubcode_api_key=(vals.get("NHUBCODE_API_KEY") or os.getenv("NHUBCODE_API_KEY") or "").strip(),
+        nhubcode_quota_url=(vals.get("NHUBCODE_QUOTA_URL") or os.getenv("NHUBCODE_QUOTA_URL") or "https://api.nhubcode.io.vn/check").strip(),
+        gemini_api_key=(vals.get("GEMINI_API_KEY") or os.getenv("GEMINI_API_KEY") or "").strip(),
+        fal_key=(vals.get("FAL_KEY") or os.getenv("FAL_KEY") or "").strip(),
+        freesound_api_key=(vals.get("FREESOUND_API_KEY") or os.getenv("FREESOUND_API_KEY") or "").strip(),
+        elevenlabs_api_key=(vals.get("ELEVENLABS_API_KEY") or os.getenv("ELEVENLABS_API_KEY") or "").strip(),
+    )
+
+
+def update_env_settings(updates: dict[str, str]) -> Settings:
+    allowed_keys = {
+        "NHUBCODE_BASE_URL",
+        "NHUBCODE_MODEL",
+        "NHUBCODE_API_KEY",
+        "NHUBCODE_QUOTA_URL",
+        "GEMINI_API_KEY",
+        "FAL_KEY",
+        "FREESOUND_API_KEY",
+        "ELEVENLABS_API_KEY",
+    }
+    existing_lines = ENV_PATH.read_text(encoding="utf-8").splitlines() if ENV_PATH.exists() else []
+    seen: set[str] = set()
+    new_lines: list[str] = []
+
+    for line in existing_lines:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            k, _ = stripped.split("=", 1)
+            key = k.strip()
+            if key in updates and key in allowed_keys:
+                val = updates[key].strip()
+                if val != "***KEEP***":
+                    new_lines.append(f"{key}={val}")
+                    seen.add(key)
+                    continue
+            seen.add(key)
+        new_lines.append(line)
+
+    for key, val in updates.items():
+        if key in allowed_keys and key not in seen and val != "***KEEP***":
+            new_lines.append(f"{key}={val.strip()}")
+
+    ENV_PATH.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    return get_settings()

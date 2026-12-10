@@ -1,0 +1,217 @@
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from backend.config import DOCS_DIR, FRONTEND_DIR, PROJECTS_DIR, get_settings, update_env_settings
+from backend.models import CreateProjectRequest, RenderRequest, ReviewShotRequest, UpdateShotRequest
+from backend.services.llm_director import check_llm_status
+from backend.services.pipeline import (
+    create_project_record,
+    list_all_projects,
+    load_project,
+    regenerate_shot_asset,
+    run_full_production_pipeline,
+    save_project,
+    step1_parse_storyboard,
+    step2_generate_assets,
+    step3_render_video,
+)
+from backend.services.voice_engine import AVAILABLE_VOICES
+
+app = FastAPI(
+    title="CineBoard AI — Storyboard Documentary Studio",
+    version="1.0.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+FRONTEND_DIR.mkdir(parents=True, exist_ok=True)
+
+app.mount("/media", StaticFiles(directory=str(PROJECTS_DIR)), name="media")
+app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
+
+
+@app.get("/api/health")
+async def api_health() -> dict:
+    llm_info = await check_llm_status()
+    return {
+        "ok": True,
+        "llm": llm_info,
+        "voices": AVAILABLE_VOICES,
+    }
+
+
+@app.get("/api/sample-script")
+async def api_sample_script() -> dict:
+    sample_file = DOCS_DIR / "sample-storyboard-uss-indianapolis.md"
+    content = sample_file.read_text(encoding="utf-8") if sample_file.exists() else ""
+    return {"content": content}
+
+
+@app.get("/api/settings")
+async def api_get_settings() -> dict:
+    s = get_settings()
+    return {
+        "NHUBCODE_BASE_URL": s.nhubcode_base_url,
+        "NHUBCODE_MODEL": s.nhubcode_model,
+        "NHUBCODE_QUOTA_URL": s.nhubcode_quota_url,
+        "has_nhubcode_key": bool(s.nhubcode_api_key),
+        "has_gemini_key": bool(s.gemini_api_key),
+        "has_fal_key": bool(s.fal_key),
+        "has_elevenlabs_key": bool(s.elevenlabs_api_key),
+    }
+
+
+@app.post("/api/settings")
+async def api_save_settings(payload: dict[str, str]) -> dict:
+    update_env_settings(payload)
+    return await api_get_settings()
+
+
+@app.get("/api/projects")
+async def api_list_projects() -> list[dict]:
+    return [p.model_dump() for p in list_all_projects()]
+
+
+@app.get("/api/projects/{project_id}")
+async def api_get_project(project_id: str) -> dict:
+    try:
+        return load_project(project_id).model_dump()
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/projects")
+async def api_create_project(req: CreateProjectRequest, background_tasks: BackgroundTasks) -> dict:
+    if not req.raw_input.strip():
+        raise HTTPException(status_code=400, detail="Vui lòng nhập kịch bản hoặc ý tưởng.")
+
+    proj = create_project_record(
+        raw_input=req.raw_input,
+        input_mode=req.input_mode,
+        aspect_ratio=req.aspect_ratio,
+        voice_id=req.voice_id,
+        visual_style=req.visual_style,
+        visual_provider=req.visual_provider,
+        subtitles_enabled=req.subtitles_enabled,
+    )
+
+    if req.auto_run_full_pipeline:
+        background_tasks.add_task(run_full_production_pipeline, proj.id)
+    else:
+        background_tasks.add_task(step1_parse_storyboard, proj.id)
+
+    return proj.model_dump()
+
+
+@app.post("/api/projects/{project_id}/generate-assets")
+async def api_generate_assets(project_id: str, background_tasks: BackgroundTasks) -> dict:
+    proj = load_project(project_id)
+    background_tasks.add_task(step2_generate_assets, project_id)
+    return proj.model_dump()
+
+
+@app.post("/api/projects/{project_id}/resume")
+async def api_resume_project(project_id: str, background_tasks: BackgroundTasks) -> dict:
+    """Resume from the last durable pipeline checkpoint."""
+    proj = load_project(project_id)
+    background_tasks.add_task(run_full_production_pipeline, project_id)
+    return proj.model_dump()
+
+
+@app.post("/api/projects/{project_id}/render")
+async def api_render_project(project_id: str, req: RenderRequest, background_tasks: BackgroundTasks) -> dict:
+    proj = load_project(project_id)
+    proj.status = "rendering"
+    proj.progress_percent = 70
+    proj.progress_message = f"Đang khởi động kết xuất video {req.aspect_ratio or proj.aspect_ratio}..."
+    save_project(proj)
+
+    async def _safe_render() -> None:
+        try:
+            await step3_render_video(
+                project_id=project_id,
+                aspect_ratio=req.aspect_ratio,
+                subtitles_enabled=req.subtitles_enabled,
+            )
+        except Exception as exc:
+            p = load_project(project_id)
+            p.status = "error"
+            p.progress_message = f"Lỗi render: {exc}"
+            save_project(p)
+
+    background_tasks.add_task(_safe_render)
+    return proj.model_dump()
+
+
+@app.put("/api/projects/{project_id}/shots/{shot_id}")
+async def api_update_shot(project_id: str, shot_id: str, req: UpdateShotRequest) -> dict:
+    proj = load_project(project_id)
+    shot = next((s for s in proj.shots if s.shot_id == shot_id), None)
+    if not shot:
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy cảnh {shot_id}")
+
+    if req.narration_en is not None:
+        shot.narration_en = req.narration_en
+    if req.narration_vi is not None:
+        shot.narration_vi = req.narration_vi
+    if req.art_prompt_en is not None:
+        shot.art_prompt_en = req.art_prompt_en
+    if req.shot_type is not None:
+        shot.shot_type = req.shot_type
+    if req.camera_motion is not None:
+        shot.camera_motion = req.camera_motion  # type: ignore[assignment]
+    if req.atmosphere_vfx is not None:
+        shot.atmosphere_vfx = req.atmosphere_vfx  # type: ignore[assignment]
+    if req.sfx_tags is not None:
+        shot.sfx_tags = req.sfx_tags
+
+    save_project(proj)
+    return proj.model_dump()
+
+
+@app.post("/api/projects/{project_id}/shots/{shot_id}/review")
+async def api_review_shot(project_id: str, shot_id: str, req: ReviewShotRequest) -> dict:
+    proj = load_project(project_id)
+    shot = next((s for s in proj.shots if s.shot_id == shot_id), None)
+    if not shot:
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy cảnh {shot_id}")
+    if req.locked is True:
+        shot.review_status = "locked"
+    elif req.locked is False and shot.review_status == "locked":
+        shot.review_status = "approved" if req.approved is not False else "review"
+    elif req.approved is True:
+        shot.review_status = "approved"
+    elif req.approved is False:
+        shot.review_status = "review"
+    save_project(proj)
+    return proj.model_dump()
+
+
+@app.post("/api/projects/{project_id}/shots/{shot_id}/regenerate")
+async def api_regenerate_shot(project_id: str, shot_id: str, target: str = "visual") -> dict:
+    try:
+        proj = await regenerate_shot_asset(project_id=project_id, shot_id=shot_id, target=target)
+        return proj.model_dump()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.get("/")
+async def serve_index() -> FileResponse:
+    index_file = FRONTEND_DIR / "index.html"
+    if not index_file.exists():
+        raise HTTPException(status_code=404, detail="Chưa có giao diện frontend/index.html")
+    return FileResponse(str(index_file))

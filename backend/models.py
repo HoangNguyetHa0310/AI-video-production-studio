@@ -1,0 +1,153 @@
+from __future__ import annotations
+
+from typing import Literal, Optional
+from pydantic import BaseModel, Field
+
+
+class WordTimestamp(BaseModel):
+    word: str
+    start_ms: int
+    end_ms: int
+
+
+class MotionGraphicSpec(BaseModel):
+    template: Literal[
+        "naval_radar_map",
+        "vintage_journal_quote",
+        "data_stat_card",
+        "none",
+    ] = "none"
+    bg_color: str = "#081B29"
+    accent_color: str = "#C93B2B"
+    headline: str = ""
+    subheadline: str = ""
+    quote_text: str = ""
+    attribution: str = ""
+    telemetry_label: str = ""
+    coordinates: str = ""
+    stat_value: str = ""
+
+
+class Shot(BaseModel):
+    shot_id: str
+    timing_hint: str = ""
+    narration_vi: str = ""
+    narration_en: str = ""
+    visual_description_vi: str = ""
+    shot_type: Literal["2d_cinematic", "motion_graphic"] = "2d_cinematic"
+    art_prompt_en: str = ""
+    atmosphere_vfx: Literal[
+        "explosion_fire",
+        "underwater_abyss",
+        "dawn_glare",
+        "ocean_sharks",
+        "sunny_ocean",
+        "dust_motes",
+        "none",
+    ] = "none"
+    camera_motion: Literal[
+        "shake_push_in",
+        "split_pan_down_up",
+        "topdown_zoom_out",
+        "closeup_pan",
+        "birdseye_descend",
+        "orbital_dissolve",
+        "macro_tilt",
+        "establishing_pan_right",
+        "slow_zoom_in",
+    ] = "slow_zoom_in"
+    camera_description_vi: str = ""
+    sfx_description_vi: str = ""
+    sfx_tags: list[str] = Field(default_factory=list)
+    motion_graphic: MotionGraphicSpec = Field(default_factory=MotionGraphicSpec)
+
+    # Computed media & timeline fields
+    duration_sec: float = 10.0
+    start_sec: float = 0.0
+    end_sec: float = 10.0
+    voice_url: Optional[str] = None
+    sfx_url: Optional[str] = None
+    image_url: Optional[str] = None
+    visual_source: str = ""
+    word_timestamps: list[WordTimestamp] = Field(default_factory=list)
+    status: Literal["draft", "generating", "ready", "error"] = "draft"
+    error_message: str = ""
+    # Human-in-the-loop review state. Locked shots are never regenerated implicitly.
+    review_status: Literal["draft", "review", "approved", "locked"] = "draft"
+    generation_attempt: int = 0
+    asset_manifest: dict[str, str] = Field(default_factory=dict)
+
+
+class SeoMetadata(BaseModel):
+    youtube_title: str = ""
+    youtube_description: str = ""
+    tiktok_caption: str = ""
+    facebook_caption: str = ""
+    hashtags: list[str] = Field(default_factory=list)
+    chapters: list[str] = Field(default_factory=list)
+
+
+class Project(BaseModel):
+    id: str
+    title: str
+    subtitle_en: str = ""
+    input_mode: Literal["script", "idea"] = "script"
+    raw_input: str = ""
+    aspect_ratio: Literal["16:9", "9:16"] = "16:9"
+    voice_id: str = "en-US-ChristopherNeural"
+    visual_style: str = "dark_historical_2d"
+    visual_provider: Literal["auto", "ai_image", "svg_2d"] = "auto"
+    subtitles_enabled: bool = True
+    status: Literal[
+        "created",
+        "parsing",
+        "ready_to_generate",
+        "generating_assets",
+        "assets_ready",
+        "rendering",
+        "completed",
+        "error",
+    ] = "created"
+    progress_percent: int = 0
+    progress_message: str = ""
+    total_duration_sec: float = 0.0
+    shots: list[Shot] = Field(default_factory=list)
+    seo: SeoMetadata = Field(default_factory=SeoMetadata)
+    outputs: dict[str, str] = Field(default_factory=dict)
+    pipeline_stage: str = "created"
+    stage_history: list[dict[str, str]] = Field(default_factory=list)
+    quality_checks: dict[str, str | bool] = Field(default_factory=dict)
+    manifest_version: int = 1
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class CreateProjectRequest(BaseModel):
+    raw_input: str
+    input_mode: Literal["script", "idea"] = "script"
+    aspect_ratio: Literal["16:9", "9:16"] = "16:9"
+    voice_id: str = "en-US-ChristopherNeural"
+    visual_style: str = "dark_historical_2d"
+    visual_provider: Literal["auto", "ai_image", "svg_2d"] = "auto"
+    subtitles_enabled: bool = True
+    auto_run_full_pipeline: bool = True
+
+
+class UpdateShotRequest(BaseModel):
+    narration_en: Optional[str] = None
+    narration_vi: Optional[str] = None
+    art_prompt_en: Optional[str] = None
+    shot_type: Optional[Literal["2d_cinematic", "motion_graphic"]] = None
+    camera_motion: Optional[str] = None
+    atmosphere_vfx: Optional[str] = None
+    sfx_tags: Optional[list[str]] = None
+
+
+class ReviewShotRequest(BaseModel):
+    approved: Optional[bool] = None
+    locked: Optional[bool] = None
+
+
+class RenderRequest(BaseModel):
+    aspect_ratio: Optional[Literal["16:9", "9:16"]] = None
+    subtitles_enabled: Optional[bool] = None
