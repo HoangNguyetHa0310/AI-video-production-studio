@@ -1,0 +1,88 @@
+import React from 'react';
+import { AbsoluteFill, Sequence, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
+import { DocumentaryCompositionProps, ShotProps } from './types';
+import { Cinematic2DShot } from './components/Cinematic2DShot';
+import { NavalRadarMapShot } from './components/NavalRadarMapShot';
+import { VintageJournalShot } from './components/VintageJournalShot';
+import { DataInfographicShot } from './components/DataInfographicShot';
+import { CaptionsOverlay } from './components/CaptionsOverlay';
+
+const ShotContainer: React.FC<{
+  shot: ShotProps;
+  aspectRatio: '16:9' | '9:16';
+  subtitlesEnabled: boolean;
+  isFirst: boolean;
+  isLast: boolean;
+}> = ({ shot, aspectRatio, subtitlesEnabled, isFirst, isLast }) => {
+  const frame = useCurrentFrame();
+  const { durationInFrames } = useVideoConfig();
+
+  // Smooth cinema cross-fade in/out
+  const fadeFrames = 12;
+  const opacityIn = isFirst
+    ? interpolate(frame, [0, 18], [0, 1], { extrapolateRight: 'clamp' })
+    : interpolate(frame, [0, fadeFrames], [0, 1], { extrapolateRight: 'clamp' });
+  const opacityOut = isLast
+    ? interpolate(frame, [Math.max(0, durationInFrames - 24), durationInFrames], [1, 0], {
+        extrapolateLeft: 'clamp',
+        extrapolateRight: 'clamp',
+      })
+    : 1;
+
+  const renderVisual = () => {
+    if (shot.shot_type === 'motion_graphic') {
+      switch (shot.motion_graphic?.template) {
+        case 'naval_radar_map':
+          return <NavalRadarMapShot spec={shot.motion_graphic} shotId={shot.shot_id} aspectRatio={aspectRatio} />;
+        case 'vintage_journal_quote':
+          return <VintageJournalShot spec={shot.motion_graphic} aspectRatio={aspectRatio} />;
+        case 'data_stat_card':
+          return <DataInfographicShot spec={shot.motion_graphic} aspectRatio={aspectRatio} />;
+        default:
+          return <Cinematic2DShot shot={shot} aspectRatio={aspectRatio} />;
+      }
+    }
+    return <Cinematic2DShot shot={shot} aspectRatio={aspectRatio} />;
+  };
+
+  return (
+    <AbsoluteFill style={{ opacity: opacityIn * opacityOut }}>
+      {renderVisual()}
+      {subtitlesEnabled && <CaptionsOverlay words={shot.word_timestamps} aspectRatio={aspectRatio} />}
+    </AbsoluteFill>
+  );
+};
+
+export const DocumentaryVideo: React.FC<DocumentaryCompositionProps> = ({
+  shots,
+  aspectRatio,
+  subtitlesEnabled,
+}) => {
+  const { fps } = useVideoConfig();
+  const overlapFrames = 10;
+
+  let cursorFrame = 0;
+
+  return (
+    <AbsoluteFill style={{ backgroundColor: '#030712' }}>
+      {shots.map((shot, idx) => {
+        const baseFrames = Math.max(30, Math.round(shot.duration_sec * fps));
+        const seqFrom = cursorFrame;
+        const seqDuration = idx < shots.length - 1 ? baseFrames + overlapFrames : baseFrames;
+        cursorFrame += baseFrames;
+
+        return (
+          <Sequence key={shot.shot_id + '-' + idx} from={seqFrom} durationInFrames={seqDuration}>
+            <ShotContainer
+              shot={shot}
+              aspectRatio={aspectRatio}
+              subtitlesEnabled={subtitlesEnabled}
+              isFirst={idx === 0}
+              isLast={idx === shots.length - 1}
+            />
+          </Sequence>
+        );
+      })}
+    </AbsoluteFill>
+  );
+};

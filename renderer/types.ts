@@ -1,0 +1,62 @@
+export interface WordTimestamp {
+  word: string;
+  start_ms: number;
+  end_ms: number;
+}
+
+export interface MotionGraphicSpec {
+  template: 'naval_radar_map' | 'vintage_journal_quote' | 'data_stat_card' | 'none';
+  bg_color: string;
+  accent_color: string;
+  headline: string;
+  subheadline: string;
+  quote_text: string;
+  attribution: string;
+  telemetry_label: string;
+  coordinates: string;
+  stat_value: string;
+}
+
+export interface ShotProps {
+  shot_id: string;
+  timing_hint: string;
+  narration_vi: string;
+  narration_en: string;
+  visual_description_vi: string;
+  shot_type: '2d_cinematic' | 'motion_graphic';
+  art_prompt_en: string;
+  atmosphere_vfx:
+    | 'explosion_fire'
+    | 'underwater_abyss'
+    | 'dawn_glare'
+    | 'ocean_sharks'
+    | 'sunny_ocean'
+    | 'dust_motes'
+    | 'none';
+  camera_motion:
+    | 'shake_push_in'
+    | 'split_pan_down_up'
+    | 'topdown_zoom_out'
+    | 'closeup_pan'
+    | 'birdseye_descend'
+    | 'orbital_dissolve'
+    | 'macro_tilt'
+    | 'establishing_pan_right'
+    | 'slow_zoom_in';
+  duration_sec: number;
+  start_sec: number;
+  end_sec: number;
+  asset_rel_path?: string;
+  word_timestamps: WordTimestamp[];
+  motion_graphic: MotionGraphicSpec;
+}
+
+export interface DocumentaryCompositionProps {
+  projectId: string;
+  title: string;
+  subtitle_en: string;
+  aspectRatio: '16:9' | '9:16';
+  subtitlesEnabled: boolean;
+  totalDurationSec: number;
+  shots: ShotProps[];
+}
