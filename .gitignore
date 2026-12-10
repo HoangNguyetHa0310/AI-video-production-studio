@@ -1,0 +1,24 @@
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+.venv/
+venv/
+__pycache__/
+
+# Generated Media & Cache
+output/
+renders/
+cache/
+tmp/
+*.mp4
+*.wav
+*.mp3
+
+# OS & Editor
+.DS_Store
+.idea/
+.vscode/
