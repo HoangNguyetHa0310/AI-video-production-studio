@@ -1,6 +1,18 @@
 # Video AI Studio — Project Context & Rules (`AGENTS.md`)
 
-> File này được Antigravity **tự động nạp vào mọi phiên trò chuyện (session) mới** mở trong `/Users/hoangpv/Project/video-ai`.
+> Hướng dẫn cho agent làm việc trong repository này. Các mục tiêu dưới đây không mặc nhiên là tính năng đã hoàn thành.
+
+## Quy trình Git theo sở thích chủ dự án
+- Chủ dự án tập trung vào ý tưởng và chất lượng sản phẩm; agent chủ động lập trình, kiểm tra, tạo commit bằng tiếng Việt và push các thay đổi thuộc nhiệm vụ lên nhánh upstream hiện tại sau khi hoàn thành, không cần hỏi lại cho từng lần thông thường.
+- Trước khi commit, xem trạng thái Git, chỉ đưa vào các thay đổi thuộc nhiệm vụ và không đưa bí mật như `.env` vào Git. Giữ nguyên thay đổi không liên quan; báo cáo commit, kết quả push và các kiểm tra đã chạy.
+- Không force push, ghi đè lịch sử, xử lý xung đột bằng cách bỏ thay đổi, hay đẩy sang đích khác nếu chưa được yêu cầu; nếu gặp trở ngại, báo rõ và xin hướng dẫn khi cần.
+
+## Trạng thái triển khai và kiểm tra
+- `backend/` là FastAPI và pipeline Python; `frontend/` là giao diện tĩnh; `renderer/` là Remotion; mẫu đầu vào nằm trong `docs/`.
+- TTS hiện dùng Edge-TTS, có dự phòng macOS; căn từ dùng WordBoundary, tùy chọn MLX Whisper và có dự phòng ước lượng. Kokoro, image-to-video và độ chính xác mili-giây tuyệt đối là mục tiêu, không được khẳng định đã hoàn thành nếu chưa kiểm chứng.
+- Chạy ứng dụng: `./start.sh`. Kiểm tra offline: `.venv/bin/python -m unittest discover -s tests`. Kiểm tra TypeScript: `npx tsc --noEmit`. API, TTS và render thực tế có thể cần mạng, khóa và công cụ cục bộ; báo rõ những gì chưa chạy.
+- Kịch bản mẫu và các con số lịch sử là dữ liệu đầu vào, không tự động được xác minh. Giữ nguyên mã cảnh, thứ tự, màu và nội dung trích dẫn; nêu điểm chưa chắc chắn khi kiểm duyệt.
+- Không tự cài phần mềm hệ thống hoặc làm thay đổi cấu hình cá nhân ngoài phạm vi nhiệm vụ; kiểm tra `ffmpeg` và hướng dẫn cài khi thiếu.
 
 ## 1. Mục tiêu dự án & Chân dung người dùng
 - **Chủ dự án:** Người sáng tạo nội dung tập trung vào **ý tưởng & kịch bản**, **không có kỹ năng dựng phim/cắt ghép thủ công**.

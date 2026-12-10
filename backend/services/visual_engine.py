@@ -99,9 +99,8 @@ async def _try_fal_flux(prompt: str, width: int, height: int, fal_key: str) -> b
 
 
 async def _try_free_pollinations_flux(prompt: str, width: int, height: int, seed: int) -> bytes | None:
-    # Keep URL concise (< 130 chars) so CDN responds fast without read timeouts
-    short_prompt = " ".join(prompt.split()[:22]) + ", dark 2d graphic novel art, no text"
-    encoded = urllib.parse.quote(short_prompt)
+    # Retain the full art direction, including the style bible at the end.
+    encoded = urllib.parse.quote(" ".join(prompt.split()), safe="")
     req_w = 720 if height > width else 1280
     req_h = 1280 if height > width else 720
     url = f"https://image.pollinations.ai/prompt/{encoded}?width={req_w}&height={req_h}&nologo=true&seed={seed}"

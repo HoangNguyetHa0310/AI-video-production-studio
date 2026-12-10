@@ -45,12 +45,14 @@ CRITICAL RULES:
    - Write dates and numbers naturally for TTS (e.g., "July 30th, 1945", "nine hundred sailors", "three hundred and sixteen survivors").
 3. SHOT CLASSIFICATION (`shot_type`):
    - Use `"motion_graphic"` ONLY when the scene explicitly describes a map/radar display, a historical logbook/diary quote page, or a statistical/data card:
-     * Map / Radar / Coordinates / Distress signal scenes -> `motion_graphic.template = "naval_radar_map"` (preserve exact hex colors like `#081B29`).
-     * Diary / Logbook / Written Quote / Underline scenes -> `motion_graphic.template = "vintage_journal_quote"` (preserve exact hex colors like `#F2EAD3` paper and `#C93B2B` red underline, put the English quote in `quote_text` and author/year in `attribution`).
+     * Map / Radar / Coordinates / Distress signal scenes -> `motion_graphic.template = "naval_radar_map"` (preserve supplied hex colors).
+     * Diary / Logbook / Written Quote / Underline scenes -> `motion_graphic.template = "vintage_journal_quote"` (preserve supplied colors, put the English quote in `quote_text` and author/year in `attribution` when supplied).
      * Big statistic / number card -> `motion_graphic.template = "data_stat_card"`.
    - Use `"2d_cinematic"` for all narrative action, character, ocean, ship, underwater, aircraft, or environment scenes!
 4. VISUAL CONSISTENCY (`art_prompt_en`):
    - Every `"2d_cinematic"` shot MUST have a vivid 45–75 word English 2D illustration prompt describing subject, framing, lighting, palette, and style. Never include text/letters inside `art_prompt_en`.
+   - Before writing the shots, establish a consistent visual continuity internally: era, location, recurring people, clothing, ships, identifying features, palette and lighting. Repeat the relevant concrete identifiers in each shot where they appear; do not invent unsupported historical facts. Distinguish different ships and characters.
+   - Preserve supplied shot IDs, order, timings, camera directions and sound cues. Do not add or omit shots when parsing a script. Preserve source quotes and exact supplied colors for code-rendered graphics; do not invent quotations or replace specified colors with defaults.
 5. CAMERA MOTION (`camera_motion`) — pick from ONLY:
    `["shake_push_in", "split_pan_down_up", "topdown_zoom_out", "closeup_pan", "birdseye_descend", "orbital_dissolve", "macro_tilt", "establishing_pan_right", "slow_zoom_in"]`
 6. ATMOSPHERE VFX (`atmosphere_vfx`) — pick from ONLY:
@@ -245,7 +247,7 @@ async def build_storyboard_from_input(
         user_msg = (
             f"TASK: Parse the user's raw storyboard script below into the exact JSON schema. Preserve EVERY shot in sequence (`1.1`, `1.2`, etc.).\n"
             f"Translate/adapt all narration into gripping International English Documentary narration (`narration_en`) while keeping original Vietnamese in `narration_vi`.\n"
-            f"Ensure any Naval Map/Radar shot uses `shot_type: \"motion_graphic\"` with `template: \"naval_radar_map\"` and exact hex colors (`#081B29`), and any Logbook/Diary Quote shot uses `shot_type: \"motion_graphic\"` with `template: \"vintage_journal_quote\"` and exact hex colors (`#F2EAD3`, `#C93B2B`).\n"
+            f"Use the appropriate motion graphic template for maps and journals. Preserve any supplied hex colors and quoted text exactly; use template defaults only when no color is specified.\n"
             f"VISUAL STYLE BIBLE TO APPEND TO EVERY `art_prompt_en`: {style_desc}\n\n"
             f"RAW STORYBOARD INPUT:\n{raw_input}"
         )
