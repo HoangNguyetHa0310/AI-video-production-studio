@@ -42,16 +42,19 @@ def _rasterize_svg_to_png(svg_code: str, out_png: Path, width: int, height: int)
 </html>"""
     html_wrapper.write_text(html_doc, encoding="utf-8")
     try:
+        chrome_args = [
+            CHROME_BIN,
+            "--headless=new",
+            "--disable-gpu",
+            "--hide-scrollbars",
+            f"--window-size={width},{height}",
+            f"--screenshot={out_png}",
+            f"file://{html_wrapper}",
+        ]
+        if get_settings().chrome_no_sandbox:
+            chrome_args.insert(1, "--no-sandbox")
         subprocess.run(
-            [
-                CHROME_BIN,
-                "--headless=new",
-                "--disable-gpu",
-                "--hide-scrollbars",
-                f"--window-size={width},{height}",
-                f"--screenshot={out_png}",
-                f"file://{html_wrapper}",
-            ],
+            chrome_args,
             check=True,
             capture_output=True,
             timeout=25,

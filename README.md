@@ -37,3 +37,34 @@ chmod +x /Users/hoangpv/Project/video-ai/start.sh
 ```
 
 Sau đó mở trình duyệt truy cập: **http://127.0.0.1:8000**
+
+## 🚢 Triển khai Docker trên VPS ARM64
+
+Ảnh Docker được thiết kế để build ngay trên máy chủ đích, tránh khác biệt giữa
+Apple Silicon và Oracle Ampere ARM64:
+
+```bash
+cp .env.example .env
+chmod 600 .env
+# Điền NHUBCODE_API_KEY và APP_TOKEN trong .env
+docker compose up -d --build
+docker compose logs -f app
+```
+
+Mặc định container chỉ bind vào `127.0.0.1:8000`. Có thể truy cập an toàn qua
+SSH tunnel:
+
+```bash
+ssh -L 8000:127.0.0.1:8000 ubuntu@IP_MAY_CHU
+```
+
+Sau đó mở `http://127.0.0.1:8000` trên máy cá nhân. Khi đặt Caddy hoặc reverse
+proxy HTTPS phía trước, hãy giữ `APP_TOKEN` hoặc cặp `APP_USERNAME`/`APP_PASSWORD`
+để bảo vệ toàn bộ API và thư mục media. Không bật `ALLOW_RUNTIME_SETTINGS` trên
+máy chủ công khai; cấu hình API nên được thay đổi trực tiếp trong `.env`.
+
+Health check dành cho UptimeRobot:
+
+```text
+https://ten-mien-cua-ban.example/api/health
+```

@@ -7,7 +7,7 @@ from pathlib import Path
 import edge_tts
 
 from backend.models import Shot, WordTimestamp
-from backend.config import FFMPEG_BIN, FFPROBE_BIN
+from backend.config import FFPROBE_BIN
 
 AVAILABLE_VOICES = [
     {
@@ -167,24 +167,14 @@ async def synthesize_voiceover_for_shot(
             words = _fallback_proportional_words(text, vo_dur, offset_ms=250)
         return vo_dur, words
 
-    except Exception:
-        # Offline fallback using macOS built-in voice + FFmpeg conversion
-        aiff_tmp = out_audio_path.with_suffix(".aiff")
-        subprocess.run(["/usr/bin/say", "-v", "Daniel", "-r", "168", "-o", str(aiff_tmp), text], check=True)
-        subprocess.run(
-            [FFMPEG_BIN, "-y", "-i", str(aiff_tmp), "-codec:a", "libmp3lame", "-qscale:a", "2", str(out_audio_path)],
-            check=True,
-            capture_output=True,
-        )
-        aiff_tmp.unlink(missing_ok=True)
-        vo_dur = get_audio_duration_sec(out_audio_path)
-        refined = _try_mlx_whisper_words(out_audio_path)
-        if refined:
-            words = refined
-        words = _fallback_proportional_words(text, vo_dur, offset_ms=250)
-        if refined:
-            words = refined
-        return vo_dur, words
+    except Exception as exc:
+        # macOS `/usr/bin/say` is intentionally not used here: production runs
+        # on Linux containers where that binary does not exist. Install a local
+        # Kokoro/Piper provider if offline TTS is required.
+        raise RuntimeError(
+            "Không thể tạo giọng đọc bằng edge-tts. Kiểm tra kết nối mạng hoặc "
+            "cấu hình provider TTS local (Kokoro/Piper)."
+        ) from exc
 
 
 def _fmt_srt_time(seconds: float) -> str:

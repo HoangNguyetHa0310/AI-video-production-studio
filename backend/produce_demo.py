@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import sys
-sys.path.insert(0, "/Users/hoangpv/Project/video-ai")
 from backend.config import DOCS_DIR
 from backend.services.pipeline import (
     create_project_record,

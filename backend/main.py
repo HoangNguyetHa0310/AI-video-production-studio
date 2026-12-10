@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import os
+import secrets
 from pathlib import Path
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.config import DOCS_DIR, FRONTEND_DIR, PROJECTS_DIR, get_settings, update_env_settings
@@ -30,11 +33,47 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[origin.strip() for origin in os.getenv("CORS_ORIGINS", "").split(",") if origin.strip()] or ["http://127.0.0.1:8000", "http://localhost:8000"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+def _is_authenticated(request) -> bool:
+    settings = get_settings()
+    if not settings.app_username and not settings.app_password and not settings.app_token:
+        # Local-only development remains convenient; public deployments must
+        # configure APP_TOKEN or APP_USERNAME/APP_PASSWORD.
+        return request.client is not None and request.client.host in {"127.0.0.1", "::1", "localhost"}
+
+    auth = request.headers.get("authorization", "")
+    if settings.app_token and auth.startswith("Bearer "):
+        return secrets.compare_digest(auth[7:].strip(), settings.app_token)
+    if settings.app_username and settings.app_password and auth.startswith("Basic "):
+        try:
+            decoded = base64.b64decode(auth[6:].strip()).decode("utf-8")
+            username, password = decoded.split(":", 1)
+            return secrets.compare_digest(username, settings.app_username) and secrets.compare_digest(password, settings.app_password)
+        except (ValueError, UnicodeError):
+            return False
+    return False
+
+
+@app.middleware("http")
+async def protect_api_and_media(request, call_next):
+    protected = request.url.path.startswith("/api/") or request.url.path.startswith("/media/")
+    public = request.url.path in {"/api/health"}
+    if protected and not public and not _is_authenticated(request):
+        settings = get_settings()
+        if not settings.app_username and not settings.app_password and not settings.app_token and (request.client is None or request.client.host not in {"127.0.0.1", "::1", "localhost"}):
+            return JSONResponse({"detail": "API chưa cấu hình xác thực trên server."}, status_code=503)
+        return JSONResponse(
+            {"detail": "Yêu cầu đăng nhập."},
+            status_code=401,
+            headers={"WWW-Authenticate": "Basic realm=\"CineBoard AI\""},
+        )
+    return await call_next(request)
 
 PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
 FRONTEND_DIR.mkdir(parents=True, exist_ok=True)
@@ -76,6 +115,8 @@ async def api_get_settings() -> dict:
 
 @app.post("/api/settings")
 async def api_save_settings(payload: dict[str, str]) -> dict:
+    if not get_settings().allow_runtime_settings:
+        raise HTTPException(status_code=403, detail="Đã tắt cập nhật cấu hình runtime trên server.")
     update_env_settings(payload)
     return await api_get_settings()
 

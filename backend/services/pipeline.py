@@ -10,7 +10,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from backend.config import FFMPEG_BIN, PROJECTS_DIR, ROOT_DIR, find_executable
+from backend.config import CHROME_BIN, FFMPEG_BIN, PROJECTS_DIR, ROOT_DIR, find_executable, get_settings
 from backend.models import MotionGraphicSpec, Project, SeoMetadata, Shot
 from backend.services.llm_director import build_storyboard_from_input
 from backend.services.sfx_engine import build_master_soundtrack, synthesize_sfx_for_shot
@@ -19,6 +19,7 @@ from backend.services.voice_engine import export_srt_subtitles, synthesize_voice
 
 
 _SAVE_LOCK = asyncio.Lock()
+_RENDER_LOCK = asyncio.Lock()
 
 
 def _now_iso() -> str:
@@ -239,7 +240,7 @@ async def step2_generate_assets(project_id: str) -> Project:
     _set_stage(project, "assets", project.progress_message)
     save_project(project)
 
-    sem = asyncio.Semaphore(3)
+    sem = asyncio.Semaphore(get_settings().asset_concurrency)
     total_shots = max(1, len(project.shots))
     completed_count = 0
 
@@ -344,7 +345,7 @@ async def step2_generate_assets(project_id: str) -> Project:
     return save_project(project)
 
 
-async def step3_render_video(
+async def _step3_render_video_unlocked(
     project_id: str,
     aspect_ratio: str | None = None,
     subtitles_enabled: bool | None = None,
@@ -474,8 +475,8 @@ async def step3_render_video(
             str(silent_mp4),
             f"--props={props_file}",
             f"--config={cfg_ts}",
-            "--browser-executable=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-            "--concurrency=6",
+            f"--browser-executable={CHROME_BIN}",
+            f"--concurrency={get_settings().remotion_concurrency}",
             "--muted",
         ]
         proc = subprocess.run(cmd, cwd=str(ROOT_DIR), capture_output=True, text=True)
@@ -541,6 +542,20 @@ async def step3_render_video(
     project.progress_percent = 100
     project.progress_message = f"Hoàn tất! Video {target_ratio} ({project.total_duration_sec:.1f}s) đã sẵn sàng phát & tải về."
     return save_project(project)
+
+
+async def step3_render_video(
+    project_id: str,
+    aspect_ratio: str | None = None,
+    subtitles_enabled: bool | None = None,
+) -> Project:
+    """Serialize expensive browser/FFmpeg renders within this process."""
+    async with _RENDER_LOCK:
+        return await _step3_render_video_unlocked(
+            project_id=project_id,
+            aspect_ratio=aspect_ratio,
+            subtitles_enabled=subtitles_enabled,
+        )
 
 
 async def run_full_production_pipeline(project_id: str) -> Project:

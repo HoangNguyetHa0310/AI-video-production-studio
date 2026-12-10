@@ -1,0 +1,18 @@
+services:
+  app:
+    build:
+      context: .
+    env_file:
+      - .env
+    environment:
+      CHROME_BIN: /usr/bin/chromium
+      REMOTION_CONCURRENCY: ${REMOTION_CONCURRENCY:-1}
+      ASSET_CONCURRENCY: ${ASSET_CONCURRENCY:-1}
+      ALLOW_RUNTIME_SETTINGS: ${ALLOW_RUNTIME_SETTINGS:-false}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./projects:/app/projects
+    shm_size: "1gb"
+    restart: unless-stopped

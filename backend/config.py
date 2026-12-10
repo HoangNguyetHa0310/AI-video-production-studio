@@ -6,12 +6,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from dotenv import dotenv_values
 
-ROOT_DIR = Path("/Users/hoangpv/Project/video-ai")
+ROOT_DIR = Path(__file__).resolve().parent.parent
 ENV_PATH = ROOT_DIR / ".env"
 PROJECTS_DIR = ROOT_DIR / "projects"
 FRONTEND_DIR = ROOT_DIR / "frontend"
 RENDERER_DIR = ROOT_DIR / "renderer"
 DOCS_DIR = ROOT_DIR / "docs"
+
+_ENV_VALUES = dotenv_values(ENV_PATH) if ENV_PATH.exists() else {}
 
 PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -29,10 +31,17 @@ def find_executable(name: str, *candidates: str) -> str:
 
 FFMPEG_BIN = find_executable("ffmpeg", "/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg")
 FFPROBE_BIN = find_executable("ffprobe", "/opt/homebrew/bin/ffprobe", "/usr/local/bin/ffprobe")
-CHROME_BIN = find_executable(
-    "Google Chrome",
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+CHROME_BIN = (
+    os.getenv("CHROME_BIN")
+    or _ENV_VALUES.get("CHROME_BIN")
+    or find_executable(
+        "chromium",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+        "/usr/bin/google-chrome",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    )
 )
 
 
@@ -46,6 +55,13 @@ class Settings:
     fal_key: str
     freesound_api_key: str
     elevenlabs_api_key: str
+    app_username: str
+    app_password: str
+    app_token: str
+    allow_runtime_settings: bool
+    remotion_concurrency: int
+    asset_concurrency: int
+    chrome_no_sandbox: bool
 
 
 def get_settings() -> Settings:
@@ -59,6 +75,13 @@ def get_settings() -> Settings:
         fal_key=(vals.get("FAL_KEY") or os.getenv("FAL_KEY") or "").strip(),
         freesound_api_key=(vals.get("FREESOUND_API_KEY") or os.getenv("FREESOUND_API_KEY") or "").strip(),
         elevenlabs_api_key=(vals.get("ELEVENLABS_API_KEY") or os.getenv("ELEVENLABS_API_KEY") or "").strip(),
+        app_username=(vals.get("APP_USERNAME") or os.getenv("APP_USERNAME") or "").strip(),
+        app_password=(vals.get("APP_PASSWORD") or os.getenv("APP_PASSWORD") or "").strip(),
+        app_token=(vals.get("APP_TOKEN") or os.getenv("APP_TOKEN") or "").strip(),
+        allow_runtime_settings=(vals.get("ALLOW_RUNTIME_SETTINGS") or os.getenv("ALLOW_RUNTIME_SETTINGS") or "false").strip().lower() in {"1", "true", "yes"},
+        remotion_concurrency=max(1, int(vals.get("REMOTION_CONCURRENCY") or os.getenv("REMOTION_CONCURRENCY") or "1")),
+        asset_concurrency=max(1, int(vals.get("ASSET_CONCURRENCY") or os.getenv("ASSET_CONCURRENCY") or "1")),
+        chrome_no_sandbox=(vals.get("CHROME_NO_SANDBOX") or os.getenv("CHROME_NO_SANDBOX") or "false").strip().lower() in {"1", "true", "yes"},
     )
 
 
