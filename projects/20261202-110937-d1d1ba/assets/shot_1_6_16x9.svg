@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">
+  <defs>
+    <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#081220"/>
+      <stop offset="50%" stop-color="#1a3048"/>
+      <stop offset="100%" stop-color="#2e5070"/>
+    </linearGradient>
+    <linearGradient id="waterGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0a1828"/>
+      <stop offset="100%" stop-color="#01050a"/>
+    </linearGradient>
+    <linearGradient id="rayGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="30%" stop-color="#ffffff" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sharkGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#3a4a5a"/>
+      <stop offset="100%" stop-color="#16202a"/>
+    </linearGradient>
+    <linearGradient id="planeGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e2a38"/>
+      <stop offset="100%" stop-color="#0c141c"/>
+    </linearGradient>
+    <linearGradient id="rimGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="vignette" cx="50%" cy="50%" r="80%">
+      <stop offset="70%" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.55"/>
+    </radialGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="10" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="blurSoft" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+  </defs>
+
+  <rect width="1920" height="1080" fill="#020509"/>
+  <rect width="1920" height="640" fill="url(#skyGrad)"/>
+  <path d="M 0 640 Q 480 620 960 640 T 1920 640" fill="none" stroke="#2a4a66" stroke-width="2" opacity="0.45"/>
+  <rect y="640" width="1920" height="440" fill="url(#waterGrad)"/>
+
+  <path d="M 150 640 L 80 1080 L 200 1080 L 270 640 Z" fill="url(#rayGrad)" opacity="0.16"/>
+  <path d="M 450 640 L 380 1080 L 500 1080 L 570 640 Z" fill="url(#rayGrad)" opacity="0.14"/>
+  <path d="M 750 640 L 680 1080 L 800 1080 L 870 640 Z" fill="url(#rayGrad)" opacity="0.12"/>
+  <path d="M 1150 640 L 1220 1080 L 1340 1080 L 1270 640 Z" fill="url(#rayGrad)" opacity="0.14"/>
+  <path d="M 1450 640 L 1520 1080 L 1640 1080 L 1570 640 Z" fill="url(#rayGrad)" opacity="0.12"/>
+  <path d="M 1750 640 L 1820 1080 L 1920 1080 L 1850 640 Z" fill="url(#rayGrad)" opacity="0.10"/>
+
+  <g id="swimmer">
+    <path d="M 920 800 L 910 880 L 930 910 L 940 820 Z" fill="#0b1420"/>
+    <path d="M 980 800 L 990 880 L 970 910 L 960 820 Z" fill="#0b1420"/>
+    <path d="M 920 800 L 910 880 L 930 910 L 940 820 Z" fill="none" stroke="#6fb3e0" stroke-width="2" opacity="0.5"/>
+    <path d="M 980 800 L 990 880 L 970 910 L 960 820 Z" fill="none" stroke="#6fb3e0" stroke-width="2" opacity="0.5"/>
+    <circle cx="940" cy="850" r="4" fill="#ffffff" opacity="0.4" filter="url(#blurSoft)"/>
+    <circle cx="960" cy="870" r="3" fill="#ffffff" opacity="0.3" filter="url(#blurSoft)"/>
+    <circle cx="980" cy="840" r="4" fill="#ffffff" opacity="0.4" filter="url(#blurSoft)"/>
+  </g>
+
+  <g id="shark">
+    <path d="M 720 720 Q 880 660 1040 720 Q 1200 660 1360 720 Q 1200 820 1040 860 Q 880 820 720 720 Z" fill="url(#sharkGrad)"/>
+    <path d="M 980 660 L 1010 540 L 1040 660 Z" fill="#24303c"/>
+    <path d="M 1000 540 L 1020 520 L 1030 540 Z" fill="#eef6fb"/>
+    <path d="M 760 740 L 660 770 L 740 810 Z" fill="#24303c"/>
+    <path d="M 670 760 L 650 780 L 680 770 Z" fill="#eef6fb"/>
+    <path d="M 1280 740 L 1380 770 L 1300 810 Z" fill="#24303c"/>
+    <path d="M 1370 760 L 1390 780 L 1360 770 Z" fill="#eef6fb"/>
+    <path d="M 680 720 L 620 700 L 640 740 Z" fill="#24303c"/>
+    <path d="M 625 700 L 610 710 L 630 705 Z" fill="#eef6fb"/>
+    <path d="M 720 720 Q 880 660 1040 720 Q 1200 660 1360 720 Q 1200 820 1040 860 Q 880 820 720 720 Z" fill="none" stroke="#5a8bb0" stroke-width="1.5" opacity="0.35"/>
+  </g>
+
+  <g id="plane">
+    <path d="M 1080 590 L 1380 570 L 1480 600 L 1440 660 L 1120 670 Z" fill="url(#planeGrad)"/>
+    <path d="M 1020 560 L 1800 560 L 1830 590 L 990 590 Z" fill="#121a24"/>
+    <ellipse cx="1240" cy="565" rx="28" ry="16" fill="#0a1018"/>
+    <ellipse cx="1560" cy="565" rx="28" ry="16" fill="#0a1018"/>
+    <path d="M 1440 570 L 1520 490 L 1570 570 L 1500 610 Z" fill="#121a24"/>
+    <path d="M 1080 590 L 1380 570 L 1480 600" fill="none" stroke="#7fb8e0" stroke-width="2" opacity="0.6"/>
+    <path d="M 1020 560 L 1800 560" fill="none" stroke="#7fb8e0" stroke-width="2" opacity="0.5"/>
+    <path d="M 1100 670 L 1460 660 L 1440 700 L 1120 710 Z" fill="#080e16"/>
+    <path d="M 1060 690 Q 1000 720 1040 760 Q 1080 730 1120 700 Z" fill="#ffffff" opacity="0.25" filter="url(#blurSoft)"/>
+    <path d="M 1480 680 Q 1540 710 1500 750 Q 1460 720 1420 690 Z" fill="#ffffff" opacity="0.25" filter="url(#blurSoft)"/>
+    <ellipse cx="1300" cy="660" rx="220" ry="45" fill="#ffffff" opacity="0.07" filter="url(#blurSoft)"/>
+  </g>
+
+  <g id="survivors">
+    <path d="M 1340 680 L 1360 700 L 1350 715 Z" fill="#0a1018"/>
+    <path d="M 1400 690 L 1420 710 L 1410 725 Z" fill="#0a1018"/>
+    <path d="M 1320 700 L 1340 720 L 1330 735 Z" fill="#0a1018"/>
+    <path d="M 1340 680 L 1360 700 L 1350 715 Z" fill="none" stroke="#6fb3e0" stroke-width="1.5" opacity="0.4"/>
+    <path d="M 1400 690 L 1420 710 L 1410 725 Z" fill="none" stroke="#6fb3e0" stroke-width="1.5" opacity="0.4"/>
+    <path d="M 1320 700 L 1340 720 L 1330 735 Z" fill="none" stroke="#6fb3e0" stroke-width="1.5" opacity="0.4"/>
+  </g>
+
+  <g id="distantShip">
+    <path d="M 60 640 L 260 640 L 240 580 L 80 580 Z" fill="#0a121c"/>
+    <path d="M 140 580 L 160 560 L 180 580 Z" fill="#0a121c"/>
+    <path d="M 60 640 L 260 640 L 240 580 L 80 580 Z" fill="none" stroke="#2a4a66" stroke-width="1" opacity="0.4"/>
+  </g>
+
+  <rect width="1920" height="1080" fill="url(#vignette)"/>
+</svg>

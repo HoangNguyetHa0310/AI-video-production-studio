@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2B0C0E"/>
+      <stop offset="60%" stop-color="#1B2A4A"/>
+      <stop offset="100%" stop-color="#0A192F"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="50%" cy="55%" r="48%">
+      <stop offset="0%" stop-color="#F97316" stop-opacity="0.82"/>
+      <stop offset="50%" stop-color="#F97316" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0D273D"/>
+      <stop offset="100%" stop-color="#020812"/>
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#sky)"/>
+  <circle cx="1113" cy="604" r="453" fill="url(#sun)"/>
+  <rect y="604" width="1920" height="476" fill="url(#sea)"/>
+  <polygon points="833,616 1403,616 1353,566 1173,559 1133,489 1058,489 1018,562 863,572" fill="#070E1A" stroke="#F97316" stroke-width="2" stroke-opacity="0.5"/>
+  <path d="M 0 664 Q 480.0 634, 960.0 669 T 1920 659 L 1920 1080 L 0 1080 Z" fill="#04111F" opacity="0.88"/>
+</svg>

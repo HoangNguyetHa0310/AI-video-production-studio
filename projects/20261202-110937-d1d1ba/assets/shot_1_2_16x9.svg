@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">
+<defs>
+<linearGradient id="gSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#02040a"/><stop offset="1" stop-color="#0b1526"/></linearGradient>
+<linearGradient id="gSea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c1424"/><stop offset="1" stop-color="#040810"/></linearGradient>
+<linearGradient id="gAbyss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#060a14"/><stop offset="1" stop-color="#010204"/></linearGradient>
+<radialGradient id="gBubble" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffffff" stop-opacity="0.9"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="1920" height="1080" fill="#010307"/>
+<rect y="0" height="200" fill="url(#gSky)"/>
+<rect y="200" height="360" fill="url(#gSea)"/>
+<rect y="560" height="520" fill="url(#gAbyss)"/>
+
+<path d="M400 560 Q960 120 1520 560" stroke="#ffffff" stroke-width="2" opacity="0.05" fill="none"/>
+
+<path d="M0 560 Q250 530 500 560 T1000 560 T1500 560 T1920 560" stroke="#101828" stroke-width="8" fill="none"/>
+<path d="M0 545 Q300 515 600 545 T1200 545 T1920 545" stroke="#0a1018" stroke-width="6" fill="none"/>
+<path d="M0 575 Q200 605 500 575 T1000 575 T1500 575 T1920 575" stroke="#101828" stroke-width="5" fill="none"/>
+<path d="M0 560 Q250 530 500 560 T1000 560 T1500 560 T1920 560" stroke="#a8c8e8" stroke-width="2" opacity="0.35" fill="none"/>
+
+<path d="M150 470 Q220 450 300 470 T450 470 Z" fill="#000" opacity="0.8"/>
+<path d="M500 490 Q580 470 660 490 T800 490 Z" fill="#000" opacity="0.75"/>
+<path d="M900 460 Q980 440 1060 460 T1200 460 Z" fill="#000" opacity="0.8"/>
+<path d="M1300 500 Q1380 480 1460 500 T1600 500 Z" fill="#000" opacity="0.7"/>
+<path d="M100 520 Q180 500 260 520 T400 520 Z" fill="#000" opacity="0.6"/>
+
+<rect x="120" y="515" width="140" height="18" rx="6" fill="#2a1a10"/>
+<rect x="300" y="510" width="100" height="16" rx="5" fill="#2a1a10"/>
+<rect x="450" y="518" width="160" height="20" rx="6" fill="#2a1a10"/>
+<rect x="700" y="512" width="120" height="18" rx="5" fill="#2a1a10"/>
+<rect x="950" y="515" width="140" height="18" rx="6" fill="#2a1a10"/>
+<rect x="1400" y="518" width="130" height="18" rx="6" fill="#2a1a10"/>
+
+<circle cx="190" cy="512" r="4" fill="#0a0a0a"/>
+<path d="M190 516 l0-6 M186 511 l3 3 M194 511 l-3 3" stroke="#222" stroke-width="2" fill="none"/>
+<circle cx="230" cy="512" r="4" fill="#0a0a0a"/>
+<path d="M230 516 l0-6 M226 511 l3 3 M234 511 l-3 3" stroke="#222" stroke-width="2" fill="none"/>
+<circle cx="340" cy="508" r="4" fill="#0a0a0a"/>
+<path d="M340 512 l0-6 M336 507 l3 3 M344 507 l-3 3" stroke="#222" stroke-width="2" fill="none"/>
+<circle cx="370" cy="508" r="4" fill="#0a0a0a"/>
+<path d="M370 512 l0-6 M366 507 l3 3 M374 507 l-3 3" stroke="#222" stroke-width="2" fill="none"/>
+<circle cx="520" cy="515" r="4" fill="#0a0a0a"/>
+<path d="M520 519 l0-6 M516 514 l3 3 M524 514 l-3 3" stroke="#222" stroke-width="2" fill="none"/>
+<circle cx="560" cy="515" r="4" fill="#0a0a0a"/>
+<path d="M560 519 l0-6 M556 514 l3 3 M564 514 l-3 3" stroke="#222" stroke-width="2" fill="none"/>
+<circle cx="760" cy="510" r="4" fill="#0a0a0a"/>
+<path d="M760 514 l0-6 M756 509 l3 3 M764 509 l-3 3" stroke="#222" stroke-width="2" fill="none"/>
+<circle cx="790" cy="510" r="4" fill="#0a0a0a"/>
+<path d="M790 514 l0-6 M786 509 l3 3 M794 509 l-3 3" stroke="#222" stroke-width="2" fill="none"/>
+
+<path d="M700 560 L960 1060 L1220 560 Q960 640 700 560" fill="#0a1220" stroke="#1a2a40" stroke-width="4"/>
+<path d="M960 1060 L1220 560" stroke="#b8d4ee" stroke-width="3" opacity="0.7" fill="none"/>
+<path d="M700 560 L960 1060" stroke="#b8d4ee" stroke-width="2" opacity="0.25" fill="none"/>
+
+<circle cx="980" cy="980" r="5" fill="url(#gBubble)"/>
+<circle cx="1020" cy="900" r="7" fill="url(#gBubble)"/>
+<circle cx="1080" cy="820" r="6" fill="url(#gBubble)"/>
+<circle cx="1140" cy="740" r="8" fill="url(#gBubble)"/>
+<circle cx="1200" cy="680" r="5" fill="url(#gBubble)"/>
+<circle cx="1120" cy="720" r="4" fill="url(#gBubble)"/>
+<circle cx="1050" cy="800" r="3" fill="url(#gBubble)"/>
+<circle cx="1000" cy="880" r="6" fill="url(#gBubble)"/>
+<circle cx="1250" cy="620" r="4" fill="url(#gBubble)"/>
+<circle cx="1300" cy="580" r="3" fill="url(#gBubble)"/>
+</svg>
