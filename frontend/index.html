@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CineBoard AI Studio — Xưởng Phim Tài Liệu Hoạt Hình 2D Quốc Tế</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">🎬</div>
+      <div>
+        <h1>CineBoard AI Studio</h1>
+        <p>Xưởng Sản Xuất Phim Tài Liệu Hoạt Hình 2D Quốc Tế (US / Global)</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <div id="llmStatusPill" class="status-pill">
+        <span class="status-dot"></span>
+        <span id="llmStatusText">Đang kết nối Claude API...</span>
+      </div>
+      <a id="quotaLink" href="https://api.nhubcode.io.vn/check" target="_blank" class="btn btn-sm">📊 Check Quota 10M</a>
+      <button id="openSettingsBtn" class="btn btn-sm">⚙️ Cài đặt API</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <button id="newProjectBtn" class="btn btn-primary" style="width:100%;">＋ Tạo Tập Phim Mới</button>
+      <div class="sidebar-header">
+        <span>Danh sách dự án</span>
+        <span id="projectCount">0</span>
+      </div>
+      <div id="projectList" class="project-list"></div>
+    </aside>
+
+    <!-- Main Studio Canvas -->
+    <main class="main-content">
+      <!-- VIEW 1: CREATE NEW VIDEO -->
+      <section id="createView">
+        <div class="panel">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;">
+            <div>
+              <h2 class="panel-title">Ném Kịch Bản Hoặc Ý Tưởng — Nhận Video Hoàn Chỉnh</h2>
+              <p class="panel-sub">Không cần biết cắt ghép. AI sẽ tự chuyển ngữ Tiếng Anh điện ảnh, vẽ tranh hoạt hình 2D, code đồ họa Radar/Nhật ký, lồng tiếng, chèn SFX và xuất MP4.</p>
+            </div>
+            <button id="loadSampleBtn" class="btn btn-cyan btn-sm">⚡ Nạp Kịch Bản Mẫu: USS Indianapolis & Cá Mập</button>
+          </div>
+
+          <div class="mode-tabs">
+            <button class="mode-tab active" data-mode="script">📋 Dán Kịch Bản Phân Cảnh (6 Cột / Văn Bản Thô)</button>
+            <button class="mode-tab" data-mode="idea">💡 Chỉ Nhập 1 Câu Ý Tưởng Ngắn</button>
+          </div>
+
+          <textarea id="rawInput" rows="11" placeholder="Dán nguyên bảng kịch bản 6 cột của bạn vào đây (kể cả bị dính chữ khi copy từ Word/Docs) hoặc bấm nút 'Nạp Kịch Bản Mẫu' ở góc phải..."></textarea>
+
+          <div class="options-grid">
+            <div>
+              <label class="field-label">Khung Hình Xuất Xưởng</label>
+              <select id="aspectRatioSelect">
+                <option value="16:9">16:9 Ngang — YouTube Documentary (1920x1080)</option>
+                <option value="9:16">9:16 Dọc — TikTok / Shorts / FB Reels (1080x1920)</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label">Giọng Đọc Tiếng Anh (0đ)</label>
+              <select id="voiceSelect"></select>
+            </div>
+            <div>
+              <label class="field-label">Phong Cách Mỹ Thuật 2D</label>
+              <select id="styleSelect">
+                <option value="dark_historical_2d">2D Lịch Sử Điện Ảnh Tối Màu (Fern / Imperial)</option>
+                <option value="kurzgesagt_vector">2D Vector Hiện Đại (Kurzgesagt)</option>
+                <option value="noir_thriller_2d">2D Trinh Thám Hồ Sơ Mật (Noir)</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label">Chế Độ Sinh Tranh & Phụ Đề</label>
+              <select id="providerSelect">
+                <option value="auto">Tự động tối ưu (AI 2D Art + Đồ họa Code)</option>
+                <option value="svg_2d">100% Vector 2D Bằng Claude API</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="margin-top:22px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:14px;">
+            <label style="display:flex; align-items:center; gap:9px; font-size:14px; cursor:pointer;">
+              <input type="checkbox" id="subtitlesCheck" checked style="width:18px; height:18px;" />
+              <span>Chạy phụ đề Tiếng Anh nhảy sáng từng từ (Word-by-Word Captions)</span>
+            </label>
+            <button id="startProductionBtn" class="btn btn-primary btn-lg">🚀 Bắt Đầu Sản Xuất Video Hoàn Chỉnh</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: PROJECT DETAIL (PROGRESS + CINEMA PLAYER + STORYBOARD) -->
+      <section id="projectView" class="hidden">
+        <!-- Live Progress Banner -->
+        <div id="progressBox" class="progress-box">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong id="progressStatusTitle" style="font-size:15px;">Đang sản xuất...</strong>
+            <span id="progressPercentText" style="font-weight:700; color:var(--amber);">0%</span>
+          </div>
+          <p id="progressMessageText" style="font-size:13px; color:#cbd5e1; margin-top:4px;"></p>
+          <button id="resumeProjectBtn" class="btn btn-sm hidden" style="margin-top:8px;">↻ Tiếp tục từ checkpoint</button>
+          <div class="progress-track">
+            <div id="progressBarFill" class="progress-fill" style="width:0%;"></div>
+          </div>
+        </div>
+
+        <!-- Cinema Player & Export / SEO Pack -->
+        <div class="panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px;">
+            <div>
+              <h2 id="projTitle" class="panel-title">Tiêu đề phim</h2>
+              <p id="projMeta" class="panel-sub" style="margin-bottom:0;"></p>
+            </div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+              <button id="render16x9Btn" class="btn btn-sm">🖥️ Kết xuất bản Ngang 16:9</button>
+              <button id="render9x16Btn" class="btn btn-sm">📱 Kết xuất bản Dọc 9:16 (Shorts/TikTok)</button>
+            </div>
+          </div>
+
+          <div class="cinema-grid">
+            <div>
+              <div id="videoContainer" class="video-player-wrap">
+                <p style="color:var(--text-muted); font-size:14px; padding:24px; text-align:center;">
+                  Video hoàn chỉnh sẽ tự động xuất hiện tại đây ngay khi kết xuất xong...
+                </p>
+              </div>
+              <div id="downloadBar" style="display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;"></div>
+            </div>
+
+            <div style="display:flex; flex-direction:column; gap:12px;">
+              <div>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                  <span class="field-label" style="margin:0;">🇺🇸 Tiêu đề & Mô tả Chuẩn Thuật Toán YouTube US</span>
+                  <button id="copyYtBtn" class="btn btn-sm">📋 Copy YouTube</button>
+                </div>
+                <div id="ytSeoBox" class="seo-box">Đang tạo bộ SEO...</div>
+              </div>
+              <div>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                  <span class="field-label" style="margin:0;">🎵 Caption TikTok / Reels & Hashtags Quốc Tế</span>
+                  <button id="copySocialBtn" class="btn btn-sm">📋 Copy TikTok/FB</button>
+                </div>
+                <div id="socialSeoBox" class="seo-box">Đang tạo caption...</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Storyboard Shot Cards -->
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+          <h3 style="font-size:17px; font-weight:700;">🎞️ Bảng Phân Cảnh Đạo Diễn (Sửa & Tạo Lại Lẻ Từng Cảnh)</h3>
+          <span style="font-size:12.5px; color:var(--text-muted);">Sửa lời bình/ảnh cảnh bất kỳ rồi bấm Kết xuất lại ở trên</span>
+        </div>
+        <div id="shotsGrid" class="shots-grid"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop">
+    <div class="modal">
+      <h3 style="font-size:18px; margin-bottom:6px;">⚙️ Cấu Hình Khóa API Mở Rộng (.env)</h3>
+      <p style="font-size:13px; color:var(--text-muted); margin-bottom:18px;">
+        Hệ thống đã chạy sẵn 0 đồng thêm nhờ khóa Claude API 10M Token của bạn. Khi nào muốn nâng cấp sinh ảnh bằng Google Imagen 3 hoặc fal.ai Flux, hãy dán thêm key dưới đây:
+      </p>
+      <div style="display:flex; flex-direction:column; gap:13px;">
+        <div>
+          <label class="field-label">NHUBCODE Base URL</label>
+          <input type="text" id="cfgBaseUrl" />
+        </div>
+        <div>
+          <label class="field-label">NHUBCODE Model</label>
+          <input type="text" id="cfgModel" />
+        </div>
+        <div>
+          <label class="field-label">Google AI Studio Key (GEMINI_API_KEY — Tùy chọn)</label>
+          <input type="password" id="cfgGeminiKey" placeholder="Để trống nếu giữ nguyên..." />
+        </div>
+        <div>
+          <label class="field-label">fal.ai Key (FAL_KEY — Flux Schnell siêu tốc, tùy chọn)</label>
+          <input type="password" id="cfgFalKey" placeholder="Để trống nếu giữ nguyên..." />
+        </div>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:22px;">
+        <button id="closeSettingsBtn" class="btn">Đóng</button>
+        <button id="saveSettingsBtn" class="btn btn-primary">Lưu vào .env</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
