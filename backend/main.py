@@ -5,7 +5,7 @@ import base64
 import os
 import secrets
 from pathlib import Path
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -25,6 +25,7 @@ from backend.services.pipeline import (
     step3_render_video,
 )
 from backend.services.voice_engine import AVAILABLE_VOICES
+from backend.services.reference_analyzer import analyze_reference_video
 
 app = FastAPI(
     title="CineBoard AI — Storyboard Documentary Studio",
@@ -176,6 +177,7 @@ async def api_create_project(req: CreateProjectRequest, background_tasks: Backgr
 
     proj = create_project_record(
         raw_input=req.raw_input,
+        reference_brief=req.reference_brief,
         input_mode=req.input_mode,
         aspect_ratio=req.aspect_ratio,
         voice_id=req.voice_id,
@@ -189,6 +191,26 @@ async def api_create_project(req: CreateProjectRequest, background_tasks: Backgr
     background_tasks.add_task(run_reserved, proj.id, operation)
 
     return proj.model_dump()
+
+
+@app.post("/api/reference-analysis")
+async def api_analyze_reference_video(
+    source_url: str = Form(""),
+    rights_confirmed: bool = Form(False),
+    video_file: UploadFile = File(...),
+) -> dict:
+    """Analyse an authorised local reference file; URL is retained only as citation."""
+    if not rights_confirmed:
+        raise HTTPException(
+            status_code=400,
+            detail="Hãy xác nhận bạn có quyền sử dụng tệp tham chiếu cho mục đích phân tích.",
+        )
+    if not video_file.filename:
+        raise HTTPException(status_code=400, detail="Hãy chọn tệp video tham chiếu.")
+    try:
+        return await analyze_reference_video(video_file, source_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/projects/{project_id}/generate-assets")

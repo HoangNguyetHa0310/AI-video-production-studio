@@ -44,6 +44,14 @@ chmod +x /Users/hoangpv/Project/video-ai/start.sh
 
 Sau đó mở trình duyệt truy cập: **http://127.0.0.1:8000**
 
+## 🔎 Phân tích video tham chiếu có quyền sử dụng
+
+Trong màn tạo dự án, mở **Phân tích cấu trúc video tham chiếu**, dán URL YouTube/TikTok (để ghi nguồn) và tải lên bản video mà bạn có quyền dùng để phân tích. Studio dùng PySceneDetect và `ffprobe` tại máy để tạo brief về thời lượng, nhịp cắt và các vai trò nhịp truyện; tệp tạm bị xóa ngay sau khi phân tích.
+
+Brief chỉ được chuyển vào đạo diễn AI như tham chiếu cấu trúc. Nó không tạo transcript, không lưu/tái sử dụng frame hoặc âm thanh nguồn, và prompt cấm sao chép lời thoại, chuỗi cảnh, phong cách nhận diện, nhạc/SFX hay tài sản của video tham chiếu. YouTube không cho phép tải hay sử dụng nội dung trừ khi dịch vụ hoặc chủ sở hữu quyền cho phép, vì vậy Studio không tự tải video từ link; hãy dùng bản mà bạn có quyền sử dụng. [YouTube Terms](https://yt-terms.static.usercontent.goog/pdf/terms/20231215/en_us_20231215.pdf)
+
+Thành phần nguồn mở được tích hợp: [PySceneDetect (BSD-3-Clause)](https://github.com/Breakthrough/PySceneDetect) cho scene-cut/pacing. Các lựa chọn giai đoạn sau là faster-whisper/WhisperX để căn transcript theo từ khi người dùng có quyền xử lý audio; chúng chưa được bật mặc định vì tải model lớn trên máy cục bộ.
+
 ## 🚢 Triển khai Docker trên VPS ARM64
 
 Ảnh Docker được thiết kế để build ngay trên máy chủ đích, tránh khác biệt giữa

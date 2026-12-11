@@ -469,6 +469,34 @@ textarea:focus, input:focus, select:focus {
   color: #e2e8f0;
 }
 
+.reference-panel {
+  margin: 16px 0;
+  padding: 13px 15px;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 10px;
+  background: rgba(8, 27, 41, 0.32);
+}
+
+.reference-panel summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #bae6fd;
+}
+
+.reference-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.reference-grid input { margin-top: 10px; }
+.reference-consent { display: block; margin-top: 10px; font-size: 13px; color: var(--text-muted); }
+.reference-brief { margin: 12px 0 0; white-space: pre-wrap; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: #cbd5e1; }
+
+@media (max-width: 700px) {
+  .reference-grid { grid-template-columns: 1fr; }
+}
+
 /* Modal */
 .modal-backdrop {
   position: fixed;

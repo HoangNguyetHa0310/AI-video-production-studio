@@ -94,6 +94,7 @@ def list_all_projects() -> list[Project]:
 
 def create_project_record(
     raw_input: str,
+    reference_brief: str = "",
     input_mode: str = "script",
     aspect_ratio: str = "16:9",
     voice_id: str = "en-US-ChristopherNeural",
@@ -108,6 +109,7 @@ def create_project_record(
         title="Dự án Video AI mới",
         input_mode=input_mode,  # type: ignore[arg-type]
         raw_input=raw_input,
+        reference_brief=reference_brief,
         aspect_ratio=aspect_ratio,  # type: ignore[arg-type]
         voice_id=voice_id,
         visual_style=visual_style,
@@ -193,6 +195,7 @@ async def step1_parse_storyboard(project_id: str) -> Project:
         raw_input=project.raw_input,
         input_mode=project.input_mode,
         visual_style=project.visual_style,
+        reference_brief=project.reference_brief,
     )
     validate_storyboard(parsed, project.raw_input, project.input_mode)
 

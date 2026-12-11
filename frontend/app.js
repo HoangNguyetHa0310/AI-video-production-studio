@@ -3,6 +3,7 @@ const state = {
   currentProjectId: null,
   currentProject: null,
   pollTimer: null,
+  referenceBrief: '',
 };
 
 const el = (id) => document.getElementById(id);
@@ -41,6 +42,7 @@ async function initStudio() {
 
   el('newProjectBtn').addEventListener('click', showCreateView);
   el('loadSampleBtn').addEventListener('click', loadSampleScript);
+  el('analyzeReferenceBtn').addEventListener('click', analyzeReference);
   el('startProductionBtn').addEventListener('click', startProduction);
   el('render16x9Btn').addEventListener('click', () => triggerRender('16:9'));
   el('render9x16Btn').addEventListener('click', () => triggerRender('9:16'));
@@ -90,6 +92,33 @@ async function loadSampleScript() {
   const data = await api('/api/sample-script');
   document.querySelector('[data-mode="script"]').click();
   el('rawInput').value = data.content || '';
+}
+
+async function analyzeReference() {
+  const file = el('referenceFile').files[0];
+  if (!file) return alert('Hãy chọn bản video bạn có quyền sử dụng để phân tích.');
+  if (!el('referenceRightsCheck').checked) return alert('Hãy xác nhận quyền sử dụng tệp tham chiếu.');
+  const button = el('analyzeReferenceBtn');
+  button.disabled = true;
+  el('referenceStatus').innerText = 'Đang đọc nhịp cắt tại máy...';
+  const form = new FormData();
+  form.append('source_url', el('referenceUrl').value.trim());
+  form.append('rights_confirmed', 'true');
+  form.append('video_file', file);
+  try {
+    const res = await fetch('/api/reference-analysis', { method: 'POST', body: form });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || 'Không thể phân tích video tham chiếu');
+    state.referenceBrief = data.reference_brief || '';
+    el('referenceBriefBox').innerText = state.referenceBrief;
+    el('referenceBriefBox').classList.remove('hidden');
+    el('referenceStatus').innerText = `Đã nhận ${data.scene_count} cảnh. Bản brief sẽ được dùng làm nhịp tham khảo cho video mới.`;
+  } catch (err) {
+    state.referenceBrief = '';
+    el('referenceStatus').innerText = `Lỗi: ${err.message}`;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function showCreateView() {
@@ -159,6 +188,7 @@ async function startProduction() {
       method: 'POST',
       body: JSON.stringify({
         raw_input: raw,
+        reference_brief: state.referenceBrief,
         input_mode: state.inputMode,
         aspect_ratio: el('aspectRatioSelect').value,
         voice_id: el('voiceSelect').value,

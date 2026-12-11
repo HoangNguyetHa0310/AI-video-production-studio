@@ -234,6 +234,7 @@ async def build_storyboard_from_input(
     raw_input: str,
     input_mode: str = "script",
     visual_style: str = "dark_historical_2d",
+    reference_brief: str = "",
 ) -> dict[str, Any]:
     style_desc = STYLE_BIBLE.get(visual_style, STYLE_BIBLE["dark_historical_2d"])
     if input_mode == "idea":
@@ -250,6 +251,16 @@ async def build_storyboard_from_input(
             f"Use the appropriate motion graphic template for maps and journals. Preserve any supplied hex colors and quoted text exactly; use template defaults only when no color is specified.\n"
             f"VISUAL STYLE BIBLE TO APPEND TO EVERY `art_prompt_en`: {style_desc}\n\n"
             f"RAW STORYBOARD INPUT:\n{raw_input}"
+        )
+
+    if reference_brief.strip():
+        user_msg += (
+            "\n\nREFERENCE VIDEO — STRUCTURAL ANALYSIS ONLY:\n"
+            f"{reference_brief.strip()}\n\n"
+            "Use it only for high-level pacing, narrative roles, and the balance of scene types. "
+            "Create an independently expressed work: do not reproduce the reference's narration, "
+            "transcript, shot sequence, distinctive visual identity, music/SFX, characters, logos, "
+            "or frames. The user's script is the source of truth."
         )
 
     raw_reply = await call_claude_llm(

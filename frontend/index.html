@@ -54,6 +54,21 @@
             <button class="mode-tab" data-mode="idea">💡 Chỉ Nhập 1 Câu Ý Tưởng Ngắn</button>
           </div>
 
+          <details class="reference-panel">
+            <summary>🔎 Phân tích cấu trúc video tham chiếu (YouTube / TikTok)</summary>
+            <p class="panel-sub">Dán link để lưu nguồn tham chiếu, đồng thời tải lên bản video mà bạn có quyền sử dụng. Studio chỉ đọc nhịp cắt và thời lượng; không tải video từ nền tảng, không sao chép cảnh, lời thoại hay phong cách nhận diện.</p>
+            <div class="reference-grid">
+              <input id="referenceUrl" type="url" placeholder="https://www.youtube.com/watch?v=... hoặc TikTok URL (tuỳ chọn)" />
+              <input id="referenceFile" type="file" accept="video/mp4,video/quicktime,video/x-matroska,video/webm,video/x-m4v" />
+            </div>
+            <label class="reference-consent"><input type="checkbox" id="referenceRightsCheck" /> Tôi có quyền sử dụng tệp này cho mục đích phân tích.</label>
+            <div style="margin-top:10px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+              <button id="analyzeReferenceBtn" type="button" class="btn btn-cyan btn-sm">Phân tích nhịp & cấu trúc</button>
+              <span id="referenceStatus" class="panel-sub" style="margin:0;"></span>
+            </div>
+            <pre id="referenceBriefBox" class="reference-brief hidden"></pre>
+          </details>
+
           <textarea id="rawInput" rows="11" placeholder="Dán nguyên bảng kịch bản 6 cột của bạn vào đây (kể cả bị dính chữ khi copy từ Word/Docs) hoặc bấm nút 'Nạp Kịch Bản Mẫu' ở góc phải..."></textarea>
 
           <div class="options-grid">

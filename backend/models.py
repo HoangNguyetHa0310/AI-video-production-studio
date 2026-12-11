@@ -94,6 +94,9 @@ class Project(BaseModel):
     subtitle_en: str = ""
     input_mode: Literal["script", "idea"] = "script"
     raw_input: str = ""
+    # Structural notes produced from a reference video. This never contains
+    # copied frames, audio, or a transcript from the reference.
+    reference_brief: str = ""
     aspect_ratio: Literal["16:9", "9:16"] = "16:9"
     voice_id: str = "en-US-ChristopherNeural"
     visual_style: str = "dark_historical_2d"
@@ -126,6 +129,7 @@ class Project(BaseModel):
 
 class CreateProjectRequest(BaseModel):
     raw_input: str
+    reference_brief: str = Field(default="", max_length=12000)
     input_mode: Literal["script", "idea"] = "script"
     aspect_ratio: Literal["16:9", "9:16"] = "16:9"
     voice_id: str = "en-US-ChristopherNeural"

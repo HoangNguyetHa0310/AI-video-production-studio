@@ -11,6 +11,7 @@ from backend.models import Project
 from backend.services.pipeline import inspect_render, validate_storyboard
 from backend.services.llm_director import generate_svg_illustration_for_shot
 from backend.models import Shot
+from backend.services.reference_analyzer import _build_structural_brief, _validate_source_url
 
 
 def valid_shot(shot_id="1.1"):
@@ -19,6 +20,18 @@ def valid_shot(shot_id="1.1"):
 
 
 class ValidationTests(unittest.TestCase):
+    def test_reference_analysis_is_structural_and_url_is_restricted(self):
+        self.assertEqual(_validate_source_url("https://youtu.be/abc"), "https://youtu.be/abc")
+        self.assertEqual(_validate_source_url("https://vm.tiktok.com/abc"), "https://vm.tiktok.com/abc")
+        with self.assertRaises(ValueError):
+            _validate_source_url("https://example.com/video")
+        brief = _build_structural_brief(
+            {"duration_sec": 60, "width": 1920, "height": 1080, "fps": "30/1"},
+            [(0, 4), (4, 11), (11, 21)],
+        )
+        self.assertIn("STRUCTURAL REFERENCE ONLY", brief)
+        self.assertIn("do not copy", brief)
+
     def test_rejects_missing_and_duplicate_shots(self):
         for data in ({"shots": []}, {"shots": [valid_shot(), valid_shot()]},
                      {"shots": [{**valid_shot(), "narration_en": ""}]}):
