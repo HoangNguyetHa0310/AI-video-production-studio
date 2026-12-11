@@ -10,7 +10,7 @@ from backend import main
 from backend.models import Project
 from backend.services.pipeline import inspect_render, validate_storyboard
 from backend.services.llm_director import generate_svg_illustration_for_shot
-from backend.models import Shot
+from backend.models import Shot, UpdateShotRequest
 from backend.services.reference_analyzer import _build_structural_brief, _validate_source_url
 
 
@@ -67,6 +67,27 @@ class ValidationTests(unittest.TestCase):
 
 
 class RecoveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_3d_template_is_reversible_and_respects_review_lock(self):
+        shot = Shot(shot_id="1.4", image_url="/media/test/assets/coast.png", review_status="approved")
+        project = Project(id="test", title="Dinosaurs", shots=[shot])
+        enable = UpdateShotRequest(scene_template="cretaceous_coast")
+        with patch.object(main, "load_project", return_value=project), patch.object(main, "save_project"):
+            await main.api_update_shot("test", "1.4", enable)
+            self.assertEqual(shot.scene_template, "cretaceous_coast")
+            self.assertEqual(shot.review_status, "review")
+            self.assertTrue(shot.image_url.endswith("/coast.png"))
+            await main.api_update_shot("test", "1.4", UpdateShotRequest(scene_template="none"))
+            self.assertEqual(shot.scene_template, "none")
+            shot.review_status = "locked"
+            with self.assertRaises(HTTPException) as locked:
+                await main.api_update_shot("test", "1.4", enable)
+            self.assertEqual(locked.exception.status_code, 409)
+            shot.review_status = "review"
+            shot.shot_type = "motion_graphic"
+            with self.assertRaises(HTTPException) as graphic:
+                await main.api_update_shot("test", "1.4", enable)
+            self.assertEqual(graphic.exception.status_code, 400)
+
     async def test_svg_fallback_is_identified(self):
         with patch("backend.services.llm_director.call_claude_llm", new_callable=AsyncMock, side_effect=RuntimeError("offline")):
             svg, fallback = await generate_svg_illustration_for_shot(Shot(shot_id="1.1"))

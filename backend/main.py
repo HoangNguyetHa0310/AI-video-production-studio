@@ -251,6 +251,13 @@ async def api_update_shot(project_id: str, shot_id: str, req: UpdateShotRequest)
     if not shot:
         raise HTTPException(status_code=404, detail=f"Không tìm thấy cảnh {shot_id}")
 
+    if req.scene_template is not None:
+        if shot.review_status == "locked":
+            raise HTTPException(status_code=409, detail="Mở khóa cảnh trước khi đổi hình ảnh.")
+        if req.scene_template != "none" and (req.shot_type or shot.shot_type) != "2d_cinematic":
+            raise HTTPException(status_code=400, detail="Mẫu 3D dành cho cảnh minh họa.")
+        shot.scene_template = req.scene_template
+        shot.review_status = "review"
     if req.narration_en is not None:
         shot.narration_en = req.narration_en
     if req.narration_vi is not None:
@@ -259,6 +266,8 @@ async def api_update_shot(project_id: str, shot_id: str, req: UpdateShotRequest)
         shot.art_prompt_en = req.art_prompt_en
     if req.shot_type is not None:
         shot.shot_type = req.shot_type
+        if req.shot_type == "motion_graphic":
+            shot.scene_template = "none"
     if req.camera_motion is not None:
         shot.camera_motion = req.camera_motion  # type: ignore[assignment]
     if req.atmosphere_vfx is not None:

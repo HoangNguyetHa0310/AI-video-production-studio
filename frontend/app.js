@@ -370,6 +370,10 @@ function renderShots(project) {
   grid.innerHTML = project.shots.map((shot) => {
     const id = escapeHtml(shot.shot_id);
     const motion = shot.shot_type === 'motion_graphic';
+    const coast = shot.scene_template === 'cretaceous_coast';
+    const canUseCoast = !motion && (coast || /dinosaurs?|cretaceous|khủng long|phấn trắng/i.test(
+      `${project.title} ${shot.visual_description_vi}`,
+    ));
     const image = mediaPath(shot.image_url);
     const voice = mediaPath(shot.voice_url);
     const locked = shot.review_status === 'locked';
@@ -377,11 +381,14 @@ function renderShots(project) {
     const draft = state.shotDrafts.get(shotDraftKey(project.id, shot.shot_id));
     return `
       <article class="panel shot-card" data-shot="${id}">
-        <div class="shot-thumb">${!motion && image
+        <div class="shot-thumb">${coast
+          ? '<img src="/static/cretaceous-coast-preview.jpg" width="640" height="360" loading="lazy" alt="Hai khủng long chạy trên bờ biển trong cảnh 3D">'
+          : !motion && image
           ? `<img src="${escapeHtml(image)}" width="640" height="320" loading="lazy" alt="Minh họa cảnh ${id}">`
           : `<span>${motion ? 'Đồ họa chuyển động' : 'Chưa có ảnh minh họa'}</span>`}</div>
         <div class="shot-body">
           <div class="shot-heading"><h3>Cảnh ${id}</h3><span class="shot-meta">${number.format(shot.duration_sec || 0)} giây · ${reviewLabels[shot.review_status] || reviewLabels.draft}</span></div>
+          ${coast ? '<p class="shot-meta">Hoạt hình 3D · Bờ biển kỷ Phấn Trắng</p>' : ''}
           <label class="field" for="narration-${id}">Lời bình tiếng Anh
             <textarea id="narration-${id}" name="narration" rows="3" lang="en">${escapeHtml(draft ?? shot.narration_en)}</textarea>
           </label>
@@ -389,13 +396,14 @@ function renderShots(project) {
             <p>${escapeHtml(shot.narration_vi || 'Chưa có lời bình tiếng Việt.')}</p>
             ${shot.sfx_tags?.length ? `<p>${escapeHtml(shot.sfx_tags.join(', '))}</p>` : ''}
           </details>
-          ${shot.visual_warning ? `<p class="shot-warning">${escapeHtml(shot.visual_warning)}</p>` : ''}
+          ${shot.visual_warning && !coast ? `<p class="shot-warning">${escapeHtml(shot.visual_warning)}</p>` : ''}
           ${voice ? `<audio controls preload="none" src="${escapeHtml(voice)}" aria-label="Nghe lời bình cảnh ${id}"></audio>` : ''}
           <div class="button-row">
             <button id="shot-save-${id}" type="button" class="button button-small button-soft" data-action="save">Lưu lời bình</button>
             ${locked ? '' : `<button id="shot-review-${id}" type="button" class="button button-small" data-action="review" aria-pressed="${approved}">${approved ? 'Bỏ duyệt' : 'Duyệt cảnh'}</button>`}
             <button id="shot-lock-${id}" type="button" class="button button-small" data-action="lock">${locked ? 'Mở khóa' : 'Khóa cảnh'}</button>
-            ${!motion && !locked ? `<button id="shot-visual-${id}" type="button" class="button button-small" data-action="visual">Tạo lại ảnh</button>` : ''}
+            ${!motion && !locked && !coast ? `<button id="shot-visual-${id}" type="button" class="button button-small" data-action="visual">Tạo lại ảnh</button>` : ''}
+            ${canUseCoast && !locked ? `<button id="shot-coast-${id}" type="button" class="button button-small button-soft" data-action="coast">${coast ? 'Dùng lại ảnh' : 'Dùng cảnh 3D bờ biển'}</button>` : ''}
             ${locked ? '' : `<button id="shot-audio-${id}" type="button" class="button button-small" data-action="audio">Thu âm lại</button>`}
           </div>
         </div>
@@ -453,6 +461,11 @@ function handleShot(button) {
       const body = action === 'review' ? { approved: shot.review_status !== 'approved' } : { locked: shot.review_status !== 'locked' };
       await api(`${path}/review`, { method: 'POST', body });
       return 'Đã cập nhật trạng thái cảnh.';
+    }
+    if (action === 'coast') {
+      const scene_template = shot.scene_template === 'cretaceous_coast' ? 'none' : 'cretaceous_coast';
+      await api(path, { method: 'PUT', body: { scene_template } });
+      return 'Đã đổi hình ảnh cho cảnh. Chọn Xuất video để áp dụng vào bản phim.';
     }
     if (action === 'audio' && state.shotDrafts.has(shotDraftKey(projectId, shotId))) {
       return 'Hãy lưu lời bình đã chỉnh sửa trước khi thu âm lại.';

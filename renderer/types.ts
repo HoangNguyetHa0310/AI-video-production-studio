@@ -24,6 +24,7 @@ export interface ShotProps {
   narration_en: string;
   visual_description_vi: string;
   shot_type: '2d_cinematic' | 'motion_graphic';
+  scene_template?: 'none' | 'cretaceous_coast';
   art_prompt_en: string;
   atmosphere_vfx:
     | 'explosion_fire'

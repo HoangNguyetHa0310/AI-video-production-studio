@@ -2,6 +2,7 @@ import React from 'react';
 import { Composition } from 'remotion';
 import { DocumentaryVideo } from './DocumentaryVideo';
 import { DocumentaryCompositionProps } from './types';
+import { CretaceousCoast } from './components/CretaceousCoast';
 
 const defaultProps: DocumentaryCompositionProps = {
   projectId: 'preview',
@@ -45,6 +46,22 @@ export const RemotionRoot: React.FC = () => {
   const fps = 30;
   return (
     <>
+      <Composition
+        id="CretaceousCoast"
+        component={CretaceousCoast}
+        durationInFrames={310}
+        fps={30}
+        width={1280}
+        height={720}
+      />
+      <Composition
+        id="CretaceousCoastVertical"
+        component={CretaceousCoast}
+        durationInFrames={310}
+        fps={30}
+        width={720}
+        height={1280}
+      />
       <Composition
         id="Documentary16x9"
         component={DocumentaryVideo as unknown as React.FC<Record<string, unknown>>}

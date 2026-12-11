@@ -3,6 +3,8 @@ from __future__ import annotations
 from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
+SceneTemplate = Literal["none", "cretaceous_coast"]
+
 
 class WordTimestamp(BaseModel):
     word: str
@@ -35,6 +37,7 @@ class Shot(BaseModel):
     narration_en: str = ""
     visual_description_vi: str = ""
     shot_type: Literal["2d_cinematic", "motion_graphic"] = "2d_cinematic"
+    scene_template: SceneTemplate = "none"
     art_prompt_en: str = ""
     atmosphere_vfx: Literal[
         "explosion_fire",
@@ -144,6 +147,7 @@ class UpdateShotRequest(BaseModel):
     narration_vi: Optional[str] = None
     art_prompt_en: Optional[str] = None
     shot_type: Optional[Literal["2d_cinematic", "motion_graphic"]] = None
+    scene_template: SceneTemplate | None = None
     camera_motion: Optional[str] = None
     atmosphere_vfx: Optional[str] = None
     sfx_tags: Optional[list[str]] = None

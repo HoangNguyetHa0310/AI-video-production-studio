@@ -329,8 +329,8 @@ async def step2_generate_assets(project_id: str) -> Project:
                 )
                 shot.sfx_url = f"/media/{project.id}/assets/{sfx_path.name}"
 
-            # 3. 2D Illustration if shot_type == 2d_cinematic
-            if shot.shot_type == "2d_cinematic":
+            # Only the still-image renderer needs external artwork.
+            if shot.shot_type == "2d_cinematic" and shot.scene_template == "none":
                 img_path = assets_dir / f"shot_{slug}_{project.aspect_ratio.replace(':', 'x')}.png"
                 if not (shot.image_url and _local_asset(project, shot.image_url) and _local_asset(project, shot.image_url).exists()):
                     _, source_name, shot.visual_warning = await generate_visual_for_shot(
@@ -342,7 +342,7 @@ async def step2_generate_assets(project_id: str) -> Project:
                     )
                     shot.image_url = f"/media/{project.id}/assets/{img_path.name}"
                     shot.visual_source = source_name
-            else:
+            elif shot.shot_type == "motion_graphic":
                 shot.visual_source = f"remotion_{shot.motion_graphic.template}"
 
             shot.status = "ready"
@@ -445,7 +445,7 @@ async def _step3_render_video_unlocked(
     for shot in project.shots:
         expected_suffix = target_ratio.replace(":", "x")
         existing_image = _local_asset(project, shot.image_url)
-        if shot.shot_type == "2d_cinematic" and (
+        if shot.shot_type == "2d_cinematic" and shot.scene_template == "none" and (
             not shot.image_url
             or not existing_image
             or not existing_image.exists()
@@ -509,6 +509,7 @@ async def _step3_render_video_unlocked(
                 "narration_en": shot.narration_en,
                 "visual_description_vi": shot.visual_description_vi,
                 "shot_type": shot.shot_type,
+                "scene_template": shot.scene_template,
                 "art_prompt_en": shot.art_prompt_en,
                 "atmosphere_vfx": shot.atmosphere_vfx,
                 "camera_motion": shot.camera_motion,
@@ -555,6 +556,8 @@ async def _step3_render_video_unlocked(
             f"--concurrency={get_settings().remotion_concurrency}",
             "--muted",
         ]
+        if any(shot.scene_template != "none" for shot in project.shots):
+            cmd.append("--gl=swangle")
         proc = subprocess.run(cmd, cwd=str(ROOT_DIR), capture_output=True, text=True)
         if proc.returncode != 0:
             raise RuntimeError(f"Remotion render thất bại:\n{proc.stderr[-800:]}\n{proc.stdout[-400:]}")
@@ -596,7 +599,7 @@ async def _step3_render_video_unlocked(
 
     ts_bust = int(dt.datetime.now().timestamp())
     project.outputs[target_ratio] = f"/media/{project.id}/exports/{final_mp4.name}?v={ts_bust}"
-    warnings = any(s.visual_warning for s in project.shots)
+    warnings = any(s.visual_warning for s in project.shots if s.scene_template == "none")
     passed = all(value for key, value in project.quality_checks.items() if key.endswith("_ok"))
     project.status = "needs_review" if not passed or warnings else "completed"
     message = "Video đã xuất; cần kiểm tra chất lượng hoặc ảnh dự phòng." if project.status == "needs_review" else f"Hoàn tất! Video {target_ratio} ({project.total_duration_sec:.1f}s) đã sẵn sàng phát & tải về."

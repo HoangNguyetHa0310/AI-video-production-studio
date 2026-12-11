@@ -6,6 +6,7 @@ import { NavalRadarMapShot } from './components/NavalRadarMapShot';
 import { VintageJournalShot } from './components/VintageJournalShot';
 import { DataInfographicShot } from './components/DataInfographicShot';
 import { CaptionsOverlay } from './components/CaptionsOverlay';
+import { CretaceousCoast } from './components/CretaceousCoast';
 
 const ShotContainer: React.FC<{
   shot: ShotProps;
@@ -41,6 +42,9 @@ const ShotContainer: React.FC<{
         default:
           return <Cinematic2DShot shot={shot} aspectRatio={aspectRatio} />;
       }
+    }
+    if (shot.scene_template === 'cretaceous_coast') {
+      return <CretaceousCoast shotSeconds={shot.duration_sec} />;
     }
     return <Cinematic2DShot shot={shot} aspectRatio={aspectRatio} />;
   };

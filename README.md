@@ -44,6 +44,14 @@ chmod +x /Users/hoangpv/Project/video-ai/start.sh
 
 Sau đó mở trình duyệt truy cập: **http://127.0.0.1:8000**
 
+## Cảnh hoạt hình 3D thử nghiệm
+
+Trong dự án khủng long, chọn **Dùng cảnh 3D bờ biển** tại cảnh 1.4 rồi xuất video. Cảnh chạy bằng Three.js và Remotion, có hai nhân vật hoạt hình, ba góc máy, sóng tràn và tro bay. Lời bình, âm thanh và thời lượng lấy từ cảnh đã có. Có thể chuyển về ảnh bằng **Dùng lại ảnh**. Mở khóa cảnh trước khi đổi hình.
+
+Chạy `npm run remotion:studio` để xem hai composition `CretaceousCoast` và `CretaceousCoastVertical`. Đây là mẫu hoạt hình low-poly dựng sẵn, mô phỏng tình huống trong kịch bản. Mẫu này chưa tự tạo nhân vật 3D từ kịch bản bất kỳ.
+
+Để phát triển từ mẫu này, dùng [skill Remotion](https://github.com/remotion-dev/skills) cho timeline và góc máy. [Blender Rigify](https://docs.blender.org/manual/en/latest/addons/rigging/rigify/index.html) hỗ trợ dựng bộ xương nhân vật dùng lại giữa các cảnh. [Runway](https://docs.dev.runwayml.com/guides/models/) hoặc [fal Wan](https://fal.ai/models/fal-ai/wan/v2.7/image-to-video/api) có thể tạo clip từ ảnh tham chiếu cho các cảnh cần chuyển động phức tạp.
+
 ## 🔎 Phân tích video tham chiếu có quyền sử dụng
 
 Trong màn tạo dự án, mở **Phân tích cấu trúc video tham chiếu**, dán URL YouTube/TikTok (để ghi nguồn) và tải lên bản video mà bạn có quyền dùng để phân tích. Studio dùng PySceneDetect và `ffprobe` tại máy để tạo brief về thời lượng, nhịp cắt và các vai trò nhịp truyện; tệp tạm bị xóa ngay sau khi phân tích.
