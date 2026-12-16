@@ -7,7 +7,7 @@ from pathlib import Path
 import edge_tts
 
 from backend.models import Shot, WordTimestamp
-from backend.config import FFPROBE_BIN
+from backend.config import FFPROBE_BIN, RENDERER_DIR
 
 AVAILABLE_VOICES = [
     {
@@ -177,33 +177,21 @@ async def synthesize_voiceover_for_shot(
         ) from exc
 
 
-def _fmt_srt_time(seconds: float) -> str:
-    ms = int(round((seconds % 1) * 1000))
-    total_sec = int(seconds)
-    s = total_sec % 60
-    m = (total_sec // 60) % 60
-    h = total_sec // 3600
-    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
-
-
 def export_srt_subtitles(shots: list[Shot], srt_path: Path) -> Path:
-    """Exports clean international .srt file grouped into 6-8 word readable phrases."""
+    """Use the overlay's sentence boundaries, spelling and word timings for SRT."""
     srt_path.parent.mkdir(parents=True, exist_ok=True)
-    blocks: list[str] = []
-    idx = 1
-
-    for shot in shots:
-        wts = shot.word_timestamps
-        if not wts:
-            continue
-        chunk_size = 7
-        for i in range(0, len(wts), chunk_size):
-            group = wts[i : i + chunk_size]
-            start_s = shot.start_sec + group[0].start_ms / 1000.0
-            end_s = shot.start_sec + group[-1].end_ms / 1000.0
-            line_txt = " ".join(w.word for w in group)
-            blocks.append(f"{idx}\n{_fmt_srt_time(start_s)} --> {_fmt_srt_time(end_s)}\n{line_txt}\n")
-            idx += 1
-
-    srt_path.write_text("\n".join(blocks), encoding="utf-8")
+    payload = [
+        shot.model_dump(include={"start_sec", "narration_en", "word_timestamps"})
+        for shot in shots if shot.word_timestamps
+    ]
+    text = ""
+    if payload:
+        result = subprocess.run(
+            ["node", "--experimental-strip-types", str(RENDERER_DIR / "export-srt.mjs")],
+            input=json.dumps(payload), capture_output=True, encoding="utf-8", timeout=30,
+        )
+        if result.returncode:
+            raise RuntimeError(f"Không tạo được phụ đề SRT: {result.stderr[-500:]}")
+        text = result.stdout
+    srt_path.write_text(text, encoding="utf-8")
     return srt_path

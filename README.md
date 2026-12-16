@@ -35,6 +35,22 @@ Nếu server bị dừng giữa chừng, mở lại ứng dụng và bấm **Ti�
 
 Kiểm tra offline: `.venv/bin/python -m unittest discover -s tests -v` và `npx tsc --noEmit`. GitHub Actions chạy các kiểm tra này khi push hoặc mở pull request; chúng không gọi API hay đánh giá chất lượng hình ảnh/giọng đọc thực tế.
 
+### Kiểm tra chuyển động và phụ đề
+
+Dùng Node.js 22.6 trở lên để chạy trực tiếp mô-đun TypeScript chia phụ đề dùng chung cho video và SRT. Chạy `npm run test:renderer` để kiểm tra việc khôi phục dấu câu, giới hạn hai dòng và bảy từ mỗi cụm, thời điểm tô sáng từ, chuyển động camera và độ phủ khung hình. Phụ đề đối chiếu lời bình với các mốc từ đã thu. Nếu sửa lời bình, hãy thu âm lại trước khi xuất.
+
+Để thử giao diện với dữ liệu tạm, chạy `PYTHONPATH=. .venv/bin/python tests/preview_shots.py` ở thư mục gốc. Trong cửa sổ Terminal khác, chạy các lệnh sau từ cùng thư mục. Đóng máy chủ thử bằng Ctrl+C khi xong.
+
+```bash
+mkdir -p output/playwright
+cd output/playwright
+npx --yes --package @playwright/cli playwright-cli --session cityreview open http://127.0.0.1:18927 --browser=chrome
+npx --yes --package @playwright/cli playwright-cli --session cityreview run-code --filename=../../tests/shot-controls.js
+npx --yes --package @playwright/cli playwright-cli --session cityreview close
+```
+
+Ảnh kiểm tra nằm tại `output/playwright/beats.png` và `output/playwright/city-locked.png`. Thư mục `output/` và các bản phim MP4 chỉ lưu cục bộ.
+
 ## 🚀 Cách khởi động nhanh (Chỉ 1 lệnh)
 
 ```bash
@@ -48,7 +64,7 @@ Sau đó mở trình duyệt truy cập: **http://127.0.0.1:8000**
 
 Trong **Bảng phân cảnh**, mở khóa cảnh minh họa rồi chọn **Nguồn hình**. Thao tác này đưa cảnh về trạng thái **Chờ duyệt**. Lời bình, âm thanh và thời lượng vẫn giữ nguyên. Chọn **Xuất 16:9** hoặc **Xuất 9:16** để áp dụng thay đổi vào video. Các cảnh đồ họa như bản đồ và nhật ký dùng mẫu riêng.
 
-- **Ảnh minh họa** dùng ảnh đã có nếu phù hợp với tỷ lệ xuất. Camera di chuyển theo các mốc thời gian và đổi khung theo nhịp lời bình. Nhân vật trong ảnh vẫn là hình tĩnh. Chọn lại mục này để quay về ảnh sau khi thử một mẫu.
+- **Ảnh minh họa** dùng ảnh đã có nếu phù hợp với tỷ lệ xuất. Camera di chuyển theo các mốc thời gian và đổi khung theo nhịp lời bình. Mở mục **Lời bình, âm thanh** để xem các nhịp máy đã lưu. Với dự án cũ chưa có nhịp, lần xuất tiếp theo sẽ tính và lưu nhịp cho cảnh minh họa. Với ảnh đã phóng lớn hoặc ảnh Pollinations cũ chưa rõ kích thước nguồn, mức phóng thêm của mỗi nhịp giới hạn ở 1,14×. Nhân vật trong ảnh vẫn là hình tĩnh. Chọn lại mục này để quay về ảnh sau khi thử một mẫu.
 - **Phố đêm 2D phân lớp** có người đi bộ, xe và các lớp nền cuộn với tốc độ khác nhau. Mẫu phù hợp với cảnh đường phố hiện đại theo phong cách vector phẳng.
 - **Bờ biển 3D khủng long** dùng Three.js và Remotion để dựng hai nhân vật, ba góc máy, sóng tràn và tro bay. Có thể thử ở cảnh 1.4 của dự án khủng long.
 

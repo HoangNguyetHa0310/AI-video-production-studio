@@ -1,5 +1,6 @@
 import React from 'react';
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
+import { cityCamera, coverScale } from '../camera';
 
 /**
  * A layered 2D walking scene drawn entirely in SVG.
@@ -18,21 +19,21 @@ type Props = {
 };
 
 const PALETTE = {
-  skyTop: '#16202E',
-  skyMid: '#3A4553',
-  skyLow: '#A8926E',
+  skyTop: '#08182A',
+  skyMid: '#355369',
+  skyLow: '#C99972',
   horizonGlow: '#E8B36A',
   farHill: '#4A5462',
-  far: '#39434F',
-  mid: '#2B333E',
-  road: '#242A31',
+  far: '#34495C',
+  mid: '#192D3D',
+  road: '#17222E',
   lane: '#C9B98A',
-  sidewalk: '#3B424B',
-  paving: '#242A33',
+  sidewalk: '#64717A',
+  paving: '#445462',
   lamp: '#F7D79A',
   hair: '#101720',
   shoes: '#12161C',
-  coat: ['#C2603F', '#3E7A6D', '#8A5079', '#40608C'],
+  coat: ['#B27B4F', '#3F6365', '#765452', '#48607B'],
 };
 
 /** Darkens a hex colour: the limbs on the far side of a walker read as depth. */
@@ -139,6 +140,7 @@ const Buildings: React.FC<{
     const width = minWidth + random() * (maxWidth - minWidth);
     const buildingHeight = minHeight + random() * (maxHeight - minHeight);
     const y = height - buildingHeight;
+    const facade = index % 3 === 0 ? shade(fill, 0.82) : fill;
     const cols = Math.max(1, Math.floor(width / 24));
     const rows = Math.max(1, Math.floor(buildingHeight / 30));
     const windows: React.ReactNode[] = [];
@@ -150,9 +152,9 @@ const Buildings: React.FC<{
             key={`${c}-${r}`}
             x={x + 8 + c * 24}
             y={y + 14 + r * 30}
-            width={8}
-            height={12}
-            fill={windowColor}
+            width={index % 3 ? 8 : 13}
+            height={index % 2 ? 10 : 15}
+            fill={r % 5 === 1 ? '#9AB9CB' : windowColor}
             opacity={0.3 + random() * 0.55}
           />,
         );
@@ -167,7 +169,10 @@ const Buildings: React.FC<{
       ) : null;
     buildings.push(
       <g key={index}>
-        <rect x={x} y={y} width={width + 2} height={buildingHeight + 6} fill={fill} />
+        <rect x={x} y={y} width={width + 2} height={buildingHeight + 6} fill={facade} />
+        <rect x={x} y={y} width={width * 0.22} height={buildingHeight} fill="#011327" opacity={0.21} />
+        <rect x={x} y={y} width={width} height={2} fill="#E2C393" opacity={0.4} />
+        {index % 3 === 0 && <rect x={x + 12} y={y - 14} width={width * 0.46} height={14} fill={facade} />}
         {windows}
         {antenna}
       </g>,
@@ -183,6 +188,7 @@ const StreetLamps: React.FC<{ tileWidth: number; baseY: number; spacing: number 
   baseY,
   spacing,
 }) => {
+  const glow = React.useId();
   const lamps: React.ReactNode[] = [];
   const count = Math.ceil(tileWidth / spacing);
   for (let i = 0; i < count; i += 1) {
@@ -192,12 +198,24 @@ const StreetLamps: React.FC<{ tileWidth: number; baseY: number; spacing: number 
         <rect x={x - 3} y={baseY - 210} width={6} height={210} fill="#161B22" />
         <rect x={x - 30} y={baseY - 216} width={60} height={8} rx={4} fill="#161B22" />
         <circle cx={x} cy={baseY - 212} r={9} fill={PALETTE.lamp} />
-        <circle cx={x} cy={baseY - 212} r={30} fill={PALETTE.lamp} opacity={0.22} />
-        <circle cx={x} cy={baseY - 212} r={72} fill={PALETTE.lamp} opacity={0.08} />
+        <path d={`M${x - 10} ${baseY - 210} h20 l78 210 h-176 Z`} fill="#FFD187" opacity={0.055} />
+        <circle cx={x} cy={baseY - 212} r={73} fill={`url(#${glow})`} />
+        <circle cx={x} cy={baseY - 212} r={6} fill="#FFFADC" />
       </g>,
     );
   }
-  return <>{lamps}</>;
+  return (
+    <>
+      <defs>
+        <radialGradient id={glow}>
+          <stop stopColor="#FFE1A4" stopOpacity={0.96} />
+          <stop offset="0.24" stopColor="#FFC465" stopOpacity={0.32} />
+          <stop offset="1" stopColor="#FFA146" stopOpacity={0} />
+        </radialGradient>
+      </defs>
+      {lamps}
+    </>
+  );
 };
 
 const Car: React.FC<{ x: number; y: number; scale: number; color: string }> = ({
@@ -234,9 +252,10 @@ const Walker: React.FC<{
   scale: number;
   phase: number;
   coat: string;
-  holdingHand?: boolean;
+  reverse: boolean;
+  hat: boolean;
   bag?: boolean;
-}> = ({ x, feetY, scale, phase, coat, holdingHand, bag }) => {
+}> = ({ x, feetY, scale, phase, coat, reverse, hat, bag }) => {
   const thighLength = 48;
   const shinLength = 46;
   const bob = -7 * Math.sin(phase) ** 2;
@@ -258,7 +277,7 @@ const Walker: React.FC<{
     const bend = Math.sqrt(Math.max(0, thighLength ** 2 - along ** 2));
     const kneeX = hipX + (along * dx + bend * dy) / length;
     const kneeY = hipY + (along * dy - bend * dx) / length;
-    const stroke = side === 1 ? coat : shade(coat, 0.5);
+    const stroke = side === 1 ? '#253544' : '#152331';
     return (
       <g key={`leg${side}`}>
         <line
@@ -297,10 +316,10 @@ const Walker: React.FC<{
     const swing = 0.42 * Math.cos(armPhase);
     const elbowX = side * 5 + Math.sin(swing) * 33;
     const elbowY = shoulderY + Math.cos(swing) * 33;
-    const forward = holdingHand && side === 1;
-    const wristX = elbowX + Math.sin(forward ? 0.9 : swing - 0.3) * 30;
-    const wristY = elbowY + Math.cos(forward ? 0.9 : swing - 0.3) * 30;
-    const stroke = side === 1 ? coat : shade(coat, 0.55);
+    const forward = bag && side === 1;
+    const wristX = elbowX + Math.sin(forward ? 0.9 : swing + 0.18) * 30;
+    const wristY = elbowY + Math.cos(forward ? 0.9 : swing + 0.18) * 30;
+    const stroke = shade(coat, side === 1 ? 0.76 : 0.5);
     return (
       <g key={`arm${side}`}>
         <line
@@ -327,30 +346,40 @@ const Walker: React.FC<{
   };
 
   return (
-    <g transform={`translate(${x} ${feetY}) scale(${scale})`}>
+    <g transform={`translate(${x} ${feetY}) scale(${reverse ? -scale : scale} ${scale})`}>
+      <path d="M-32 0 L32 0 L-34 14 L-93 14 Z" opacity={0.24} fill="#111C27" />
       <ellipse cx={4} cy={3} rx={30} ry={6.5} fill="#0A0E13" opacity={0.55} />
       <g transform={`translate(0 ${bob})`}>
         {leg(-1)}
-        {arm(-1)}
-        {/* coat */}
-        <path
-          d="M -17 -162 q 17 -8 34 0 l 6 40 q -2 18 -6 34 h -34 q -4 -16 -6 -34 z"
-          fill={coat}
-          stroke="#0E131A"
-          strokeWidth={2.5}
-        />
-        <path d="M -17 -162 q 17 9 34 0 l 2 14 q -19 9 -38 0 z" fill="#0B1016" opacity={0.4} />
-        <line x1={0} y1={-146} x2={0} y2={-92} stroke="#0B1016" strokeWidth={2} opacity={0.45} />
-        {/* neck + head */}
-        <rect x={-5} y={-172} width={10} height={14} rx={3} fill="#1C2430" />
-        <circle cx={1} cy={-180} r={12.5} fill="#141C25" />
-        <path
-          d="M -12 -184 q 13 -15 25 -1 q -6 -9 -13 -8 q -8 1 -12 9 z"
-          fill={PALETTE.hair}
-        />
-        {bag && <rect x={-22} y={-118} width={16} height={22} rx={3} fill="#1B222B" />}
-        {arm(1)}
         {leg(1)}
+        <g transform={`rotate(${3 + 1.2 * Math.sin(phase)} 0 -88)`}>
+          {arm(-1)}
+          {/* coat */}
+          <path
+            d="M -17 -162 q 17 -8 34 0 l 6 40 q -2 18 -6 34 h -34 q -4 -16 -6 -34 z"
+            fill={coat}
+            stroke="#0E131A"
+            strokeWidth={2.5}
+          />
+          <path d="M -17 -162 q 17 9 34 0 l 2 14 q -19 9 -38 0 z" fill="#0B1016" opacity={0.4} />
+          <line x1={0} y1={-146} x2={0} y2={-92} stroke="#0B1016" strokeWidth={2} opacity={0.45} />
+          {/* neck + head */}
+          <rect x={-5} y={-172} width={10} height={14} rx={3} fill="#1C2430" />
+          <path d="M-9 -174 Q-16 -193 2 -193 Q13 -193 13 -182 L17 -176 L13 -175 L11 -167 L1 -167 L-5 -161 Z" fill="#AC7F63" />
+          <path d="M-9 -170 Q-22 -193 0 -196 Q13 -196 15 -184 L4 -185 L0 -175 Z" fill={PALETTE.hair} />
+          {hat && <path d="M-14 -182 Q-17 -202 0 -201 Q13 -201 15 -186 L23 -184 L22 -181 Z" fill="#293945" />}
+          {reverse && <path d="M-4 -189 Q-20 -191 -21 -175 L-27 -151 Q-11 -152 -6 -171 Z" fill={PALETTE.hair} />}
+          <path d="M-15 -165 L10 -166 L16 -156 L-13 -155 Z" fill={shade(coat, 0.66)} />
+          <path d="M11 -161 Q20 -150 22 -124" fill="none" stroke="#FFCF97" strokeWidth={2} opacity={0.68} />
+          {bag && (
+            <g>
+              <path d="M6 -155 L-20 -110" stroke="#14222D" strokeWidth={4} />
+              <rect x={-34} y={-120} width={25} height={30} rx={6} fill="#24303A" />
+              <rect x={-34} y={-115} width={25} height={3} fill="#B89669" />
+            </g>
+          )}
+          {arm(1)}
+        </g>
       </g>
     </g>
   );
@@ -363,36 +392,54 @@ export const ParallaxWalk: React.FC<Props> = ({ shotSeconds, seed = 'city', aspe
   const t = Math.min(frame, Math.max(1, total - 1)) / fps;
 
   const vertical = aspectRatio === '9:16' || height > width;
-  const roadBottom = Math.round(height * (vertical ? 0.74 : 0.84));
-  const roadTop = roadBottom - Math.round(height * 0.115);
-  const sidewalkHeight = Math.round(height * 0.052);
+  const layout = vertical
+    ? { road: 0.79, lanes: 0.13, sidewalk: 0.105, towers: 810, blocks: 510, people: 1.58 }
+    : { road: 0.78, lanes: 0.14, sidewalk: 0.08, towers: 415, blocks: 270, people: 1.22 };
+  const roadBottom = Math.round(height * layout.road);
+  const roadTop = roadBottom - Math.round(height * layout.lanes);
+  const sidewalkHeight = Math.round(height * layout.sidewalk);
   const sidewalkBottom = roadBottom + sidewalkHeight;
-  const feetY = roadBottom + sidewalkHeight * 0.72;
   const tileWidth = width * 2;
-
-  const groundSpeed = 130; // pixels per second
+  const rig = cityCamera(frame, fps, total, seed);
+  const groundSpeed = 116 * layout.people;
   const groundScroll = t * groundSpeed;
   const midScroll = groundScroll * 0.34;
   const farScroll = groundScroll * 0.14;
   const trafficScroll = groundScroll * 2.2;
+  const lampScroll = midScroll * 1.35;
+  const lampSpacing = vertical ? 360 : 430;
+  const lampCount = Math.ceil(tileWidth / lampSpacing);
 
   const random = makeRandom(seed);
-  const walkers = Array.from({ length: 4 }, (_, index) => {
-    const scale = (vertical ? 0.95 : 1.05) + index * 0.09;
-    const cadence = Math.PI * groundSpeed / (2 * HALF_STEP * scale);
+  // The camera tracks the main group. Opposing pedestrians pass closer
+  // to the lens. Body travel and cadence share the same planted-foot speed.
+  const walkers = [
+    { start: 0.17, size: 0.90, speed: 0.98, depth: 0.39, hat: true },
+    { start: 0.48, size: 1.08, speed: 1.03, depth: 0.56, bag: true },
+    { start: 0.77, size: 1.00, speed: 0.99, depth: 0.68 },
+    { start: 0.90, size: 1.16, speed: -1.08, depth: 0.86 },
+  ].map(({ start, size, speed, depth, hat, bag }, index) => {
+    const scale = layout.people * size;
+    const cadence = Math.PI * groundSpeed * Math.abs(speed) / (2 * HALF_STEP * scale);
+    const span = width + 260;
+    const travel = width * start + groundScroll * (speed - 1);
     return {
-      x: width * (0.16 + index * 0.2 + (random() - 0.5) * 0.05),
+      x: ((travel + 130) % span + span) % span - 130,
+      feetY: roadBottom + sidewalkHeight * depth,
       scale,
-      phase: t * cadence + index * 1.31 + random() * 0.6,
-      coat: PALETTE.coat[index % PALETTE.coat.length],
-      holdingHand: index === 2,
-      bag: index === 3,
+      phase: t * cadence + index * 1.62 + random() * 1.2,
+      coat: PALETTE.coat[index],
+      reverse: speed < 0,
+      hat: Boolean(hat),
+      bag,
     };
   });
 
   return (
     <AbsoluteFill
       style={{
+        transform: `translate(${rig.x}px, ${rig.y}px) scale(${coverScale(rig, width, height)}) rotate(${rig.rot}deg)`,
+        transformOrigin: '50% 64%',
         background: `linear-gradient(177deg, ${PALETTE.skyTop} 2%, ${PALETTE.skyMid} 34%, ${PALETTE.skyLow} 60%)`,
         overflow: 'hidden',
       }}
@@ -468,51 +515,83 @@ export const ParallaxWalk: React.FC<Props> = ({ shotSeconds, seed = 'city', aspe
       </Strip>
 
       {/* Far skyline */}
-      <Strip tileWidth={tileWidth} scroll={farScroll} top={roadTop - 390} height={400}>
+      <Strip tileWidth={tileWidth} scroll={farScroll} top={roadTop - layout.towers - 60} height={layout.towers + 60}>
         <Buildings
           tileWidth={tileWidth}
-          height={400}
+          height={layout.towers + 60}
           seed={2}
           fill={PALETTE.far}
           windowColor="#EFCE95"
-          minWidth={58}
-          maxWidth={140}
-          minHeight={150}
-          maxHeight={340}
+          minWidth={vertical ? 92 : 64}
+          maxWidth={vertical ? 205 : 166}
+          minHeight={layout.towers * 0.46}
+          maxHeight={layout.towers}
           antennas
         />
       </Strip>
 
       {/* Mid skyline */}
-      <Strip tileWidth={tileWidth} scroll={midScroll} top={roadTop - 260} height={270}>
+      <Strip tileWidth={tileWidth} scroll={midScroll} top={roadTop - layout.blocks - 20} height={layout.blocks + 20}>
         <Buildings
           tileWidth={tileWidth}
-          height={270}
+          height={layout.blocks + 20}
           seed={5}
           fill={PALETTE.mid}
           windowColor="#F7DDA6"
-          minWidth={76}
-          maxWidth={170}
-          minHeight={110}
-          maxHeight={250}
+          minWidth={100}
+          maxWidth={vertical ? 220 : 180}
+          minHeight={layout.blocks * 0.35}
+          maxHeight={layout.blocks}
         />
       </Strip>
 
       {/* Lamps stand on the far kerb */}
-      <Strip tileWidth={tileWidth} scroll={midScroll * 1.35} top={roadTop - 290} height={296}>
-        <StreetLamps tileWidth={tileWidth} baseY={292} spacing={vertical ? 360 : 430} />
+      <Strip tileWidth={tileWidth} scroll={lampScroll} top={roadTop - 290} height={296}>
+        <StreetLamps tileWidth={tileWidth} baseY={292} spacing={lampSpacing} />
       </Strip>
 
       {/* Road surface */}
-      <AbsoluteFill style={{ top: roadTop, height: roadBottom - roadTop, backgroundColor: PALETTE.road }} />
+      <AbsoluteFill style={{ top: roadTop, height: roadBottom - roadTop, background: `linear-gradient(${PALETTE.road}, #394755 66%, #24303A)` }} />
+
+      {/* Reflected lamp streaks follow their sources across the wet road. */}
+      <Strip tileWidth={tileWidth} scroll={lampScroll} top={roadTop} height={roadBottom - roadTop}>
+        {Array.from({ length: lampCount }, (_, i) => (
+          <g key={i} transform={`translate(${(i + 0.5) * tileWidth / lampCount} 0)`}>
+            {Array.from({ length: 25 }, (_, j) => (
+              <ellipse
+                key={j}
+                cx={Math.sin(j * 7) * 12}
+                cy={(roadBottom - roadTop) * j / 25}
+                rx={12 + (j * 53) % 35}
+                ry={vertical ? 3 : 2}
+                fill="#FFC27C"
+                opacity={0.26 * (1 - j / 25)}
+              />
+            ))}
+          </g>
+        ))}
+      </Strip>
+      <Strip tileWidth={tileWidth} scroll={-groundScroll * 0.82} top={roadTop} height={roadBottom - roadTop}>
+        <g transform={`translate(${tileWidth} 0) scale(-1 1)`}>
+          {[0.18, 0.47, 0.83].map(x => (
+            <Car key={x} x={x * tileWidth} y={(roadBottom - roadTop) * 0.34}
+              scale={vertical ? 0.94 : 0.72} color="#293F50" />
+          ))}
+        </g>
+      </Strip>
+
+      {/* Lane paint, behind the wheels and well above the near curb */}
+      <Strip tileWidth={200} scroll={groundScroll * 0.78} top={roadTop + (roadBottom - roadTop) * 0.46} height={5}>
+        <rect width={94} height={5} fill={PALETTE.lane} opacity={0.65} />
+      </Strip>
 
       {/* Traffic behind the pedestrians */}
       <Strip tileWidth={tileWidth} scroll={trafficScroll} top={roadTop} height={roadBottom - roadTop}>
         <g>
-          {Array.from({ length: 3 }, (_, i) => (
+          {Array.from({ length: 5 }, (_, i) => (
             <Car
               key={i}
-              x={i * (tileWidth / 3) + 220}
+              x={(i + 0.5) * (tileWidth / 5) + (i % 2) * 78}
               y={(roadBottom - roadTop) * 0.76}
               scale={vertical ? 1.25 : 1}
               color={i % 2 ? '#394758' : '#45515D'}
@@ -521,23 +600,19 @@ export const ParallaxWalk: React.FC<Props> = ({ shotSeconds, seed = 'city', aspe
         </g>
       </Strip>
 
-      {/* Lane markings */}
-      <AbsoluteFill style={{ top: roadBottom - 8, height: 6, overflow: 'hidden' }}>
-        <Strip tileWidth={200} scroll={groundScroll * 1.35} top={0} height={6}>
-          <rect x={0} y={0} width={96} height={6} fill={PALETTE.lane} opacity={0.55} />
-        </Strip>
-      </AbsoluteFill>
-
       {/* Near sidewalk */}
       <AbsoluteFill
         style={{
           top: roadBottom,
           height: sidewalkHeight,
-          backgroundColor: PALETTE.sidewalk,
+          background: `linear-gradient(#C5B092 0 5%, #3D4952 5% 14%, ${PALETTE.sidewalk} 16%, #495968)`,
         }}
       />
       <Strip tileWidth={tileWidth} scroll={groundScroll} top={roadBottom} height={sidewalkHeight}>
         <g>
+          {Array.from({ length: Math.ceil(tileWidth / 150) }, (_, i) => (
+            <path key={i} d={`M${i * 150} 0 l-32 ${sidewalkHeight}`} stroke="#283441" opacity={0.58} strokeWidth={2} />
+          ))}
           {Array.from({ length: Math.ceil(tileWidth / 150) }, (_, i) => (
             <rect
               key={i}
@@ -560,22 +635,13 @@ export const ParallaxWalk: React.FC<Props> = ({ shotSeconds, seed = 'city', aspe
         style={{ position: 'absolute', left: 0, top: 0 }}
       >
         {walkers.map((walker, index) => (
-          <Walker
-            key={index}
-            x={walker.x}
-            feetY={feetY}
-            scale={walker.scale}
-            phase={walker.phase}
-            coat={walker.coat}
-            holdingHand={walker.holdingHand}
-            bag={walker.bag}
-          />
+          <Walker key={index} {...walker} />
         ))}
       </svg>
 
       {/* Foreground paving, fastest layer, keeps the bottom of frame alive */}
       <AbsoluteFill
-        style={{ top: sidewalkBottom, height: height - sidewalkBottom, backgroundColor: PALETTE.paving }}
+        style={{ top: sidewalkBottom, height: height - sidewalkBottom, background: `linear-gradient(${PALETTE.paving}, #283946)` }}
       />
       <Strip
         tileWidth={tileWidth}
@@ -586,9 +652,9 @@ export const ParallaxWalk: React.FC<Props> = ({ shotSeconds, seed = 'city', aspe
         <g>
           {Array.from({ length: Math.ceil(tileWidth / 190) }, (_, i) => (
             <g key={i}>
-              <rect x={i * 190} y={10} width={150} height={3} rx={1.5} fill="#333B45" />
-              <rect x={i * 190 + 40} y={46} width={150} height={3} rx={1.5} fill="#2E353F" />
-              <rect x={i * 190} y={82} width={150} height={3} rx={1.5} fill="#2B323B" />
+              <rect x={i * 190} y={10} width={150} height={3} rx={1.5} fill="#72808B" />
+              <rect x={i * 190 + 40} y={46} width={150} height={3} rx={1.5} fill="#506373" />
+              <rect x={i * 190} y={82} width={150} height={3} rx={1.5} fill="#546577" />
             </g>
           ))}
         </g>
@@ -598,7 +664,7 @@ export const ParallaxWalk: React.FC<Props> = ({ shotSeconds, seed = 'city', aspe
       <AbsoluteFill
         style={{
           background:
-            'radial-gradient(ellipse at 50% 44%, transparent 38%, rgba(7, 10, 15, 0.58) 100%)',
+            'radial-gradient(ellipse at 50% 44%, transparent 38%, rgba(7, 10, 15, 0.34) 100%)',
           pointerEvents: 'none',
         }}
       />

@@ -18,7 +18,7 @@ from backend.config import CHROME_BIN, FFMPEG_BIN, PROJECTS_DIR, ROOT_DIR, find_
 from backend.models import MotionGraphicSpec, Project, SceneTemplate, SeoMetadata, Shot, VisualBeat
 from backend.services.llm_director import build_storyboard_from_input
 from backend.services.sfx_engine import build_master_soundtrack, synthesize_sfx_for_shot
-from backend.services.visual_engine import generate_visual_for_shot
+from backend.services.visual_engine import generate_visual_for_shot, limit_artwork_zoom
 from backend.services.voice_engine import export_srt_subtitles, synthesize_voiceover_for_shot
 
 
@@ -435,8 +435,9 @@ async def step2_generate_assets(project_id: str) -> Project:
                 shot.voice_url = f"/media/{project.id}/assets/{vo_path.name}"
                 shot.word_timestamps = words
 
-            # Voice length is now final, so the visual rhythm can be fitted to it.
-            _fit_beats_to_duration(shot)
+            # A temporary template must not erase the saved illustration plan.
+            if shot.scene_template == "none":
+                _fit_beats_to_duration(shot)
 
             # 2. Procedural Studio SFX stem
             sfx_path = assets_dir / f"shot_{slug}_sfx.wav"
@@ -499,7 +500,7 @@ async def step2_generate_assets(project_id: str) -> Project:
 
     # Export SRT Subtitles
     srt_path = exports_dir / "subtitles_en.srt"
-    export_srt_subtitles(project.shots, srt_path)
+    await asyncio.to_thread(export_srt_subtitles, project.shots, srt_path)
     project.outputs["srt"] = f"/media/{project.id}/exports/{srt_path.name}"
 
     # Save Thumbnail from first 2D shot
@@ -591,6 +592,15 @@ async def _step3_render_video_unlocked(
 
     _recompute_timeline_and_chapters(project)
 
+    # Older projects may predate both camera beats and punctuation-aware SRT.
+    for shot in project.shots:
+        if shot.shot_type == "2d_cinematic" and shot.scene_template == "none":
+            _fit_beats_to_duration(shot)
+    if any(shot.word_timestamps for shot in project.shots):
+        await asyncio.to_thread(export_srt_subtitles, project.shots, exports_dir / "subtitles_en.srt")
+        project.outputs["srt"] = f"/media/{project.id}/exports/subtitles_en.srt"
+    save_project(project)
+
     # 1. Build Master Audio Track (VO + Foley SFX + Dark Documentary Score + Audio Ducking)
     shot_timings = []
     for shot in project.shots:
@@ -620,13 +630,13 @@ async def _step3_render_video_unlocked(
 
     # 2. Build Remotion JSON Props
     remotion_shots = []
-    for original in project.shots:
-        # Rendering a template must not erase the saved illustration's beat plan.
-        shot = original.model_copy()
-        _fit_beats_to_duration(shot)
+    for shot in project.shots:
+        illustrated = shot.shot_type == "2d_cinematic" and shot.scene_template == "none"
         rel_asset = None
-        if shot.image_url:
-            img_name = Path(shot.image_url).name
+        limit_zoom = False
+        if illustrated and shot.image_url:
+            img_name = Path(shot.image_url.split("?", 1)[0]).name
+            limit_zoom = limit_artwork_zoom(assets_dir / img_name, shot.visual_source)
             rel_asset = f"{project.id}/assets/{img_name}"
         remotion_shots.append(
             {
@@ -646,7 +656,8 @@ async def _step3_render_video_unlocked(
                 "asset_rel_path": rel_asset,
                 "word_timestamps": [w.model_dump() for w in shot.word_timestamps],
                 "motion_graphic": shot.motion_graphic.model_dump(),
-                "beats": [beat.model_dump() for beat in shot.beats],
+                "limit_zoom": limit_zoom,
+                "beats": [beat.model_dump() for beat in shot.beats] if illustrated else [],
             }
         )
 
@@ -828,9 +839,10 @@ async def regenerate_shot_asset(
             nonce,
         )
         shot.sfx_url = f"/media/{project.id}/assets/{sfx_path.name}"
-        _fit_beats_to_duration(shot)
+        if shot.scene_template == "none":
+            _fit_beats_to_duration(shot)
         _recompute_timeline_and_chapters(project)
-        export_srt_subtitles(project.shots, pdir / "exports" / "subtitles_en.srt")
+        await asyncio.to_thread(export_srt_subtitles, project.shots, pdir / "exports" / "subtitles_en.srt")
 
     shot.status = "ready"
     shot.review_status = "review"

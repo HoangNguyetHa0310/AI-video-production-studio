@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { activeCaption, alignWords, groupCaptions } from '../renderer/captions.ts';
+import {
+  buildCameraPath, cityCamera, coverScale, handheldDrift, impactShake, sampleCamera,
+} from '../renderer/camera.ts';
+
+const words = text => text.split(' ').map((word, i) => ({
+  word, start_ms: 250 + i * 400, end_ms: 600 + i * 400,
+}));
+const textOf = cue => cue.lines.flat().map(w => w.text).join(' ');
+
+test('1.5 restores punctuation and keeps the next sentence on a new page', () => {
+  const text = 'In the streets, the transformation was quiet. Traffic lights held drivers on routes chosen by the system.';
+  const timed = words(text.replace(/[,.]/g, ''));
+  const cues = groupCaptions(timed, text);
+  assert.equal(textOf(cues[0]), 'In the streets, the transformation was quiet.');
+  assert.equal(textOf(cues[1]), 'Traffic lights held drivers');
+  assert.equal(cues.map(textOf).join(' '), text);
+  assert.equal(activeCaption(cues, 249), null);
+  assert.equal(activeCaption(cues, 650).active.text, 'the');
+  assert.equal(activeCaption(cues, timed[7].start_ms).active.text, 'Traffic');
+  assert.equal(activeCaption(cues, cues.at(-1).endMs), null);
+});
+
+test('resync after missing words, preserve contractions, dashes and quotes', () => {
+  const timed = words('We didn t see it then Stop Now');
+  const aligned = alignWords(timed, 'We didn’t see it—then. “Stop!” Now.');
+  assert.deepEqual(aligned.map(w => w.text), ['We', 'didn’t', 'see', 'it—then.', '“Stop!”', 'Now.']);
+  assert.equal(aligned[1].endMs, timed[2].end_ms);
+  assert.deepEqual(groupCaptions(timed, 'We didn’t see it—then. “Stop!” Now.').map(textOf),
+    ['We didn’t see it—then.', '“Stop!”', 'Now.']);
+  assert.deepEqual(groupCaptions(words('Hello world Then go'), 'Hello, dear world. Then go.').map(textOf),
+    ['Hello, world.', 'Then go.']);
+  assert.deepEqual(groupCaptions([], ''), []);
+});
+
+test('bounded two-line pages and silent gaps', () => {
+  for (let count = 1; count <= 90; count++) {
+    const speech = Array(count).fill('transformation').join(' ');
+    const cues = groupCaptions(words(speech), speech);
+    assert.equal(cues.map(textOf).join(' '), speech);
+    assert(cues.every(c => c.lines.length <= 2 && c.lines.flat().length <= 7));
+  }
+  const timed = words('Start here');
+  timed[1].start_ms += 950;
+  timed[1].end_ms += 950;
+  const cues = groupCaptions(timed, 'Start here.');
+  assert.equal(activeCaption(cues, 1000), null);
+  assert.equal(cues.length, 2);
+});
+
+test('zoom presets are monotonic and clamp time, hard cuts and easing preserve base movement', () => {
+  for (const [motion, sign] of [['slow_zoom_in', 1], ['topdown_zoom_out', -1]]) {
+    const path = buildCameraPath(motion, [], 20);
+    const zoom = t => sampleCamera(path, t).scale;
+    assert.equal(zoom(-1), zoom(0));
+    assert.equal(zoom(2), zoom(1));
+    for (let i = 1; i <= 600; i++) assert(sign * (zoom(i / 600) - zoom((i - 1) / 600)) >= 0);
+  }
+  const beats = [
+    { at_sec: 10, framing: 'wide', cut: false, transition_sec: 2 },
+    { at_sec: 5, framing: 'extreme_close', cut: true },
+  ];
+  const zoom = (s, limited = false) =>
+    sampleCamera(buildCameraPath('slow_zoom_in', beats, 20, limited), s / 20).scale;
+  assert(zoom(5) > zoom(4.999) * 1.47);
+  assert(zoom(5, true) < zoom(4.999) * 1.15);
+  assert(zoom(8) > zoom(5));
+  assert(zoom(10) > zoom(11) && zoom(11) > zoom(12));
+});
+
+test('city dolly is reproducible, seeded and bounded', () => {
+  assert.equal(cityCamera(0, 30, 900, '1.1').scale, 1.02);
+  assert.equal(cityCamera(899, 30, 900, '1.1').scale, 1.10);
+  assert.deepEqual(cityCamera(205, 30, 900, '1.1'), cityCamera(205, 30, 900, '1.1'));
+  assert.notEqual(cityCamera(205, 30, 900, '1.1').x, cityCamera(205, 30, 900, '1.2').x);
+});
+
+test('canvas stays covered at extreme focus, including drift, rotation and impact', () => {
+  const motions = ['slow_zoom_in', 'shake_push_in', 'split_pan_down_up', 'topdown_zoom_out',
+    'closeup_pan', 'birdseye_descend', 'orbital_dissolve', 'macro_tilt', 'establishing_pan_right'];
+  for (const motion of motions) {
+    const path = buildCameraPath(motion, [{ at_sec: 1, focus_x: 0, focus_y: 1, framing: 'close' }], 10);
+    for (let f = 0; f < 300; f++) {
+      const key = sampleCamera(path, f / 299);
+      const d = handheldDrift(f, 30, 0.25);
+      const shake = motion === 'shake_push_in' ? impactShake(f, 300) : { x: 0, y: 0, rot: 0 };
+      for (const [w, h] of [[1920, 1080], [1080, 1920]]) {
+        const rig = { scale: key.scale * d.scale, x: key.x * w + d.x + shake.x,
+          y: key.y * h + d.y + shake.y, rot: key.rot + d.rot + shake.rot };
+        const r = rig.rot * Math.PI / 180;
+        const scale = coverScale(rig, w, h);
+        assert(scale >= 1.02 && scale < 2);
+        for (const x of [-w / 2 - rig.x, w / 2 - rig.x]) {
+          for (const y of [-h / 2 - rig.y, h / 2 - rig.y]) {
+            assert(Math.abs(x * Math.cos(r) + y * Math.sin(r)) <= scale * w / 2);
+            assert(Math.abs(-x * Math.sin(r) + y * Math.cos(r)) <= scale * h / 2);
+          }
+        }
+      }
+    }
+  }
+});

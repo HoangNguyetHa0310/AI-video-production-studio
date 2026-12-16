@@ -59,6 +59,7 @@ export interface ShotProps {
   asset_rel_path?: string;
   word_timestamps: WordTimestamp[];
   beats?: VisualBeat[];
+  limit_zoom?: boolean;
   motion_graphic: MotionGraphicSpec;
 }
 

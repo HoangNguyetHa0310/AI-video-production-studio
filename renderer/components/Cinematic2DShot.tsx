@@ -36,8 +36,8 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
   const progress = Math.min(1, frame / (durationSec * fps));
 
   const path = React.useMemo(
-    () => buildCameraPath(shot.camera_motion, shot.beats, durationSec),
-    [shot.camera_motion, shot.beats, durationSec],
+    () => buildCameraPath(shot.camera_motion, shot.beats, durationSec, shot.limit_zoom),
+    [shot.camera_motion, shot.beats, durationSec, shot.limit_zoom],
   );
   const key = sampleCamera(path, progress);
   const camera: ResolvedFraming = {

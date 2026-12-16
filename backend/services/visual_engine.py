@@ -8,6 +8,7 @@ from io import BytesIO
 from pathlib import Path
 import httpx
 from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 
 from backend.config import CHROME_BIN, get_settings
 from backend.models import Shot
@@ -119,8 +120,21 @@ def _save_and_upscale_image(raw_bytes: bytes, out_png: Path, width: int, height:
     with Image.open(BytesIO(raw_bytes)) as im:
         rgb = im.convert("RGB")
         resized = rgb.resize((width, height), Image.Resampling.LANCZOS)
-        resized.save(out_png, format="PNG", optimize=True)
+        metadata = PngInfo()
+        metadata.add_text("cineboard_original_size", f"{im.width}x{im.height}")
+        resized.save(out_png, format="PNG", optimize=True, pnginfo=metadata)
     return out_png
+
+
+def limit_artwork_zoom(path: Path, source: str) -> bool:
+    """Old free images may already have been enlarged from 720p on disk."""
+    with Image.open(path) as image:
+        original = image.info.get("cineboard_original_size", "")
+        if isinstance(original, str) and original.count("x") == 1:
+            w, h = original.split("x")
+            if w.isdecimal() and h.isdecimal():
+                return int(w) < image.width or int(h) < image.height or min(image.size) < 1080
+        return source == "flux_2d_free" or min(image.size) < 1080
 
 
 async def generate_visual_for_shot(

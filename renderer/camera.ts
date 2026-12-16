@@ -123,15 +123,18 @@ interface CameraPath {
   base: CamKey[];
   beats: VisualBeat[];
   durationSec: number;
+  maxZoom: number;
 }
 
 export function buildCameraPath(
   motion: string,
   beats: VisualBeat[] | undefined,
   durationSec: number,
+  limitZoom = false,
 ): CameraPath {
   return {
     base: basePathFor(motion),
+    maxZoom: limitZoom ? 1.14 : FRAMING_ZOOM.extreme_close,
     beats: (beats ?? [])
       .filter((beat) => beat.at_sec > 0.08 && beat.at_sec < durationSec)
       .sort((a, b) => a.at_sec - b.at_sec),
@@ -152,7 +155,7 @@ export function sampleCamera(path: CameraPath, p: number): CamKey {
     const mix = beat.cut === false
       ? MOVE_EASE(Math.min(1, (seconds - beat.at_sec) / duration))
       : 1;
-    const target = FRAMING_ZOOM[beat.framing ?? 'wide'] ?? 1;
+    const target = Math.min(path.maxZoom, FRAMING_ZOOM[beat.framing ?? 'wide'] ?? 1);
     zoom += (target - zoom) * mix;
     x += (target * (0.5 - (beat.focus_x ?? 0.5)) - x) * mix;
     y += (target * (0.5 - (beat.focus_y ?? 0.5)) - y) * mix;
@@ -233,4 +236,16 @@ export function seedFromString(value: string): number {
     hash = (hash * 31 + value.charCodeAt(i)) % 100000;
   }
   return hash / 100000;
+}
+
+/** Gentle continuous dolly for the layered city. Captions sit outside this rig. */
+export function cityCamera(frame: number, fps: number, total: number, seed: string): ResolvedFraming {
+  const p = Math.min(1, Math.max(0, frame / Math.max(1, total - 1)));
+  const drift = handheldDrift(frame, fps, seedFromString(seed) * 2 * Math.PI);
+  return {
+    scale: 1.02 + 0.08 * MOVE_EASE(p),
+    x: drift.x * 0.85,
+    y: drift.y * 0.85,
+    rot: drift.rot * 0.6,
+  };
 }

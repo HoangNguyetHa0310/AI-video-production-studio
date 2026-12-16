@@ -62,7 +62,7 @@ const ShotContainer: React.FC<{
   return (
     <AbsoluteFill style={{ opacity: opacityIn * opacityOut }}>
       {renderVisual()}
-      {subtitlesEnabled && <CaptionsOverlay words={shot.word_timestamps} aspectRatio={aspectRatio} />}
+      {subtitlesEnabled && <CaptionsOverlay narration={shot.narration_en} words={shot.word_timestamps} aspectRatio={aspectRatio} />}
     </AbsoluteFill>
   );
 };

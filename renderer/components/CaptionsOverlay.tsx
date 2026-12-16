@@ -1,89 +1,44 @@
 import React from 'react';
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
 import { WordTimestamp } from '../types';
+import { activeCaption, groupCaptions } from '../captions';
 
 interface Props {
   words: WordTimestamp[];
+  narration: string;
   aspectRatio: '16:9' | '9:16';
 }
 
-export const CaptionsOverlay: React.FC<Props> = ({ words, aspectRatio }) => {
+export const CaptionsOverlay: React.FC<Props> = ({ words, narration, aspectRatio }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
-
-  if (!words || words.length === 0) {
-    return null;
-  }
-
-  const currentMs = (frame / fps) * 1000;
-  const groupSize = aspectRatio === '9:16' ? 5 : 8;
-
-  // Find active word or closest upcoming/recent group
-  let activeIdx = words.findIndex((w) => currentMs >= w.start_ms && currentMs <= w.end_ms + 220);
-  if (activeIdx === -1) {
-    // Check if between two words within the spoken phrase
-    for (let i = 0; i < words.length - 1; i++) {
-      if (currentMs > words[i].end_ms && currentMs < words[i + 1].start_ms && currentMs - words[i].end_ms < 650) {
-        activeIdx = i;
-        break;
-      }
-    }
-  }
-
-  if (activeIdx === -1) {
-    return null;
-  }
-
-  const groupStart = Math.floor(activeIdx / groupSize) * groupSize;
-  const groupWords = words.slice(groupStart, groupStart + groupSize);
-  const isPortrait = aspectRatio === '9:16';
-
+  const { fps, width } = useVideoConfig();
+  const cues = React.useMemo(() => groupCaptions(words ?? [], narration), [words, narration]);
+  const current = activeCaption(cues, frame * 1000 / fps);
+  if (!current) return null;
+  const portrait = aspectRatio === '9:16';
+  const maxWidth = width * (portrait ? 0.88 : 0.78);
+  const longest = Math.max(...current.cue.lines.map(line => line.map(w => w.text).join(' ').length));
+  const fontSize = Math.min(portrait ? 42 : 34, (maxWidth - 64) / (longest * 0.66));
   return (
-    <AbsoluteFill
-      style={{
-        justifyContent: 'flex-end',
-        alignItems: 'center',
-        paddingBottom: isPortrait ? 145 : 54,
-        pointerEvents: 'none',
-      }}
-    >
-      <div
-        style={{
-          maxWidth: isPortrait ? '88%' : '78%',
-          backgroundColor: 'rgba(6, 11, 19, 0.76)',
-          backdropFilter: 'blur(8px)',
-          padding: isPortrait ? '18px 28px' : '14px 30px',
-          borderRadius: 14,
-          border: '1px solid rgba(255, 255, 255, 0.12)',
-          boxShadow: '0 14px 36px rgba(0, 0, 0, 0.65)',
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'center',
-          gap: isPortrait ? '10px 12px' : '8px 11px',
-        }}
-      >
-        {groupWords.map((w, idx) => {
-          const globalIdx = groupStart + idx;
-          const isCurrent = globalIdx === activeIdx;
-          return (
-            <span
-              key={`${globalIdx}-${w.word}`}
-              style={{
-                fontFamily: "'Inter', 'Helvetica Neue', Arial, sans-serif",
-                fontSize: isPortrait ? 42 : 34,
-                fontWeight: isCurrent ? 800 : 600,
-                color: isCurrent ? '#FBBF24' : '#F8FAFC',
-                transform: isCurrent ? 'scale(1.06)' : 'scale(1)',
-                textShadow: isCurrent
-                  ? '0 2px 16px rgba(251, 191, 36, 0.55)'
-                  : '0 2px 8px rgba(0, 0, 0, 0.9)',
-                transition: 'color 0.08s ease',
-              }}
-            >
-              {w.word}
-            </span>
-          );
-        })}
+    <AbsoluteFill style={{
+      justifyContent: 'flex-end', alignItems: 'center', paddingBottom: portrait ? 145 : 54,
+      pointerEvents: 'none',
+    }}>
+      <div style={{
+        maxWidth, backgroundColor: 'rgba(6, 11, 19, 0.82)', padding: '12px 28px',
+        borderRadius: 14, border: '1px solid rgba(255,255,255,0.12)',
+        fontFamily: 'Inter, Helvetica Neue, Arial, sans-serif', fontSize,
+        fontWeight: 700, lineHeight: 1.32, textAlign: 'center', whiteSpace: 'nowrap',
+      }}>
+        {current.cue.lines.map((line, row) => (
+          <div key={row}>
+            {line.map((word, i) => (
+              <span key={i} style={{ color: word === current.active ? '#FBBF24' : '#F8FAFC' }}>
+                {i > 0 ? ' ' : ''}{word.text}
+              </span>
+            ))}
+          </div>
+        ))}
       </div>
     </AbsoluteFill>
   );

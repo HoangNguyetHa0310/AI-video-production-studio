@@ -381,6 +381,14 @@ const templatePreviews = {
   },
 };
 
+function describeBeats(beats) {
+  const labels = { wide: 'toàn cảnh', medium: 'trung cảnh', close: 'cận cảnh', extreme_close: 'đặc tả' };
+  return beats.map(beat => {
+    const seconds = number.format(beat.at_sec);
+    return `${seconds}s · ${beat.cut ? 'Cắt' : 'Chuyển dần'} sang ${labels[beat.framing] || labels.wide}`;
+  }).join(' / ');
+}
+
 function renderShots(project) {
   const grid = el('shotsGrid');
   const active = grid.contains(document.activeElement) ? document.activeElement : null;
@@ -392,6 +400,7 @@ function renderShots(project) {
     const motion = shot.shot_type === 'motion_graphic';
     const template = shot.scene_template || 'none';
     const templatePreview = templatePreviews[template];
+    const beats = !motion && !templatePreview ? shot.beats || [] : [];
     const image = mediaPath(shot.image_url);
     const voice = mediaPath(shot.voice_url);
     const locked = shot.review_status === 'locked';
@@ -410,7 +419,8 @@ function renderShots(project) {
           <label class="field" for="narration-${id}">Lời bình tiếng Anh
             <textarea id="narration-${id}" name="narration" rows="3" lang="en">${escapeHtml(draft ?? shot.narration_en)}</textarea>
           </label>
-          <details ${openDetails.has(shot.shot_id) ? 'open' : ''}><summary>Lời bình tiếng Việt và hiệu ứng âm thanh</summary>
+          <details ${openDetails.has(shot.shot_id) ? 'open' : ''}><summary>Lời bình, âm thanh${beats.length ? ` và ${beats.length} nhịp máy` : ''}</summary>
+            ${beats.length ? `<p>${escapeHtml(describeBeats(beats))}</p>` : ''}
             <p>${escapeHtml(shot.narration_vi || 'Chưa có lời bình tiếng Việt.')}</p>
             ${shot.sfx_tags?.length ? `<p>${escapeHtml(shot.sfx_tags.join(', '))}</p>` : ''}
           </details>
