@@ -16,9 +16,8 @@ export const DataInfographicShot: React.FC<Props> = ({ spec, aspectRatio }) => {
 
   const bg = spec.bg_color || '#0B1320';
   const accent = spec.accent_color || '#F59E0B';
-  const statVal = spec.stat_value || '316 / 1,195';
-  const headline = spec.headline || 'SURVIVORS PULLED FROM THE PACIFIC';
-  const sub = spec.subheadline || spec.telemetry_label || 'FOUR DAYS ADRIFT WITHOUT RESCUE DISPATCH';
+  const { stat_value: statVal, headline } = spec;
+  const sub = spec.subheadline || spec.telemetry_label;
 
   return (
     <AbsoluteFill

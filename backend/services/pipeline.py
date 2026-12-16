@@ -15,10 +15,11 @@ from pathlib import Path
 from typing import get_args
 
 from backend.config import CHROME_BIN, FFMPEG_BIN, PROJECTS_DIR, ROOT_DIR, find_executable, get_settings
-from backend.models import MotionGraphicSpec, Project, SceneTemplate, SeoMetadata, Shot, VisualBeat
+from backend.models import MotionGraphicSpec, Project, SceneContent, SceneTemplate, SeoMetadata, Shot, VisualBeat
 from backend.services.llm_director import build_storyboard_from_input
 from backend.services.sfx_engine import build_master_soundtrack, synthesize_sfx_for_shot
 from backend.services.visual_engine import generate_visual_for_shot, limit_artwork_zoom
+from backend.services.visual_review import graphic_error, render_graphic, review_project
 from backend.services.voice_engine import export_srt_subtitles, synthesize_voiceover_for_shot
 
 
@@ -272,8 +273,13 @@ def validate_storyboard(parsed: dict, raw_input: str = "", input_mode: str = "sc
             raise ValueError(f"Cảnh {sid} thiếu prompt minh họa.")
         if kind == "motion_graphic":
             mg = shot.get("motion_graphic")
-            if not isinstance(mg, dict) or mg.get("template") not in ("naval_radar_map", "vintage_journal_quote", "data_stat_card"):
-                raise ValueError(f"Cảnh {sid} thiếu mẫu đồ họa hợp lệ.")
+            try:
+                spec = MotionGraphicSpec.model_validate(mg)
+            except ValueError as exc:
+                raise ValueError(f"Cảnh {sid} có dữ liệu đồ họa không hợp lệ: {exc}") from exc
+            error = graphic_error(spec)
+            if error:
+                raise ValueError(f"Cảnh {sid} {error}.")
             for key in ("bg_color", "accent_color"):
                 if mg.get(key) and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(mg[key])):
                     raise ValueError(f"Cảnh {sid} có màu {key} không hợp lệ.")
@@ -290,6 +296,15 @@ def validate_storyboard(parsed: dict, raw_input: str = "", input_mode: str = "sc
                 actual = {str(graphic.get(k, "")).lower() for k in ("bg_color", "accent_color")}
                 if not colors.issubset(actual):
                     raise ValueError(f"Cảnh {shot['shot_id']} chưa giữ đủ mã màu từ kịch bản.")
+
+
+def _configure_illustrations(project: Project) -> None:
+    settings = get_settings()
+    if settings.gemini_api_key or settings.fal_key:
+        project.visual_notice = ""
+    else:
+        project.visual_provider = "svg_2d"
+        project.visual_notice = "Chưa có khóa tạo ảnh. Tất cả cảnh minh họa mới dùng vector 2D để giữ đồng nhất."
 
 
 async def step1_parse_storyboard(project_id: str) -> Project:
@@ -313,22 +328,9 @@ async def step1_parse_storyboard(project_id: str) -> Project:
 
     shots: list[Shot] = []
     for idx, sdata in enumerate(parsed.get("shots", []), start=1):
-        mg_raw = sdata.get("motion_graphic") or {}
-        mg = MotionGraphicSpec(
-            template=mg_raw.get("template") if mg_raw.get("template") in ("naval_radar_map", "vintage_journal_quote", "data_stat_card") else "none",
-            bg_color=mg_raw.get("bg_color") or "#081B29",
-            accent_color=mg_raw.get("accent_color") or "#C93B2B",
-            headline=mg_raw.get("headline") or "",
-            subheadline=mg_raw.get("subheadline") or "",
-            quote_text=mg_raw.get("quote_text") or "",
-            attribution=mg_raw.get("attribution") or "",
-            telemetry_label=mg_raw.get("telemetry_label") or "",
-            coordinates=mg_raw.get("coordinates") or "",
-            stat_value=mg_raw.get("stat_value") or "",
-        )
-        shot_type = sdata.get("shot_type") if sdata.get("shot_type") in ("2d_cinematic", "motion_graphic") else "2d_cinematic"
-        if mg.template != "none":
-            shot_type = "motion_graphic"
+        shot_type = sdata["shot_type"]
+        mg = (MotionGraphicSpec.model_validate(sdata["motion_graphic"])
+              if shot_type == "motion_graphic" else MotionGraphicSpec())
 
         cam = sdata.get("camera_motion", "slow_zoom_in")
         valid_cams = {
@@ -354,6 +356,12 @@ async def step1_parse_storyboard(project_id: str) -> Project:
         if scene_template not in SCENE_TEMPLATES or shot_type != "2d_cinematic":
             scene_template = "none"
 
+        try:
+            content = SceneContent.model_validate(sdata.get("scene_content") or {}) if scene_template != "none" else SceneContent()
+        except ValueError as exc:
+            raise ValueError(f"Cảnh {sdata['shot_id']} có tham số hoạt hình không hợp lệ: {exc}") from exc
+        if scene_template == "signal_network" and (len(content.labels) < 2 or not all(t.strip() for t in content.labels)):
+            raise ValueError(f"Cảnh {sdata['shot_id']} cần ít nhất hai nhãn mạng lưới.")
         shots.append(
             Shot(
                 shot_id=str(sdata.get("shot_id") or f"1.{idx}"),
@@ -363,12 +371,13 @@ async def step1_parse_storyboard(project_id: str) -> Project:
                 visual_description_vi=str(sdata.get("visual_description_vi") or ""),
                 shot_type=shot_type,  # type: ignore[arg-type]
                 scene_template=scene_template,  # type: ignore[arg-type]
+                scene_content=content,
                 art_prompt_en=str(sdata.get("art_prompt_en") or ""),
                 atmosphere_vfx=vfx,  # type: ignore[arg-type]
                 camera_motion=cam,  # type: ignore[arg-type]
                 camera_description_vi=str(sdata.get("camera_description_vi") or ""),
                 sfx_description_vi=str(sdata.get("sfx_description_vi") or ""),
-                sfx_tags=[str(t) for t in (sdata.get("sfx_tags") or ["night_waves"])],
+                sfx_tags=[str(t) for t in (sdata.get("sfx_tags") or [])],
                 motion_graphic=mg,
                 beats=(
                     _parse_beats(sdata.get("beats"))
@@ -386,6 +395,7 @@ async def step1_parse_storyboard(project_id: str) -> Project:
         hashtags=[str(h) for h in (seo_raw.get("hashtags") or [])],
     )
     project.shots = shots
+    _configure_illustrations(project)
     _recompute_timeline_and_chapters(project)
     project.status = "ready_to_generate"
     project.progress_percent = 20
@@ -395,6 +405,7 @@ async def step1_parse_storyboard(project_id: str) -> Project:
 
 async def step2_generate_assets(project_id: str) -> Project:
     project = load_project(project_id)
+    _configure_illustrations(project)
     pdir = project_dir(project_id)
     assets_dir = pdir / "assets"
     exports_dir = pdir / "exports"
@@ -463,11 +474,13 @@ async def step2_generate_assets(project_id: str) -> Project:
                         visual_provider=project.visual_provider,
                     )
                     shot.image_url = f"/media/{project.id}/assets/{img_path.name}"
+                    shot.hero_video_url = None
+                    shot.hero_enabled = False
                     shot.visual_source = source_name
             elif shot.shot_type == "motion_graphic":
                 shot.visual_source = f"remotion_{shot.motion_graphic.template}"
-            else:
-                # A scene template draws its own scenery, so no image is fetched.
+            elif not shot.image_url:
+                # Preserve the cached illustration source when a temporary template is active.
                 shot.visual_source = f"remotion_{shot.scene_template}"
 
             shot.status = "ready"
@@ -500,7 +513,7 @@ async def step2_generate_assets(project_id: str) -> Project:
 
     # Export SRT Subtitles
     srt_path = exports_dir / "subtitles_en.srt"
-    await asyncio.to_thread(export_srt_subtitles, project.shots, srt_path)
+    await asyncio.to_thread(export_srt_subtitles, project.shots, srt_path, project.aspect_ratio)
     project.outputs["srt"] = f"/media/{project.id}/exports/{srt_path.name}"
 
     # Save Thumbnail from first 2D shot
@@ -512,6 +525,7 @@ async def step2_generate_assets(project_id: str) -> Project:
             shutil.copyfile(src_img, thumb_path)
             project.outputs["thumbnail"] = f"/media/{project.id}/exports/{thumb_path.name}"
 
+    project.quality_checks = review_project(project, assets_dir, project.aspect_ratio)
     project.status = "assets_ready"
     _set_stage(project, "review", "Tài nguyên đã sẵn sàng. Hãy duyệt/khóa các shot trước khi render.")
     project.progress_percent = 68
@@ -550,6 +564,7 @@ async def _step3_render_video_unlocked(
     subtitles_enabled: bool | None = None,
 ) -> Project:
     project = load_project(project_id)
+    _configure_illustrations(project)
     target_ratio = aspect_ratio or project.aspect_ratio
     subs_on = project.subtitles_enabled if subtitles_enabled is None else subtitles_enabled
 
@@ -588,6 +603,8 @@ async def _step3_render_video_unlocked(
                 visual_provider=project.visual_provider,
             )
             shot.image_url = f"/media/{project.id}/assets/{img_path.name}"
+            shot.hero_video_url = None
+            shot.hero_enabled = False
             shot.visual_source = src_name
 
     _recompute_timeline_and_chapters(project)
@@ -597,8 +614,9 @@ async def _step3_render_video_unlocked(
         if shot.shot_type == "2d_cinematic" and shot.scene_template == "none":
             _fit_beats_to_duration(shot)
     if any(shot.word_timestamps for shot in project.shots):
-        await asyncio.to_thread(export_srt_subtitles, project.shots, exports_dir / "subtitles_en.srt")
+        await asyncio.to_thread(export_srt_subtitles, project.shots, exports_dir / "subtitles_en.srt", target_ratio)
         project.outputs["srt"] = f"/media/{project.id}/exports/subtitles_en.srt"
+    project.quality_checks = review_project(project, assets_dir, target_ratio)
     save_project(project)
 
     # 1. Build Master Audio Track (VO + Foley SFX + Dark Documentary Score + Audio Ducking)
@@ -634,10 +652,14 @@ async def _step3_render_video_unlocked(
         illustrated = shot.shot_type == "2d_cinematic" and shot.scene_template == "none"
         rel_asset = None
         limit_zoom = False
+        hero_path = None
         if illustrated and shot.image_url:
             img_name = Path(shot.image_url.split("?", 1)[0]).name
             limit_zoom = limit_artwork_zoom(assets_dir / img_name, shot.visual_source)
             rel_asset = f"{project.id}/assets/{img_name}"
+            clip = (assets_dir / img_name).with_suffix(".hero.mp4")
+            if shot.hero_enabled and shot.hero_video_url and clip.name == Path(shot.hero_video_url).name and clip.is_file():
+                hero_path = f"{project.id}/assets/{clip.name}"
         remotion_shots.append(
             {
                 "shot_id": shot.shot_id,
@@ -647,6 +669,7 @@ async def _step3_render_video_unlocked(
                 "visual_description_vi": shot.visual_description_vi,
                 "shot_type": shot.shot_type,
                 "scene_template": shot.scene_template,
+                "scene_content": shot.scene_content.model_dump(),
                 "art_prompt_en": shot.art_prompt_en,
                 "atmosphere_vfx": shot.atmosphere_vfx,
                 "camera_motion": shot.camera_motion,
@@ -654,8 +677,9 @@ async def _step3_render_video_unlocked(
                 "start_sec": shot.start_sec,
                 "end_sec": shot.end_sec,
                 "asset_rel_path": rel_asset,
+                "hero_rel_path": hero_path,
                 "word_timestamps": [w.model_dump() for w in shot.word_timestamps],
-                "motion_graphic": shot.motion_graphic.model_dump(),
+                "motion_graphic": render_graphic(project, shot).model_dump(),
                 "limit_zoom": limit_zoom,
                 "beats": [beat.model_dump() for beat in shot.beats] if illustrated else [],
             }
@@ -734,14 +758,15 @@ async def _step3_render_video_unlocked(
 
     await asyncio.to_thread(_mux_final)
 
-    project.quality_checks = inspect_render(final_mp4, target_ratio, project.total_duration_sec, exports_dir / "subtitles_en.srt", subs_on)
+    project.quality_checks.update(inspect_render(final_mp4, target_ratio, project.total_duration_sec, exports_dir / "subtitles_en.srt", subs_on))
 
     ts_bust = int(dt.datetime.now().timestamp())
     project.outputs[target_ratio] = f"/media/{project.id}/exports/{final_mp4.name}?v={ts_bust}"
-    warnings = any(s.visual_warning for s in project.shots if s.scene_template == "none")
     passed = all(value for key, value in project.quality_checks.items() if key.endswith("_ok"))
-    project.status = "needs_review" if not passed or warnings else "completed"
+    project.status = "needs_review" if not passed else "completed"
     message = "Video đã xuất; cần kiểm tra chất lượng hoặc ảnh dự phòng." if project.status == "needs_review" else f"Hoàn tất! Video {target_ratio} ({project.total_duration_sec:.1f}s) đã sẵn sàng phát & tải về."
+    if project.quality_checks.get("review_shots"):
+        message = f"Đã xuất video. Kiểm tra cảnh {project.quality_checks['review_shots']} trong bảng phân cảnh."
     _set_stage(project, project.status, message)
     project.progress_percent = 100
     project.progress_message = message
@@ -793,6 +818,7 @@ async def regenerate_shot_asset(
     target: str = "visual",
 ) -> Project:
     project = load_project(project_id)
+    _configure_illustrations(project)
     pdir = project_dir(project_id)
     assets_dir = pdir / "assets"
     assets_dir.mkdir(parents=True, exist_ok=True)
@@ -817,6 +843,8 @@ async def regenerate_shot_asset(
             variation_nonce=nonce,
         )
         shot.image_url = f"/media/{project.id}/assets/{img_path.name}"
+        shot.hero_video_url = None
+        shot.hero_enabled = False
         shot.visual_source = src_name
 
     if target in ("audio", "all"):
@@ -842,7 +870,7 @@ async def regenerate_shot_asset(
         if shot.scene_template == "none":
             _fit_beats_to_duration(shot)
         _recompute_timeline_and_chapters(project)
-        await asyncio.to_thread(export_srt_subtitles, project.shots, pdir / "exports" / "subtitles_en.srt")
+        await asyncio.to_thread(export_srt_subtitles, project.shots, pdir / "exports" / "subtitles_en.srt", project.aspect_ratio)
 
     shot.status = "ready"
     shot.review_status = "review"

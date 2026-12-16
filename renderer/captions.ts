@@ -63,7 +63,8 @@ function splitLines(words: Caption[]): Caption[][] {
   return [words.slice(0, best), words.slice(best)];
 }
 
-export function groupCaptions(words: WordTimestamp[], narration: string): Cue[] {
+export function groupCaptions(words: WordTimestamp[], narration: string, ratio: '16:9' | '9:16' = '16:9'): Cue[] {
+  const limit = ratio === '9:16' ? 5 : 7;
   const aligned = alignWords(words, narration);
   const cues: Cue[] = [];
   let start = 0;
@@ -74,11 +75,11 @@ export function groupCaptions(words: WordTimestamp[], narration: string): Cue[] 
     while (start < end) {
       // Balance the tail instead of leaving a single word on the next page.
       const remaining = end - start;
-      let size = Math.ceil(remaining / Math.ceil(remaining / 7));
-      if (remaining > 7) {
+      let size = Math.ceil(remaining / Math.ceil(remaining / limit));
+      if (remaining > limit) {
         const nextPhrase = /^(to|for|because|when|and|but|that|before|after)$/i;
-        if (size < 7 && nextPhrase.test(aligned[start + size + 1].text)) size++;
-        for (let n = 3; n <= Math.min(7, remaining - 2); n++) {
+        if (size < limit && nextPhrase.test(aligned[start + size + 1].text)) size++;
+        for (let n = 3; n <= Math.min(limit, remaining - 2); n++) {
           if (/[,;:—]["”’]?$/.test(aligned[start + n - 1].text)) {
             size = n;
             break;
@@ -90,7 +91,7 @@ export function groupCaptions(words: WordTimestamp[], narration: string): Cue[] 
         /^(a|an|the|its|no|not|to|by|of|on|in|from|because|before|and|or|with|for|that)$/i.test(aligned[start + size - 1].text)) {
         size--;
       }
-      while (size > 1 && lengthOf(aligned.slice(start, start + size)) > 64) size--;
+      while (size > 1 && lengthOf(aligned.slice(start, start + size)) > (limit === 5 ? 48 : 64)) size--;
       const chunk = aligned.slice(start, start + size);
       start += size;
       const last = chunk[chunk.length - 1];

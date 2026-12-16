@@ -177,7 +177,7 @@ async def synthesize_voiceover_for_shot(
         ) from exc
 
 
-def export_srt_subtitles(shots: list[Shot], srt_path: Path) -> Path:
+def export_srt_subtitles(shots: list[Shot], srt_path: Path, aspect_ratio: str = "16:9") -> Path:
     """Use the overlay's sentence boundaries, spelling and word timings for SRT."""
     srt_path.parent.mkdir(parents=True, exist_ok=True)
     payload = [
@@ -187,7 +187,7 @@ def export_srt_subtitles(shots: list[Shot], srt_path: Path) -> Path:
     text = ""
     if payload:
         result = subprocess.run(
-            ["node", "--experimental-strip-types", str(RENDERER_DIR / "export-srt.mjs")],
+            ["node", "--experimental-strip-types", str(RENDERER_DIR / "export-srt.mjs"), aspect_ratio],
             input=json.dumps(payload), capture_output=True, encoding="utf-8", timeout=30,
         )
         if result.returncode:

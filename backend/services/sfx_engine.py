@@ -57,7 +57,7 @@ def synthesize_sfx_for_shot(sfx_tags: list[str], duration_sec: float, out_path: 
     left = np.zeros(n, dtype=np.float32)
     right = np.zeros(n, dtype=np.float32)
 
-    tags = set(sfx_tags or ["night_waves"])
+    tags = set(sfx_tags or [])
 
     # 1. Ocean Waves / Churning Sea
     if tags & {"night_waves", "ocean_churn", "open_ocean_wind"}:

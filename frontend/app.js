@@ -12,7 +12,7 @@ const qualityLabels = {
 };
 const busyStatuses = new Set(['created', 'parsing', 'generating_assets', 'rendering']);
 const state = {
-  projectId: '', project: null, projects: [], pollTimer: null,
+  hasFal: false, projectId: '', project: null, projects: [], pollTimer: null,
   referenceBrief: '', referenceRequest: null, previewRatio: '', shotSnapshot: '',
   shotDrafts: new Map(), actionPending: false, routeVersion: 0,
 };
@@ -243,6 +243,7 @@ async function openRoute({ focus = false } = {}) {
     el(id ? 'projTitle' : 'createTitle').focus();
   }
   if (!id) return;
+  el('visualNotice').hidden = true;
   el('projTitle').textContent = 'Đang mở dự án…';
   el('projMeta').textContent = '';
   el('progressBox').hidden = true;
@@ -288,6 +289,10 @@ function renderProject(project) {
   const busy = busyStatuses.has(project.status);
   setText('projTitle', project.title || 'Dự án video');
   setText('projMeta', `${number.format(project.shots.length)} cảnh · ${number.format(project.total_duration_sec || 0)} giây · ${project.aspect_ratio}`);
+  const review = project.quality_checks?.review_shots;
+  const sourceNotice = [project.visual_notice, review && `Xem lưu ý tại cảnh ${review}.`].filter(Boolean).join(' ');
+  setText('visualNotice', sourceNotice);
+  el('visualNotice').hidden = !sourceNotice;
   el('progressBox').hidden = project.status === 'completed';
   setText('progressStatusTitle', statusLabels[project.status] || 'Tiến độ sản xuất');
   setText('progressPercentText', `${project.progress_percent || 0}%`);
@@ -308,7 +313,7 @@ function renderProject(project) {
   ].filter(Boolean).join('\n\n') || 'Nội dung sẽ hiện khi kịch bản đã được chia cảnh.');
   el('copyYtBtn').disabled = !seo.youtube_title;
   el('copySocialBtn').disabled = !seo.tiktok_caption && !seo.facebook_caption;
-  const snapshot = JSON.stringify([project.id, project.shots, busy]);
+  const snapshot = JSON.stringify([project.id, project.shots, busy, state.hasFal]);
   if (state.shotSnapshot !== snapshot) {
     state.shotSnapshot = snapshot;
     renderShots(project);
@@ -364,11 +369,26 @@ function shotDraftKey(projectId, shotId) {
 // Code-rendered scenes the studio can swap in place of a generated illustration.
 const templateOptions = {
   none: 'Ảnh minh họa',
+  control_room: 'Phòng điều hành',
+  signal_network: 'Mạng liên kết',
+  orbital_system: 'Hệ quỹ đạo',
   parallax_city_walk: 'Phố đêm 2D phân lớp',
   cretaceous_coast: 'Bờ biển 3D khủng long',
 };
 
 const templatePreviews = {
+  control_room: {
+    src: '/static/control_room-preview.jpg', alt: 'Người vận hành trước bảng điều khiển',
+    caption: 'Hoạt hình 2D · Phòng điều hành',
+  },
+  signal_network: {
+    src: '/static/signal_network-preview.jpg', alt: 'Các nút gửi tín hiệu qua mạng',
+    caption: 'Hoạt hình 2D · Mạng liên kết',
+  },
+  orbital_system: {
+    src: '/static/orbital_system-preview.jpg', alt: 'Các thiên thể chuyển động theo quỹ đạo',
+    caption: 'Hoạt hình 2D · Hệ quỹ đạo',
+  },
   parallax_city_walk: {
     src: '/static/parallax-city-walk-preview.jpg',
     alt: 'Người đi bộ trên vỉa hè thành phố về đêm với các lớp cảnh nền chuyển động',
@@ -403,6 +423,9 @@ function renderShots(project) {
     const beats = !motion && !templatePreview ? shot.beats || [] : [];
     const image = mediaPath(shot.image_url);
     const voice = mediaPath(shot.voice_url);
+    const notes = new Set(shot.review_notes || []);
+    if (shot.visual_warning && !templatePreview) notes.add(shot.visual_warning);
+    const hero = !templatePreview && !motion && mediaPath(shot.hero_video_url);
     const locked = shot.review_status === 'locked';
     const approved = shot.review_status === 'approved';
     const draft = state.shotDrafts.get(shotDraftKey(project.id, shot.shot_id));
@@ -416,6 +439,8 @@ function renderShots(project) {
         <div class="shot-body">
           <div class="shot-heading"><h3>Cảnh ${id}</h3><span class="shot-meta">${number.format(shot.duration_sec || 0)} giây · ${reviewLabels[shot.review_status] || reviewLabels.draft}</span></div>
           ${templatePreview ? `<p class="shot-meta">${escapeHtml(templatePreview.caption)}</p>` : ''}
+          ${template === 'signal_network' && shot.scene_content?.labels?.length
+            ? `<p class="shot-meta">${escapeHtml(shot.scene_content.labels.join(' · '))}</p>` : ''}
           <label class="field" for="narration-${id}">Lời bình tiếng Anh
             <textarea id="narration-${id}" name="narration" rows="3" lang="en">${escapeHtml(draft ?? shot.narration_en)}</textarea>
           </label>
@@ -424,7 +449,8 @@ function renderShots(project) {
             <p>${escapeHtml(shot.narration_vi || 'Chưa có lời bình tiếng Việt.')}</p>
             ${shot.sfx_tags?.length ? `<p>${escapeHtml(shot.sfx_tags.join(', '))}</p>` : ''}
           </details>
-          ${shot.visual_warning && !templatePreview ? `<p class="shot-warning">${escapeHtml(shot.visual_warning)}</p>` : ''}
+          ${[...notes].map(note => `<p class="shot-warning">${escapeHtml(note)}</p>`).join('')}
+          ${hero && shot.hero_enabled ? `<video controls muted playsinline preload="metadata" style="width:100%" src="${escapeHtml(hero)}"></video>` : ''}
           ${voice ? `<audio controls preload="none" src="${escapeHtml(voice)}" aria-label="Nghe lời bình cảnh ${id}"></audio>` : ''}
           ${motion ? '' : `<label class="field" for="template-${id}">Nguồn hình
             <select id="template-${id}" name="template" data-action="template" ${locked ? 'data-locked disabled' : ''}>
@@ -436,6 +462,8 @@ function renderShots(project) {
             ${locked ? '' : `<button id="shot-review-${id}" type="button" class="button button-small" data-action="review" aria-pressed="${approved}">${approved ? 'Bỏ duyệt' : 'Duyệt cảnh'}</button>`}
             <button id="shot-lock-${id}" type="button" class="button button-small" data-action="lock">${locked ? 'Mở khóa' : 'Khóa cảnh'}</button>
             ${!motion && !locked && !templatePreview ? `<button id="shot-visual-${id}" type="button" class="button button-small" data-action="visual">Tạo lại ảnh</button>` : ''}
+            ${!locked && image && !motion && !templatePreview && (state.hasFal || hero) ?
+              `<button type="button" class="button button-small" data-action="hero">${shot.hero_enabled ? 'Tắt clip điểm nhấn' : hero ? 'Dùng lại clip' : 'Tạo clip 5 giây · Có phí'}</button>` : ''}
             ${locked ? '' : `<button id="shot-audio-${id}" type="button" class="button button-small" data-action="audio">Thu âm lại</button>`}
           </div>
         </div>
@@ -501,12 +529,31 @@ function handleShot(button) {
       const previous = shot.scene_template || 'none';
       if (scene_template === previous) return '';
       try {
-        await api(path, { method: 'PUT', body: { scene_template } });
+        const body = { scene_template };
+        if (scene_template === 'signal_network') {
+          const labels = prompt('Nhập 2–6 nhãn ngắn từ lời bình, phân cách bằng dấu phẩy.', shot.scene_content?.labels?.join(', ') || '');
+          if (labels === null) {
+            button.value = previous;
+            return '';
+          }
+          const items = labels.split(',').map(item => item.trim()).filter(Boolean);
+          if (items.length < 2 || items.length > 6) throw Error('Cần từ hai đến sáu nhãn.');
+          body.scene_content = { ...shot.scene_content, labels: items };
+        }
+        await api(path, { method: 'PUT', body });
       } catch (error) {
         button.value = previous;
         throw error;
       }
       return 'Đã đổi nguồn hình cho cảnh. Chọn Xuất video để áp dụng vào bản phim.';
+    }
+    if (action === 'hero') {
+      const enabled = !shot.hero_enabled;
+      const confirm_cost = enabled && !shot.hero_video_url;
+      if (confirm_cost && !confirm('Gửi ảnh và mô tả cảnh này đến fal.ai để tạo clip Wan 5 giây? Dịch vụ sẽ tính phí theo tài khoản của bạn.')) return '';
+      if (confirm_cost) toast('Đang tạo clip. Vui lòng đợi kết quả trước khi thử lại.');
+      await api(`${path}/hero-video`, { method: 'POST', body: { enabled, confirm_cost } });
+      return enabled ? 'Đã bật clip cho đầu cảnh. Xuất lại để cập nhật phim.' : 'Đã chuyển lại ảnh minh họa.';
     }
     if (action === 'audio' && state.shotDrafts.has(shotDraftKey(projectId, shotId))) {
       return 'Hãy lưu lời bình đã chỉnh sửa trước khi thu âm lại.';
@@ -519,6 +566,10 @@ function handleShot(button) {
 async function checkConnection() {
   try {
     const { llm, voices } = await api('/api/health');
+    state.hasFal = Boolean(llm?.fal_configured);
+    setText('sourceNotice', 'Chưa có khóa tạo ảnh. Studio sẽ dùng vector 2D cho toàn bộ cảnh minh họa mới.');
+    el('sourceNotice').hidden = state.hasFal || Boolean(llm?.gemini_configured);
+    if (state.project) renderProject(state.project);
     el('llmStatusPill').dataset.state = llm?.online ? 'online' : 'offline';
     setText('llmStatusText', llm?.online ? 'AI sẵn sàng' : llm?.configured ? 'AI chưa kết nối' : 'Chưa cấu hình AI');
     if (llm?.quota_check_url?.startsWith('https://')) el('quotaLink').href = llm.quota_check_url;

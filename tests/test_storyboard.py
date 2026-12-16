@@ -3,12 +3,12 @@ import re
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
-from urllib.parse import parse_qs, unquote, urlsplit
+from tempfile import TemporaryDirectory
 
 from backend.models import Shot, VisualBeat
 from backend.services.llm_director import build_storyboard_from_input
 from backend.services.pipeline import _fit_beats_to_duration, _parse_beats
-from backend.services.visual_engine import _try_free_pollinations_flux
+from backend.services import visual_engine
 
 
 SAMPLE = Path(__file__).resolve().parents[1] / "docs/sample-storyboard-uss-indianapolis.md"
@@ -34,21 +34,20 @@ class StoryboardTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(source, call.await_args.kwargs["user_prompt"])
         self.assertIn("Preserve any supplied hex colors", call.await_args.kwargs["user_prompt"])
 
-    async def test_image_request_keeps_end_of_prompt(self):
-        prompt = "subject " * 30 + "distinctive amber palette"
-        response = unittest.mock.Mock(status_code=200, headers={"content-type": "image/png"}, content=b"x" * 9000)
-        client = unittest.mock.MagicMock()
-        client.__aenter__ = AsyncMock(return_value=client)
-        client.__aexit__ = AsyncMock(return_value=None)
-        client.get = AsyncMock(return_value=response)
-        with patch("backend.services.visual_engine.httpx.AsyncClient", return_value=client):
-            for width, height in [(1920, 1080), (1080, 1920)]:
-                self.assertIsNotNone(await _try_free_pollinations_flux(prompt, width, height, 1))
-                params = parse_qs(urlsplit(client.get.await_args.args[0]).query)
-                self.assertEqual(params["width"], [str(width)])
-                self.assertEqual(params["height"], [str(height)])
-        path = unquote(urlsplit(client.get.await_args.args[0]).path)
-        self.assertIn("distinctive amber palette", path)
+    async def test_no_image_key_keeps_full_prompt_and_uses_only_vector(self):
+        shot = Shot(shot_id="1.1", art_prompt_en="subject " * 30 + "distinctive amber palette")
+        with TemporaryDirectory() as folder, patch.object(visual_engine, "get_settings") as settings, \
+             patch.object(visual_engine, "_rasterize_svg_to_png"), \
+             patch.object(visual_engine.httpx, "AsyncClient") as client, \
+             patch.object(visual_engine, "generate_svg_illustration_for_shot", return_value=("<svg/>", False)) as draw:
+            settings.return_value.gemini_api_key = settings.return_value.fal_key = ""
+            for ratio, size in [("16:9", (1920, 1080)), ("9:16", (1080, 1920))]:
+                _, tag, _ = await visual_engine.generate_visual_for_shot(shot, Path(folder) / "scene.png", ratio)
+                self.assertEqual(tag, "claude_2d_vector")
+                args = draw.await_args.kwargs
+                self.assertEqual((args["width"], args["height"]), size)
+                self.assertTrue(args["shot"].art_prompt_en.endswith("distinctive amber palette"))
+            client.assert_not_called()
 
 
 class BeatTests(unittest.TestCase):

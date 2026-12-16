@@ -13,9 +13,9 @@ from backend.models import Shot
 
 STYLE_BIBLE = {
     "dark_historical_2d": (
-        "Cinematic 2D animated historical documentary illustration in the signature style of Fern, "
+        "Cinematic 2D animated documentary illustration in the signature style of Fern, "
         "Imperial, and dark graphic novels. Dramatic chiaroscuro lighting, rich deep shadows, "
-        "hand-painted atmospheric textures, crisp ink silhouettes, rim lighting, moody naval/historical palette, "
+        "hand-painted atmospheric textures, crisp ink silhouettes, rim lighting, cinematic palette matching the subject, "
         "no text, no words, no letters, no watermark."
     ),
     "kurzgesagt_vector": (
@@ -42,23 +42,21 @@ CRITICAL RULES:
 2. NARRATION (`narration_en`):
    - Gripping, atmospheric, broadcast-grade American Documentary English (Lemmino / Fern tone).
    - Keep `narration_vi` as accurate Vietnamese so the creator can review easily.
-   - Write dates and numbers naturally for TTS (e.g., "July 30th, 1945", "nine hundred sailors", "three hundred and sixteen survivors").
+   - Write dates and numbers naturally for TTS. Do not invent numbers or quotes.
 3. SHOT CLASSIFICATION (`shot_type`):
-   - Use `"motion_graphic"` ONLY when the scene explicitly describes a map/radar display, a historical logbook/diary quote page, or a statistical/data card:
-     * Map / Radar / Coordinates / Distress signal scenes -> `motion_graphic.template = "naval_radar_map"` (preserve supplied hex colors).
-     * Diary / Logbook / Written Quote / Underline scenes -> `motion_graphic.template = "vintage_journal_quote"` (preserve supplied colors, put the English quote in `quote_text` and author/year in `attribution` when supplied).
-     * Big statistic / number card -> `motion_graphic.template = "data_stat_card"`.
-   - Use `"2d_cinematic"` for all narrative action, character, ocean, ship, underwater, aircraft, or environment scenes!
+   - Use "2d_cinematic" for scenes, action, people and environments. Leave motion_graphic.template="none".
+   - Only use "motion_graphic" when a specific graphic explains this shot. Supply all displayed English content from the script or this shot's narration. Never invent labels, citations, dates, statistics or locations. Preserve supplied quotes, coordinates and colors exactly.
+   - Choose "map_focus" for a location (headline and coordinates or decimal latitude + longitude), "timeline" for chronology (headline and 2–6 events with date and label), "network" for relationships (headline and 2–6 labels), "data_stat_card" for supported numbers (headline and stat_value), "quote_card" for a direct quote (quote_text and supplied attribution). If evidence is missing use an illustration.
 4. VISUAL CONSISTENCY (`art_prompt_en`):
    - Every `"2d_cinematic"` shot MUST have a vivid 45–75 word English 2D illustration prompt describing subject, framing, lighting, palette, and style. Never include text/letters inside `art_prompt_en`.
-   - Before writing the shots, establish a consistent visual continuity internally: era, location, recurring people, clothing, ships, identifying features, palette and lighting. Repeat the relevant concrete identifiers in each shot where they appear; do not invent unsupported historical facts. Distinguish different ships and characters.
+   - Before writing the shots, establish a consistent visual continuity internally: era, location, recurring people, clothing, identifying features, palette and lighting. Repeat the relevant concrete identifiers in each shot where they appear; do not invent unsupported historical facts. Distinguish different subjects.
    - Preserve supplied shot IDs, order, timings, camera directions and sound cues. Do not add or omit shots when parsing a script. Preserve source quotes and exact supplied colors for code-rendered graphics; do not invent quotations or replace specified colors with defaults.
 5. CAMERA MOTION (`camera_motion`) — pick from ONLY:
    `["shake_push_in", "split_pan_down_up", "topdown_zoom_out", "closeup_pan", "birdseye_descend", "orbital_dissolve", "macro_tilt", "establishing_pan_right", "slow_zoom_in"]`
 6. ATMOSPHERE VFX (`atmosphere_vfx`) — pick from ONLY:
-   `["explosion_fire", "underwater_abyss", "dawn_glare", "ocean_sharks", "sunny_ocean", "dust_motes", "none"]`
-7. SOUND DESIGN (`sfx_tags`) — pick 2 to 4 tags per shot from ONLY:
-   `["night_waves", "torpedo_whine", "explosion_blast", "metal_tear", "sinking_bubbles", "ocean_churn", "radio_static", "sonar_ping", "dry_wind", "heartbeat", "water_whoosh", "sub_bass_drone", "propeller_plane", "pen_scratch", "page_turn", "pen_underline", "ship_horn", "open_ocean_wind", "tension_riser", "clock_tick"]`
+   `["explosion_fire", "dawn_glare", "dust_motes", "none"]`
+7. SOUND DESIGN (`sfx_tags`) — use only relevant cues, or [] for silence. Available tags:
+   `["explosion_blast", "metal_tear", "radio_static", "dry_wind", "heartbeat", "water_whoosh", "sub_bass_drone", "propeller_plane", "pen_scratch", "page_turn", "pen_underline", "tension_riser", "clock_tick"]`
 8. VISUAL BEATS (`beats`) — for a `"2d_cinematic"` shot with `scene_template` set to `"none"`, design up to 5 reframing points that turn one illustration into a sequence of visual beats:
    - `at_sec`: seconds from the start of the shot. Spread them across the narration, roughly one every 5–8 seconds, landing on a change of subject or emphasis in the narration. Beats are what keep a 25–35 second narration segment from reading as a static slide.
    - `framing`: `"wide"` (full composition), `"medium"` (closer), `"close"` (tight on the subject), `"extreme_close"` (detail).
@@ -68,9 +66,12 @@ CRITICAL RULES:
    - Never place a beat at 0 seconds — the first frame is always the opening framing.
    - `motion_graphic` shots must return an empty `beats` list.
 9. SCENE TEMPLATE (`scene_template`) — most shots keep `"none"` and use a generated illustration. Use a template only when both its subject and style match the requested scene:
-   - `"parallax_city_walk"`: a stylised 2D night/dusk city street with pedestrians walking, layered parallax scenery and traffic. Use it only for a flat vector scene following pedestrians on a modern city street. Keep painted or realistic scenes illustrated.
+   - `"parallax_city_walk"`: a stylised 2D night/dusk city street with pedestrians walking, layered parallax scenery and traffic. Use it only for a flat vector scene following pedestrians on a modern city street. Use action="steady" for street level or action="closing" for an observer watching the city through a window. Keep painted or realistic scenes illustrated.
    - `"cretaceous_coast"`: a code-rendered 3D coastline with dinosaurs; use only for Cretaceous-period shoreline scenes.
-   - Keep historical, ship, aircraft, open ocean and interior scenes illustrated. Keep a full `art_prompt_en` for switching back to the illustration.
+   - "control_room": people and live monitors in a control center. count is 1–6 operators, action is opening/closing/steady for doors.
+   - "signal_network": animated flows connecting systems. Use 2–6 short English labels taken directly from the narration.
+   - "orbital_system": a stylized planet with 1–6 orbiting bodies. Only use for orbital motion, never imply measured orbital data.
+   - Select a template for each compatible scene when it conveys the requested action. Specify scene_content with accent hex, lighting (day/dusk/night), speed (0.5–2), count (1–6), action and labels. Keep a full art_prompt_en to allow switching to an illustration.
    - A templated shot must return an empty `beats` list.
 
 JSON SCHEMA TO RETURN:
@@ -86,12 +87,13 @@ JSON SCHEMA TO RETURN:
       "visual_description_vi": "Vietnamese description of visuals",
       "shot_type": "2d_cinematic",
       "scene_template": "none",
+      "scene_content": {"accent":"#67D4CB","lighting":"night","speed":1,"count":3,"action":"steady","labels":[]},
       "art_prompt_en": "Detailed English 2D illustration prompt...",
-      "atmosphere_vfx": "explosion_fire",
-      "camera_motion": "shake_push_in",
+      "atmosphere_vfx": "none",
+      "camera_motion": "slow_zoom_in",
       "camera_description_vi": "Vietnamese camera direction",
       "sfx_description_vi": "Vietnamese SFX description",
-      "sfx_tags": ["night_waves", "torpedo_whine", "explosion_blast", "metal_tear"],
+      "sfx_tags": [],
       "beats": [
         {
           "at_sec": 6.5,
@@ -112,6 +114,7 @@ JSON SCHEMA TO RETURN:
         "attribution": "",
         "telemetry_label": "",
         "coordinates": "",
+        "events": [], "labels": [], "latitude": null, "longitude": null,
         "stat_value": ""
       }
     }
@@ -121,7 +124,7 @@ JSON SCHEMA TO RETURN:
     "youtube_description": "3-paragraph SEO description for international audience...",
     "tiktok_caption": "Punchy hook caption for TikTok / Shorts...",
     "facebook_caption": "Story-driven Facebook Reels / Video post caption...",
-    "hashtags": ["#documentary", "#history", "#ussindianapolis", "#ocean", "#animation"]
+    "hashtags": ["#documentary", "#animation"]
   }
 }
 """
@@ -264,7 +267,7 @@ async def build_storyboard_from_input(
     if input_mode == "idea":
         user_msg = (
             f"TASK: Create an 8-shot Cinematic 2D Documentary Storyboard (around 90 to 130 seconds total) from this topic/idea.\n"
-            f"Include at least 1 or 2 `motion_graphic` shots (such as a dark naval/tactical map `#081B29` or a vintage archival quote card `#F2EAD3` with `#C93B2B` underline, or a dramatic data stat card) mixed with `2d_cinematic` illustrated shots.\n"
+            "Use motion_graphic only if the shot needs it. Derive its content from the narration. No minimum quota.\n"
             f"VISUAL STYLE BIBLE TO APPEND TO EVERY `art_prompt_en`: {style_desc}\n\n"
             f"USER TOPIC / IDEA:\n{raw_input}"
         )
@@ -272,10 +275,24 @@ async def build_storyboard_from_input(
         user_msg = (
             f"TASK: Parse the user's raw storyboard script below into the exact JSON schema. Preserve EVERY shot in sequence (`1.1`, `1.2`, etc.).\n"
             f"Translate/adapt all narration into gripping International English Documentary narration (`narration_en`) while keeping original Vietnamese in `narration_vi`.\n"
+            "Use vintage_journal_quote only for a journal with a supplied quote_text. "
             f"Use the appropriate motion graphic template for maps and journals. Preserve any supplied hex colors and quoted text exactly; use template defaults only when no color is specified.\n"
             f"VISUAL STYLE BIBLE TO APPEND TO EVERY `art_prompt_en`: {style_desc}\n\n"
             f"RAW STORYBOARD INPUT:\n{raw_input}"
         )
+
+    if input_mode == "script":
+        if re.search(r"\b(radar|ra[- ]?đa|sonar)\b", raw_input, re.I):
+            user_msg += (
+                "\nUse naval_radar_map only for a radar display explicitly requested in this shot "
+                "(headline and telemetry_label or coordinates)."
+            )
+        if re.search(r"\b(ocean|sea|underwater|ship|sharks?|biển|đại dương|tàu|cá mập|dưới nước)\b", raw_input, re.I):
+            user_msg += (
+                "\nFor matching scenes only, additional atmosphere options are underwater_abyss, ocean_sharks, "
+                "sunny_ocean. Additional sound tags are night_waves, torpedo_whine, sinking_bubbles, "
+                "ocean_churn, sonar_ping, ship_horn, open_ocean_wind."
+            )
 
     if reference_brief.strip():
         user_msg += (
@@ -302,45 +319,30 @@ Generate ONLY a single valid, self-contained `<svg xmlns="http://www.w3.org/2000
 STRICT ARTISTIC REQUIREMENTS:
 0. Keep internal reasoning under 2 sentences—do NOT draft SVG code in your thoughts; output `<svg ...>` directly!
 1. Output ONLY `<svg ...>...</svg>` — no markdown explanation, no `<script>`, no external `<image>` URLs, no `<text>` elements!
-2. Use rich multi-stop `<linearGradient>`, `<radialGradient>`, `<filter>` (soft glow/blur), atmospheric depth layers (far sky/horizon, mid-ground silhouette structures, foreground waves/debris/highlights, rim lighting).
-3. Draw recognizable, dramatic silhouettes and detailed vector forms matching the scene description (ships, explosions, ocean cross-sections, sailor silhouettes, circling sharks with white-tipped fins, PBY seaplane, white research ship Calypso).
+2. Use rich multi-stop `<linearGradient>`, `<radialGradient>`, `<filter>` (soft glow/blur), atmospheric depth layers (background, midground, foreground highlights and rim lighting).
+3. Draw only the scene described. Keep silhouettes readable, match the requested setting, subjects, era, lighting and style.
 4. Fill the entire `{W}x{H}` canvas richly with 25–55 SVG paths/shapes/gradients so it looks like a polished graphic-novel painting.
 """
 
 
 def _procedural_fallback_svg(shot: Shot, width: int, height: int) -> str:
-    """Deterministic emergency graphic-novel vector artwork if upstream LLM gateway has an outage."""
-    h = int(hashlib.md5(shot.shot_id.encode()).hexdigest()[:6], 16)
-    is_fire = shot.atmosphere_vfx == "explosion_fire"
-    is_dawn = shot.atmosphere_vfx == "dawn_glare"
-    sky_top = "#060B16" if not is_dawn else "#2B0C0E"
-    sky_mid = "#1B2A4A" if not is_fire else "#4A1C17"
-    glow = "#FF6B1A" if is_fire else ("#F97316" if is_dawn else "#0EA5E9")
-    horizon_y = int(height * 0.56)
-    cx = int(width * (0.42 + (h % 18) * 0.01))
+    """Non-representational placeholder. Never substitute an unrelated subject."""
+    h = int(hashlib.sha256(shot.shot_id.encode()).hexdigest()[:8], 16)
+    accent = {
+        "explosion_fire": "#E36139", "dawn_glare": "#FFBD76", "dust_motes": "#C7A466",
+        "underwater_abyss": "#0B778D", "sunny_ocean": "#84DAEA", "ocean_sharks": "#227088",
+    }.get(shot.atmosphere_vfx, "#719EC0")
+    rings = "".join(
+        f'<circle cx="{width * (0.25 + h % 51 / 100)}" cy="{height * 0.46}" '
+        f'r="{min(width, height) * (0.09 + i * 0.082)}" fill="none" '
+        f'stroke="{accent}" stroke-width="{1 + i % 3}" opacity="0.22"/>'
+        for i in range(9)
+    )
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">
-  <defs>
-    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="{sky_top}"/>
-      <stop offset="60%" stop-color="{sky_mid}"/>
-      <stop offset="100%" stop-color="#0A192F"/>
-    </linearGradient>
-    <radialGradient id="sun" cx="50%" cy="55%" r="48%">
-      <stop offset="0%" stop-color="{glow}" stop-opacity="0.82"/>
-      <stop offset="50%" stop-color="{glow}" stop-opacity="0.18"/>
-      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#0D273D"/>
-      <stop offset="100%" stop-color="#020812"/>
-    </linearGradient>
-  </defs>
-  <rect width="{width}" height="{height}" fill="url(#sky)"/>
-  <circle cx="{cx}" cy="{horizon_y}" r="{int(height * 0.42)}" fill="url(#sun)"/>
-  <rect y="{horizon_y}" width="{width}" height="{height - horizon_y}" fill="url(#sea)"/>
-  <polygon points="{cx - 280},{horizon_y + 12} {cx + 290},{horizon_y + 12} {cx + 240},{horizon_y - 38} {cx + 60},{horizon_y - 45} {cx + 20},{horizon_y - 115} {cx - 55},{horizon_y - 115} {cx - 95},{horizon_y - 42} {cx - 250},{horizon_y - 32}" fill="#070E1A" stroke="{glow}" stroke-width="2" stroke-opacity="0.5"/>
-  <path d="M 0 {horizon_y + 60} Q {width * 0.25} {horizon_y + 30}, {width * 0.5} {horizon_y + 65} T {width} {horizon_y + 55} L {width} {height} L 0 {height} Z" fill="#04111F" opacity="0.88"/>
-</svg>"""
+    <defs><radialGradient id="light"><stop stop-color="{accent}" stop-opacity="0.55"/>
+    <stop offset="1" stop-color="#09131F" stop-opacity="0"/></radialGradient></defs>
+    <rect width="100%" height="100%" fill="#09131F"/>
+    <rect width="100%" height="100%" fill="url(#light)"/>{rings}</svg>"""
 
 
 async def generate_svg_illustration_for_shot(

@@ -119,11 +119,12 @@
             </label>
             <label class="field" for="styleSelect">Phong cách hình ảnh
               <select id="styleSelect" name="style">
-                <option value="dark_historical_2d">2D lịch sử điện ảnh</option>
+                <option value="dark_historical_2d">2D điện ảnh tương phản cao</option>
                 <option value="kurzgesagt_vector">2D vector hiện đại</option>
                 <option value="noir_thriller_2d">2D trinh thám noir</option>
               </select>
             </label>
+            <p id="sourceNotice" class="shot-meta" hidden></p>
             <details class="advanced">
               <summary>Tùy chọn tạo hình <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
               <label class="field" for="providerSelect">Chế độ tạo hình
@@ -147,6 +148,7 @@
             <button id="render9x16Btn" type="button" class="button"><svg class="icon" aria-hidden="true"><use href="#i-portrait"/></svg> Xuất 9:16</button>
           </div>
         </header>
+        <p id="visualNotice" class="shot-meta" hidden></p>
         <section id="progressBox" class="panel progress-box" aria-labelledby="progressStatusTitle" hidden>
           <div class="panel-header"><h2 id="progressStatusTitle">Tiến độ sản xuất</h2><strong id="progressPercentText"></strong></div>
           <progress id="projectProgress" max="100" value="0" aria-label="Tiến độ sản xuất"></progress>

@@ -14,7 +14,7 @@ export interface VisualBeat {
 }
 
 export interface MotionGraphicSpec {
-  template: 'naval_radar_map' | 'vintage_journal_quote' | 'data_stat_card' | 'none';
+  template: 'naval_radar_map' | 'vintage_journal_quote' | 'data_stat_card' | 'map_focus' | 'timeline' | 'quote_card' | 'network' | 'none';
   bg_color: string;
   accent_color: string;
   headline: string;
@@ -24,6 +24,19 @@ export interface MotionGraphicSpec {
   telemetry_label: string;
   coordinates: string;
   stat_value: string;
+  labels?: string[];
+  events?: { date: string; label: string }[];
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+export interface SceneContent {
+  accent?: string;
+  lighting?: 'day' | 'dusk' | 'night';
+  speed?: number;
+  count?: number;
+  action?: 'steady' | 'opening' | 'closing';
+  labels?: string[];
 }
 
 export interface ShotProps {
@@ -33,7 +46,8 @@ export interface ShotProps {
   narration_en: string;
   visual_description_vi: string;
   shot_type: '2d_cinematic' | 'motion_graphic';
-  scene_template?: 'none' | 'cretaceous_coast' | 'parallax_city_walk';
+  scene_template?: 'none' | 'cretaceous_coast' | 'parallax_city_walk' | 'control_room' | 'signal_network' | 'orbital_system';
+  scene_content?: SceneContent;
   art_prompt_en: string;
   atmosphere_vfx:
     | 'explosion_fire'
@@ -57,6 +71,7 @@ export interface ShotProps {
   start_sec: number;
   end_sec: number;
   asset_rel_path?: string;
+  hero_rel_path?: string;
   word_timestamps: WordTimestamp[];
   beats?: VisualBeat[];
   limit_zoom?: boolean;

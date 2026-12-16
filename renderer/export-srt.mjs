@@ -10,7 +10,7 @@ function time(ms) {
 const blocks = [];
 for (const shot of JSON.parse(readFileSync(0, 'utf8'))) {
   const offset = Math.round(shot.start_sec * 1000);
-  for (const cue of groupCaptions(shot.word_timestamps, shot.narration_en)) {
+  for (const cue of groupCaptions(shot.word_timestamps, shot.narration_en, process.argv[2])) {
     const lines = cue.lines.map(line => line.map(w => w.text).join(' '));
     blocks.push([blocks.length + 1, time(offset + cue.startMs) + ' --> ' + time(offset + cue.endMs), ...lines].join('\n'));
   }

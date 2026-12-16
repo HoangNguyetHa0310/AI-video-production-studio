@@ -3,7 +3,23 @@ from __future__ import annotations
 from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
-SceneTemplate = Literal["none", "cretaceous_coast", "parallax_city_walk"]
+SceneTemplate = Literal[
+    "none", "cretaceous_coast", "parallax_city_walk", "signal_network", "control_room", "orbital_system",
+]
+
+
+class SceneContent(BaseModel):
+    accent: str = Field(default="#67D4CB", pattern=r"^#[0-9a-fA-F]{6}$")
+    lighting: Literal["day", "dusk", "night"] = "night"
+    speed: float = Field(default=1, ge=0.5, le=2, allow_inf_nan=False)
+    count: int = Field(default=3, ge=1, le=6)
+    action: Literal["steady", "opening", "closing"] = "steady"
+    labels: list[str] = Field(default_factory=list, max_length=6)
+
+
+class TimelineEvent(BaseModel):
+    date: str = Field(min_length=1, max_length=36)
+    label: str = Field(min_length=1, max_length=96)
 
 
 class WordTimestamp(BaseModel):
@@ -17,6 +33,7 @@ class MotionGraphicSpec(BaseModel):
         "naval_radar_map",
         "vintage_journal_quote",
         "data_stat_card",
+        "map_focus", "timeline", "quote_card", "network",
         "none",
     ] = "none"
     bg_color: str = "#081B29"
@@ -28,6 +45,10 @@ class MotionGraphicSpec(BaseModel):
     telemetry_label: str = ""
     coordinates: str = ""
     stat_value: str = ""
+    events: list[TimelineEvent] = Field(default_factory=list, max_length=6)
+    labels: list[str] = Field(default_factory=list, max_length=6)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
 
 
 class VisualBeat(BaseModel):
@@ -54,6 +75,8 @@ class Shot(BaseModel):
     visual_description_vi: str = ""
     shot_type: Literal["2d_cinematic", "motion_graphic"] = "2d_cinematic"
     scene_template: SceneTemplate = "none"
+    scene_content: SceneContent = Field(default_factory=SceneContent)
+    review_notes: list[str] = Field(default_factory=list)
     art_prompt_en: str = ""
     atmosphere_vfx: Literal[
         "explosion_fire",
@@ -88,6 +111,8 @@ class Shot(BaseModel):
     voice_url: Optional[str] = None
     sfx_url: Optional[str] = None
     image_url: Optional[str] = None
+    hero_video_url: Optional[str] = None
+    hero_enabled: bool = False
     visual_source: str = ""
     visual_warning: str = ""
     word_timestamps: list[WordTimestamp] = Field(default_factory=list)
@@ -141,6 +166,7 @@ class Project(BaseModel):
     outputs: dict[str, str] = Field(default_factory=dict)
     pipeline_stage: str = "created"
     stage_history: list[dict[str, str]] = Field(default_factory=list)
+    visual_notice: str = ""
     quality_checks: dict[str, str | bool] = Field(default_factory=dict)
     manifest_version: int = 1
     created_at: str = ""
@@ -165,6 +191,7 @@ class UpdateShotRequest(BaseModel):
     art_prompt_en: Optional[str] = None
     shot_type: Optional[Literal["2d_cinematic", "motion_graphic"]] = None
     scene_template: SceneTemplate | None = None
+    scene_content: SceneContent | None = None
     camera_motion: Optional[str] = None
     atmosphere_vfx: Optional[str] = None
     sfx_tags: Optional[list[str]] = None
@@ -173,6 +200,11 @@ class UpdateShotRequest(BaseModel):
 class ReviewShotRequest(BaseModel):
     approved: Optional[bool] = None
     locked: Optional[bool] = None
+
+
+class HeroVideoRequest(BaseModel):
+    enabled: bool
+    confirm_cost: bool = False
 
 
 class RenderRequest(BaseModel):

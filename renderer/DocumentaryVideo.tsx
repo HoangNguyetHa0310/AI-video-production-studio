@@ -7,6 +7,8 @@ import { VintageJournalShot } from './components/VintageJournalShot';
 import { DataInfographicShot } from './components/DataInfographicShot';
 import { CaptionsOverlay } from './components/CaptionsOverlay';
 import { CretaceousCoast } from './components/CretaceousCoast';
+import { StoryGraphic } from './components/StoryGraphic';
+import { AnimatedScene } from './components/AnimatedScene';
 import { ParallaxWalk } from './components/ParallaxWalk';
 
 const ShotContainer: React.FC<{
@@ -34,8 +36,13 @@ const ShotContainer: React.FC<{
   const renderVisual = () => {
     if (shot.shot_type === 'motion_graphic') {
       switch (shot.motion_graphic?.template) {
+        case 'map_focus':
+        case 'quote_card':
+        case 'network':
+        case 'timeline':
+          return <StoryGraphic spec={shot.motion_graphic} />;
         case 'naval_radar_map':
-          return <NavalRadarMapShot spec={shot.motion_graphic} shotId={shot.shot_id} aspectRatio={aspectRatio} />;
+          return <NavalRadarMapShot spec={shot.motion_graphic} aspectRatio={aspectRatio} />;
         case 'vintage_journal_quote':
           return <VintageJournalShot spec={shot.motion_graphic} aspectRatio={aspectRatio} />;
         case 'data_stat_card':
@@ -43,6 +50,9 @@ const ShotContainer: React.FC<{
         default:
           return <Cinematic2DShot shot={shot} aspectRatio={aspectRatio} />;
       }
+    }
+    if (['signal_network', 'orbital_system', 'control_room'].includes(shot.scene_template ?? '')) {
+      return <AnimatedScene shot={shot} />;
     }
     if (shot.scene_template === 'cretaceous_coast') {
       return <CretaceousCoast shotSeconds={shot.duration_sec} />;
@@ -52,6 +62,7 @@ const ShotContainer: React.FC<{
         <ParallaxWalk
           shotSeconds={shot.duration_sec}
           seed={shot.shot_id}
+          content={shot.scene_content}
           aspectRatio={aspectRatio}
         />
       );

@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import base64
-import hashlib
 import subprocess
-import urllib.parse
 from io import BytesIO
 from pathlib import Path
 import httpx
@@ -99,22 +97,6 @@ async def _try_fal_flux(prompt: str, width: int, height: int, fal_key: str) -> b
     return None
 
 
-async def _try_free_pollinations_flux(prompt: str, width: int, height: int, seed: int) -> bytes | None:
-    # Retain the full art direction, including the style bible at the end.
-    encoded = urllib.parse.quote(" ".join(prompt.split()), safe="")
-    # Ask for the real render size: a 1280x720 request upscaled to 1920x1080
-    # was the main reason free-tier shots looked soft on the timeline.
-    req_w = min(2048, max(512, width))
-    req_h = min(2048, max(512, height))
-    url = f"https://image.pollinations.ai/prompt/{encoded}?width={req_w}&height={req_h}&nologo=true&seed={seed}"
-    async with httpx.AsyncClient(timeout=45.0, follow_redirects=True) as client:
-        resp = await client.get(url, headers={"User-Agent": "CineBoardStudio/1.0"})
-        if resp.status_code == 200 and "image" in (resp.headers.get("content-type") or ""):
-            if len(resp.content) > 8000:
-                return resp.content
-    return None
-
-
 def _save_and_upscale_image(raw_bytes: bytes, out_png: Path, width: int, height: int) -> Path:
     out_png.parent.mkdir(parents=True, exist_ok=True)
     with Image.open(BytesIO(raw_bytes)) as im:
@@ -149,14 +131,12 @@ async def generate_visual_for_shot(
     Generates 1080p 2D artwork for a `2d_cinematic` shot using a resilient multi-tier cascade:
       1. Google Imagen 3 (if GEMINI_API_KEY configured & provider != svg_2d)
       2. fal.ai Flux Schnell (if FAL_KEY configured & provider != svg_2d)
-      3. Free Pollinations Flux (auto/ai_image only when both image keys are absent)
-      4. Claude Sonnet 5.5 Bespoke Multi-Layer 2D Vector Graphic-Novel Illustration + Chrome 1080p Rasterizer
+      3. Claude Sonnet 5.5 Bespoke Multi-Layer 2D Vector Graphic-Novel Illustration + Chrome 1080p Rasterizer
     """
     width = 1080 if aspect_ratio == "9:16" else 1920
     height = 1920 if aspect_ratio == "9:16" else 1080
     settings = get_settings()
     prompt = shot.art_prompt_en or shot.visual_description_vi
-    seed = int(hashlib.md5(f"{shot.shot_id}-{variation_nonce}".encode()).hexdigest()[:6], 16)
     failed: list[str] = []
 
     if visual_provider != "svg_2d":
@@ -178,19 +158,7 @@ async def generate_visual_for_shot(
                 pass
             failed.append("fal.ai")
 
-        # The free tier is a last resort: with a real key configured we would
-        # rather use the Claude vector illustration than ship a soft free image.
-        if visual_provider in ("auto", "ai_image") and not (settings.gemini_api_key or settings.fal_key):
-            try:
-                img_bytes = await _try_free_pollinations_flux(prompt, width, height, seed=seed)
-                if img_bytes:
-                    note = "Đang dùng ảnh miễn phí từ Pollinations; thêm GEMINI_API_KEY hoặc FAL_KEY để có hình nét hơn."
-                    return _save_and_upscale_image(img_bytes, out_png, width, height), "flux_2d_free", note
-            except Exception:
-                pass
-            failed.append("Pollinations")
-
-    # Guaranteed high-precision 2D Graphic-Novel Vector Illustration via Claude + Chrome 1080p
+    # Use vector illustration consistently when no image provider is configured.
     svg_code, procedural = await generate_svg_illustration_for_shot(
         shot=shot,
         width=width,

@@ -14,11 +14,7 @@ export const VintageJournalShot: React.FC<Props> = ({ spec, aspectRatio }) => {
   const paperColor = spec.bg_color && spec.bg_color.startsWith('#') ? spec.bg_color : '#F2EAD3';
   const redInk = spec.accent_color && spec.accent_color.startsWith('#') ? spec.accent_color : '#C93B2B';
 
-  const quote =
-    spec.quote_text ||
-    '“The Oceanic Whitetip is, without question, the most dangerous of all sharks.”';
-  const attribution = spec.attribution || '— Jacques-Yves Cousteau, Commander of RV Calypso (1956)';
-  const headerTitle = spec.headline || 'JOURNAL DE BORD  •  ARCHIVES MARITIMES (1956)';
+  const { quote_text: quote, attribution, headline: headerTitle } = spec;
 
   // Macro tilt & slow camera drift across the page
   const tiltRotate = interpolate(frame, [0, durationInFrames], [-2.2, 0.8]);
@@ -138,7 +134,7 @@ export const VintageJournalShot: React.FC<Props> = ({ spec, aspectRatio }) => {
           }}
         >
           <span>{headerTitle}</span>
-          <span>REF. C-1956</span>
+          <span>{spec.subheadline}</span>
         </div>
 
         {/* Handwritten / Serif Italic Quote + Crimson Underline (#C93B2B) */}

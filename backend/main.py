@@ -11,7 +11,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.config import DOCS_DIR, FRONTEND_DIR, PROJECTS_DIR, get_settings, update_env_settings
-from backend.models import CreateProjectRequest, RenderRequest, ReviewShotRequest, UpdateShotRequest
+from backend.services.hero_video import generate_hero_video
+from backend.models import CreateProjectRequest, HeroVideoRequest, RenderRequest, ReviewShotRequest, UpdateShotRequest
 from backend.services.llm_director import check_llm_status
 from backend.services.pipeline import (
     create_project_record,
@@ -251,12 +252,20 @@ async def api_update_shot(project_id: str, shot_id: str, req: UpdateShotRequest)
     if not shot:
         raise HTTPException(status_code=404, detail=f"Không tìm thấy cảnh {shot_id}")
 
-    if req.scene_template is not None:
+    if req.scene_template is not None or req.scene_content is not None:
         if shot.review_status == "locked":
             raise HTTPException(status_code=409, detail="Mở khóa cảnh trước khi đổi hình ảnh.")
-        if req.scene_template != "none" and (req.shot_type or shot.shot_type) != "2d_cinematic":
+        if (req.scene_template or shot.scene_template) != "none" and (req.shot_type or shot.shot_type) != "2d_cinematic":
             raise HTTPException(status_code=400, detail="Mẫu dựng sẵn chỉ dành cho cảnh minh họa (2d_cinematic).")
-        shot.scene_template = req.scene_template
+        if req.scene_template is not None:
+            shot.scene_template = req.scene_template
+        if req.scene_content is not None:
+            shot.scene_content = req.scene_content
+        if shot.scene_template != "none":
+            shot.hero_enabled = False
+        labels = shot.scene_content.labels
+        if shot.scene_template == "signal_network" and (len(labels) < 2 or not all(t.strip() for t in labels)):
+            raise HTTPException(status_code=400, detail="Cần từ hai đến sáu nhãn mạng lưới.")
         # The illustration is kept so switching back to "none" is instant.
         shot.review_status = "review"
     if req.narration_en is not None:
@@ -297,6 +306,44 @@ async def api_review_shot(project_id: str, shot_id: str, req: ReviewShotRequest)
         shot.review_status = "review"
     save_project(proj)
     return proj.model_dump()
+
+
+@app.post("/api/projects/{project_id}/shots/{shot_id}/hero-video")
+async def api_hero_video(project_id: str, shot_id: str, req: HeroVideoRequest) -> dict:
+    reserve_project(project_id)
+    try:
+        project = load_project(project_id)
+        shot = next((s for s in project.shots if s.shot_id == shot_id), None)
+        if not shot:
+            raise HTTPException(status_code=404, detail="Không tìm thấy cảnh.")
+        if shot.review_status == "locked":
+            raise HTTPException(status_code=409, detail="Hãy mở khóa cảnh trước.")
+        if req.enabled:
+            if shot.shot_type != "2d_cinematic" or shot.scene_template != "none" or not shot.image_url:
+                raise HTTPException(status_code=400, detail="Chỉ tạo clip cho cảnh có ảnh minh họa.")
+            if sum(s.hero_enabled for s in project.shots if s is not shot) >= 2:
+                raise HTTPException(status_code=409, detail="Chỉ bật tối đa hai clip điểm nhấn trong một phim.")
+            folder = PROJECTS_DIR / project.id / "assets"
+            image = folder / Path(shot.image_url.split("?", 1)[0]).name
+            if not image.is_file() or image.suffix.lower() != ".png" or image.is_symlink():
+                raise HTTPException(status_code=400, detail="Không tìm thấy ảnh PNG gốc.")
+            clip = image.with_suffix(".hero.mp4")
+            if not clip.is_file() or shot.hero_video_url != f"/media/{project.id}/assets/{clip.name}":
+                key = get_settings().fal_key
+                if not req.confirm_cost or not key:
+                    raise HTTPException(status_code=400, detail="Cần FAL_KEY và xác nhận chi phí trước khi gửi ảnh.")
+                try:
+                    await generate_hero_video(image, clip, shot.art_prompt_en or shot.visual_description_vi, key)
+                except Exception as exc:
+                    raise HTTPException(status_code=502, detail=(
+                        "Chưa nhận được clip hợp lệ. Ảnh gốc vẫn được giữ. Kiểm tra lịch sử fal.ai trước khi thử lại."
+                    )) from exc
+            shot.hero_video_url = f"/media/{project.id}/assets/{clip.name}"
+        shot.hero_enabled = req.enabled
+        shot.review_status = "review"
+        return save_project(project).model_dump()
+    finally:
+        _active_projects.discard(project_id)
 
 
 @app.post("/api/projects/{project_id}/shots/{shot_id}/regenerate")

@@ -41,7 +41,7 @@ class ValidationTests(unittest.TestCase):
         source = "| **1.1** | a |\n| **1.2** | b |"
         with self.assertRaises(ValueError):
             validate_storyboard({"shots": [valid_shot()]}, source)
-        graphic = {**valid_shot(), "shot_type": "motion_graphic", "motion_graphic": {"template": "naval_radar_map", "bg_color": "red"}}
+        graphic = {**valid_shot(), "shot_type": "motion_graphic", "motion_graphic": {"template": "naval_radar_map", "headline": "Position", "telemetry_label": "Signal", "bg_color": "red"}}
         with self.assertRaises(ValueError):
             validate_storyboard({"shots": [graphic]})
         graphic["motion_graphic"]["bg_color"] = "#081B29"
@@ -72,7 +72,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             {**valid_shot("1.1"), "scene_template": "parallax_city_walk",
              "beats": [{"at_sec": 6, "framing": "close"}]},
             {**valid_shot("1.2"), "scene_template": "parallax_city_walk", "shot_type": "motion_graphic",
-             "motion_graphic": {"template": "data_stat_card"}},
+             "motion_graphic": {"template": "data_stat_card", "headline": "Count", "stat_value": "42"}},
             {**valid_shot("1.3"), "scene_template": "not_a_template",
              "beats": [{"at_sec": 4, "framing": "medium"}]},
         ]}

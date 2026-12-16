@@ -3,6 +3,11 @@ async page => {
   await page.goto('http://127.0.0.1:18927/#project/ui-fixture');
   const shot = page.locator('[data-shot="1.5"]');
   const source = shot.getByRole('combobox', { name: 'Nguồn hình' });
+  await page.getByText('Chưa có khóa tạo ảnh. Dùng vector 2D.').waitFor();
+  await shot.getByText('Kiểm tra nguồn hình cảnh 1.5.').waitFor();
+  for (const value of ['control_room', 'signal_network', 'orbital_system']) {
+    if (!await source.locator('option[value="' + value + '"]').count()) throw Error('Missing ' + value);
+  }
   await shot.getByText(/2 nhịp máy/).click();
   await shot.getByText(/Chuyển dần sang cận cảnh/).waitFor();
   if (await page.locator('[data-shot="1.6"] select').count()) throw Error('Graphic has a template picker');
@@ -26,5 +31,17 @@ async page => {
   await source.selectOption('none');
   await shot.getByText(/2 nhịp máy/).waitFor();
   await shot.getByRole('button', { name: 'Tạo lại ảnh' }).waitFor();
-  return 'PASS: template, lock, reload, unlock, illustration and beat recovery';
+  await page.evaluate(() => { window.prompt = () => 'street, lights'; });
+  const saved = page.waitForResponse(r => r.url().endsWith('/shots/1.5') && r.request().method() === 'PUT');
+  await source.selectOption('signal_network');
+  const network = (await (await saved).json()).shots[0];
+  if (network.scene_template !== 'signal_network' || network.scene_content.labels.join(',') !== 'street,lights') {
+    throw Error('Network labels were not saved');
+  }
+  await shot.getByText('Hoạt hình 2D · Mạng liên kết').waitFor();
+  await shot.getByText('street · lights').waitFor();
+  await shot.screenshot({ path: 'signal-network.png' });
+  await source.selectOption('none');
+  await shot.getByText(/2 nhịp máy/).waitFor();
+  return 'PASS: notices, template, lock, reload, illustration, beat recovery and network labels';
 }

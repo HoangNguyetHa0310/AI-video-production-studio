@@ -6,9 +6,9 @@ Hệ thống sản xuất video AI tự động khép kín chạy ngay trên má
 1. **Đạo diễn AI (Claude Sonnet 5.5):** Ném kịch bản phân cảnh thô (6 cột, kể cả bị dính dòng) hoặc chỉ 1 câu ý tưởng — tự động viết lời bình Tiếng Anh chuẩn phim tài liệu Mỹ (*Fern / Lemmino / Imperial* style), chia phân cảnh JSON và tạo trọn bộ tiêu đề/mô tả/chapters/hashtags cho YouTube, TikTok và Facebook Reels.
 2. **Kết hợp Hoạt hình 2D Điện ảnh & Đồ họa Code chính xác (Remotion 4):**
    - **Cảnh Hoạt hình 2D (`2d_cinematic`):** Sinh tranh minh họa 2D đồng nhất phong cách + hiệu ứng máy quay (`Camera Shake`, `Push-in`, `Split-level Pan`, `Bird's-eye Descend`, `Horizontal Pan`) + hiệu ứng hạt thời gian thực (tia lửa vụ nổ, bọt khí & tia nắng dưới đáy biển, ánh bình minh).
-   - **Cảnh Đồ họa Chuyển động (`motion_graphic`):** Tự động code hóa bản đồ hải quân quét radar (`#081B29`), trang nhật ký hải trình cổ điển (`#F2EAD3`) hiện chữ theo giọng đọc và gạch chân bút đỏ (`#C93B2B`), thẻ số liệu động — chuẩn 100% chính tả và mã màu.
+   - **Cảnh Đồ họa Chuyển động (`motion_graphic`):** Remotion dựng đồ họa từ nội dung kịch bản, gồm mốc thời gian, trích dẫn, sơ đồ liên kết, tọa độ và số liệu. Mẫu radar và nhật ký vẫn dùng được cho kịch bản phù hợp.
 3. **Giọng đọc Tiếng Anh + Phụ đề từng từ + Trộn SFX đa lớp (0 USD):**
-   - Giọng đọc thuyết minh Tiếng Anh trầm hùng (`edge-tts` WordBoundary + dự phòng macOS offline TTS) tự co giãn thời lượng từng cảnh khớp khít từng mili-giây.
+   - Giọng đọc thuyết minh Tiếng Anh trầm hùng (`edge-tts` WordBoundary + dự phòng macOS offline TTS) điều chỉnh thời lượng từng cảnh theo tệp giọng đọc.
    - Tự tổng hợp hiệu ứng âm thanh điện ảnh (sóng biển đêm, ngư lôi rít, tiếng nổ, sonar bíp, nhịp tim, động cơ cánh quạt, tiếng ngòi bút máy trên giấy, còi tàu...) + nhạc nền phim tài liệu + **Audio Ducking** tự hạ âm lượng nền khi có lời bình, chuẩn hóa âm lượng `-15 LUFS`.
 4. **Xuất đa khung hình:** Hỗ trợ cả `16:9` (`1920x1080` YouTube Documentary) và `9:16` (`1080x1920` TikTok / Shorts / Facebook Reels), kèm file phụ đề `.srt` và `thumbnail.png`.
 5. **Production checkpoints & Human-in-the-loop:** Mỗi dự án lưu stage, manifest asset và trạng thái duyệt/khóa từng shot; có thể tiếp tục sau khi pipeline bị gián đoạn mà không tạo lại asset còn nguyên.
@@ -29,7 +29,13 @@ export MLX_WHISPER_MODEL=mlx-community/whisper-small-mlx
 
 Nếu MLX Whisper chưa cài hoặc model chưa tải, hệ thống tự quay về Edge-TTS WordBoundary và phân bổ thời gian dự phòng.
 
-Storyboard được kiểm tra trước khi tạo tài nguyên; bảng Markdown có mã cảnh được đối chiếu thứ tự và màu đồ họa. Ảnh từ nguồn dự phòng có cảnh báo ở từng cảnh. Sau khi xuất, ứng dụng kiểm tra tệp, hình, âm thanh, kích thước, thời lượng và tệp SRT nếu bật phụ đề; trạng thái **Cần kiểm tra** cho biết có kiểm tra chưa đạt hoặc ảnh dự phòng. Hãy xem và nghe video trước khi xuất bản.
+### Kiểm tra nội dung và nguồn hình
+
+Trước khi tạo tài nguyên, Studio kiểm tra thứ tự mã cảnh và màu từ bảng Markdown. Đồ họa thiếu dữ liệu sẽ báo mã cảnh cần sửa. Ví dụ, `timeline` cần ít nhất hai mốc, `quote_card` cần nguyên văn trích dẫn và `network` cần 2–6 nhãn. `map_focus` hiển thị lưới tọa độ minh họa và chỉ đặt điểm khi có cặp vĩ độ, kinh độ dạng số.
+
+Khi thiếu cả `GEMINI_API_KEY` và `FAL_KEY`, ứng dụng thông báo trước và dùng SVG cho mọi ảnh minh họa mới trong dự án. Vẽ SVG vẫn cần API ngôn ngữ. Nếu vẽ thất bại, cảnh hiện hình khối trung tính kèm cảnh báo. Ảnh đã có của dự án cũ vẫn được giữ.
+
+Trước khi báo hoàn tất, Studio kiểm tra các nguồn minh họa, độ phân giải gốc nếu biết, nội dung đồ họa, luồng hình, tiếng, thời lượng và SRT. Xem từng mã cảnh ở trạng thái **Cần kiểm tra**. Với dự án cũ dùng radar ngoài ngữ cảnh, bản xuất chuyển sang sơ đồ liên kết và đánh dấu cảnh để duyệt. Đối chiếu từ khóa có thể bỏ sót lỗi hoặc báo nhầm khi câu được diễn đạt lại. Người dựng vẫn cần kiểm tra dữ kiện và xem phim trước khi đăng.
 
 Nếu server bị dừng giữa chừng, mở lại ứng dụng và bấm **Tiếp tục từ checkpoint**. Chỉ chạy một worker server: cơ chế ngăn các tác vụ trùng cho cùng dự án hoạt động trong một tiến trình, không phải hàng đợi phân tán.
 
@@ -37,7 +43,7 @@ Kiểm tra offline: `.venv/bin/python -m unittest discover -s tests -v` và `npx
 
 ### Kiểm tra chuyển động và phụ đề
 
-Dùng Node.js 22.6 trở lên để chạy trực tiếp mô-đun TypeScript chia phụ đề dùng chung cho video và SRT. Chạy `npm run test:renderer` để kiểm tra việc khôi phục dấu câu, giới hạn hai dòng và bảy từ mỗi cụm, thời điểm tô sáng từ, chuyển động camera và độ phủ khung hình. Phụ đề đối chiếu lời bình với các mốc từ đã thu. Nếu sửa lời bình, hãy thu âm lại trước khi xuất.
+Dùng Node.js 22.6 trở lên để chạy trực tiếp mô-đun TypeScript chia phụ đề dùng chung cho video và SRT. Chạy `npm run test:renderer` để kiểm tra việc khôi phục dấu câu, giới hạn hai dòng mỗi cụm với tối đa 7 từ ở 16:9 và 5 từ ở 9:16, thời điểm tô sáng từ, chuyển động camera và độ phủ khung hình. Phụ đề đối chiếu lời bình với các mốc từ đã thu. Nếu sửa lời bình, hãy thu âm lại trước khi xuất.
 
 Để thử giao diện với dữ liệu tạm, chạy `PYTHONPATH=. .venv/bin/python tests/preview_shots.py` ở thư mục gốc. Trong cửa sổ Terminal khác, chạy các lệnh sau từ cùng thư mục. Đóng máy chủ thử bằng Ctrl+C khi xong.
 
@@ -65,12 +71,21 @@ Sau đó mở trình duyệt truy cập: **http://127.0.0.1:8000**
 Trong **Bảng phân cảnh**, mở khóa cảnh minh họa rồi chọn **Nguồn hình**. Thao tác này đưa cảnh về trạng thái **Chờ duyệt**. Lời bình, âm thanh và thời lượng vẫn giữ nguyên. Chọn **Xuất 16:9** hoặc **Xuất 9:16** để áp dụng thay đổi vào video. Các cảnh đồ họa như bản đồ và nhật ký dùng mẫu riêng.
 
 - **Ảnh minh họa** dùng ảnh đã có nếu phù hợp với tỷ lệ xuất. Camera di chuyển theo các mốc thời gian và đổi khung theo nhịp lời bình. Mở mục **Lời bình, âm thanh** để xem các nhịp máy đã lưu. Với dự án cũ chưa có nhịp, lần xuất tiếp theo sẽ tính và lưu nhịp cho cảnh minh họa. Với ảnh đã phóng lớn hoặc ảnh Pollinations cũ chưa rõ kích thước nguồn, mức phóng thêm của mỗi nhịp giới hạn ở 1,14×. Nhân vật trong ảnh vẫn là hình tĩnh. Chọn lại mục này để quay về ảnh sau khi thử một mẫu.
+- **Phòng điều hành** có 1–6 người vận hành, màn hình động và cửa trượt.
+- **Mạng liên kết** truyền tín hiệu giữa 2–6 nhãn. Khi chọn bằng tay, nhập các nhãn từ lời bình và ngăn cách bằng dấu phẩy.
+- **Hệ quỹ đạo** minh họa 1–6 vật thể chuyển động quanh một hành tinh. Quỹ đạo chỉ có tính minh họa.
 - **Phố đêm 2D phân lớp** có người đi bộ, xe và các lớp nền cuộn với tốc độ khác nhau. Mẫu phù hợp với cảnh đường phố hiện đại theo phong cách vector phẳng.
 - **Bờ biển 3D khủng long** dùng Three.js và Remotion để dựng hai nhân vật, ba góc máy, sóng tràn và tro bay. Có thể thử ở cảnh 1.4 của dự án khủng long.
 
 Chạy `npm run remotion:studio` để xem trước `ParallaxWalk`, `ParallaxWalkVertical`, `CretaceousCoast` và `CretaceousCoastVertical`. Hai mẫu dùng nhân vật dựng sẵn.
 
-Để phát triển từ mẫu này, dùng [skill Remotion](https://github.com/remotion-dev/skills) cho timeline và góc máy. [Blender Rigify](https://docs.blender.org/manual/en/latest/addons/rigging/rigify/index.html) hỗ trợ dựng bộ xương nhân vật dùng lại giữa các cảnh. [Runway](https://docs.dev.runwayml.com/guides/models/) hoặc [fal Wan](https://fal.ai/models/fal-ai/wan/v2.7/image-to-video/api) có thể tạo clip từ ảnh tham chiếu cho các cảnh cần chuyển động phức tạp.
+Đạo diễn chọn `scene_template` và các tham số phù hợp trong `scene_content` như màu nhấn, ánh sáng, tốc độ, số lượng, hành động hoặc nhãn. Có thể gửi các trường này qua `PUT /api/projects/{id}/shots/{shot_id}`.
+
+### Clip điểm nhấn có phí
+
+Khi có `FAL_KEY`, cảnh minh họa đã có ảnh PNG và đang mở khóa sẽ có nút **Tạo clip 5 giây · Có phí**. Sau khi bạn xác nhận, Studio gửi ảnh và mô tả tới [Wan 2.7 trên fal.ai](https://fal.ai/models/fal-ai/wan/v2.7/image-to-video/api). Chỉ bật được tối đa hai clip cùng lúc trong một phim. Bước sản xuất tự động không gọi dịch vụ tạo clip này. Chế độ ảnh tự động vẫn có thể dùng fal.ai để tạo ảnh nếu có khóa.
+
+Xuất lại phim để ghép clip ở đầu cảnh, tắt tiếng của clip và chuyển dần về ảnh gốc. Có thể tắt rồi bật lại clip đã lưu cho cùng một ảnh. Tạo lại ảnh hoặc đổi sang ảnh tỷ lệ khác sẽ gỡ liên kết clip cũ. Nếu dịch vụ hết thời gian chờ, kiểm tra lịch sử tính phí trên fal.ai trước khi thử lại.
 
 ## 🔎 Phân tích video tham chiếu có quyền sử dụng
 

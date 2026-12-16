@@ -1,5 +1,5 @@
 import React from 'react';
-import { AbsoluteFill, Img, interpolate, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Img, OffthreadVideo, interpolate, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { ShotProps } from '../types';
 import {
   buildCameraPath,
@@ -88,6 +88,12 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
               background: 'radial-gradient(circle at 50% 40%, #152B42 0%, #050B14 100%)',
             }}
           />
+        )}
+        {shot.hero_rel_path && frame < 4.85 * fps && (
+          <OffthreadVideo muted src={staticFile(shot.hero_rel_path)} style={{
+            position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover',
+            opacity: interpolate(frame / fps, [4.25, 4.85], [1, 0], { extrapolateLeft: 'clamp' }),
+          }} />
         )}
       </AbsoluteFill>
 

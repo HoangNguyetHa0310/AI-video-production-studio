@@ -11,7 +11,10 @@ import { cityCamera, coverScale } from '../camera';
  * their arms and legs instead of holding one painted pose.
  */
 
+import type { SceneContent } from '../types';
+
 type Props = {
+  content?: SceneContent;
   shotSeconds?: number;
   /** Deterministic seed so the same shot always renders the same street. */
   seed?: string;
@@ -385,26 +388,28 @@ const Walker: React.FC<{
   );
 };
 
-export const ParallaxWalk: React.FC<Props> = ({ shotSeconds, seed = 'city', aspectRatio }) => {
+export const ParallaxWalk: React.FC<Props> = ({ shotSeconds, seed = 'city', aspectRatio, content }) => {
   const frame = useCurrentFrame();
   const { fps, width, height, durationInFrames } = useVideoConfig();
   const total = shotSeconds ? Math.round(shotSeconds * fps) : durationInFrames;
   const t = Math.min(frame, Math.max(1, total - 1)) / fps;
 
+  const day = content?.lighting === 'day';
   const vertical = aspectRatio === '9:16' || height > width;
   const layout = vertical
     ? { road: 0.79, lanes: 0.13, sidewalk: 0.105, towers: 810, blocks: 510, people: 1.58 }
     : { road: 0.78, lanes: 0.14, sidewalk: 0.08, towers: 415, blocks: 270, people: 1.22 };
-  const roadBottom = Math.round(height * layout.road);
+  const roadBottom = Math.round(height * (content?.action === 'closing' ? 0.70 : layout.road));
   const roadTop = roadBottom - Math.round(height * layout.lanes);
   const sidewalkHeight = Math.round(height * layout.sidewalk);
   const sidewalkBottom = roadBottom + sidewalkHeight;
   const tileWidth = width * 2;
   const rig = cityCamera(frame, fps, total, seed);
-  const groundSpeed = 116 * layout.people;
+  const groundSpeed = 116 * layout.people * (content?.speed ?? 1);
   const groundScroll = t * groundSpeed;
-  const midScroll = groundScroll * 0.34;
-  const farScroll = groundScroll * 0.14;
+  const distant = content?.action === 'closing';
+  const midScroll = groundScroll * (distant ? 0.065 : 0.34);
+  const farScroll = groundScroll * (distant ? 0.02 : 0.14);
   const trafficScroll = groundScroll * 2.2;
   const lampScroll = midScroll * 1.35;
   const lampSpacing = vertical ? 360 : 430;
@@ -440,7 +445,7 @@ export const ParallaxWalk: React.FC<Props> = ({ shotSeconds, seed = 'city', aspe
       style={{
         transform: `translate(${rig.x}px, ${rig.y}px) scale(${coverScale(rig, width, height)}) rotate(${rig.rot}deg)`,
         transformOrigin: '50% 64%',
-        background: `linear-gradient(177deg, ${PALETTE.skyTop} 2%, ${PALETTE.skyMid} 34%, ${PALETTE.skyLow} 60%)`,
+        background: `linear-gradient(177deg, ${day ? '#537B94' : PALETTE.skyTop} 2%, ${day ? '#ACCFD6' : PALETTE.skyMid} 34%, ${day ? '#FFDC9C' : PALETTE.skyLow} 60%)`,
         overflow: 'hidden',
       }}
     >
@@ -453,7 +458,7 @@ export const ParallaxWalk: React.FC<Props> = ({ shotSeconds, seed = 'city', aspe
 
       {/* Stars, moon and thin cloud bands keep the sky from reading as an empty wall */}
       <Strip tileWidth={tileWidth} scroll={farScroll * 0.3} top={0} height={Math.round(height * 0.5)}>
-        <g>
+        <g opacity={day ? 0.22 : 1}>
           {Array.from({ length: 46 }, (_, i) => {
             const sx = random() * tileWidth;
             const sy = random() * height * 0.36;
@@ -520,7 +525,7 @@ export const ParallaxWalk: React.FC<Props> = ({ shotSeconds, seed = 'city', aspe
           tileWidth={tileWidth}
           height={layout.towers + 60}
           seed={2}
-          fill={PALETTE.far}
+          fill={day ? '#617985' : PALETTE.far}
           windowColor="#EFCE95"
           minWidth={vertical ? 92 : 64}
           maxWidth={vertical ? 205 : 166}
@@ -536,7 +541,7 @@ export const ParallaxWalk: React.FC<Props> = ({ shotSeconds, seed = 'city', aspe
           tileWidth={tileWidth}
           height={layout.blocks + 20}
           seed={5}
-          fill={PALETTE.mid}
+          fill={day ? '#415866' : PALETTE.mid}
           windowColor="#F7DDA6"
           minWidth={100}
           maxWidth={vertical ? 220 : 180}
@@ -659,6 +664,25 @@ export const ParallaxWalk: React.FC<Props> = ({ shotSeconds, seed = 'city', aspe
           ))}
         </g>
       </Strip>
+
+      {content?.action === 'closing' && (
+        <svg width={width} height={height} style={{ position: 'absolute' }}>
+          {/* A closer point of view from a room above the street. */}
+          <rect y={height * 0.66} width={width} height={height * 0.34} fill="#09131F" />
+          <rect y={height * 0.65} width={width} height={12} fill="#617486" />
+          <rect width={width} height={height * 0.65} fill="#174765" opacity={0.22} />
+          {[0, 0.25, 0.5, 0.75, 1].map(x => (
+            <rect key={x} x={width * x - 16} width={32} height={height * 0.65} fill="#081424" />
+          ))}
+          <path d={`M0 0 H${width * 0.35} L0 ${height * 0.55}Z`} fill="#B4E8FF" opacity={0.065} />
+          <g transform={`translate(${width * 0.62} ${height * 0.66}) scale(${vertical ? 2.3 : 1.6})`}>
+            <path d="M-87 320 L-82 -63 Q-79 -107 -22 -113 L-21 -150 H19 L25 -114 Q82 -97 80 -58 L90 320Z"
+              fill="#06101C" stroke="#465663" strokeWidth={1.6} />
+            <ellipse cx={Math.sin(t * 0.4) * 5} cy="-170" rx="39" ry="53" fill="#07101A" stroke="#5D6B75" strokeWidth={2} />
+            <path d="M-64 -82 L-49 124 M54 -83 L48 144" stroke="#102334" strokeWidth={4} />
+          </g>
+        </svg>
+      )}
 
       {/* Warm grade + vignette */}
       <AbsoluteFill

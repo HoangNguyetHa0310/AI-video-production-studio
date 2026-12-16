@@ -4,11 +4,10 @@ import { MotionGraphicSpec } from '../types';
 
 interface Props {
   spec: MotionGraphicSpec;
-  shotId: string;
   aspectRatio: '16:9' | '9:16';
 }
 
-export const NavalRadarMapShot: React.FC<Props> = ({ spec, shotId, aspectRatio }) => {
+export const NavalRadarMapShot: React.FC<Props> = ({ spec, aspectRatio }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
 
@@ -21,9 +20,7 @@ export const NavalRadarMapShot: React.FC<Props> = ({ spec, shotId, aspectRatio }
   const pulse2 = ((frame + Math.round(fps * 0.7)) % Math.round(fps * 1.4)) / (fps * 1.4);
 
   const radarSize = aspectRatio === '9:16' ? 760 : 720;
-  const coordsText = spec.coordinates || "12°02'N  134°48'E — PHILIPPINE SEA";
-  const headline = spec.headline || 'LAST KNOWN POSITION: USS INDIANAPOLIS (CA-35)';
-  const telemetry = spec.telemetry_label || 'SOS TRANSMISSION: FAILED  •  RESCUE CONTACTS: 00';
+  const { coordinates, headline, telemetry_label, subheadline, accent_color } = spec;
 
   return (
     <AbsoluteFill
@@ -86,20 +83,6 @@ export const NavalRadarMapShot: React.FC<Props> = ({ spec, shotId, aspectRatio }
             />
           ))}
 
-          {/* Stylized Distant Coastlines & Mariana Trench Contours */}
-          <path
-            d="M 180,180 C 260,240 230,360 290,450 C 330,520 270,640 320,760 C 260,820 190,770 150,650 Z"
-            fill="#0B2436"
-            stroke="#275B80"
-            strokeWidth="2"
-          />
-          <path
-            d="M 1520,140 C 1600,290 1580,520 1490,710 C 1440,830 1480,930 1560,980"
-            fill="none"
-            stroke="#1A4360"
-            strokeWidth="3"
-            strokeDasharray="10 8"
-          />
           <ellipse cx="960" cy="540" rx="580" ry="420" fill="none" stroke="#183F5A" strokeWidth="1.2" />
           <ellipse cx="960" cy="540" rx="780" ry="560" fill="none" stroke="#143349" strokeWidth="1" strokeDasharray="8 8" />
         </svg>
@@ -173,7 +156,7 @@ export const NavalRadarMapShot: React.FC<Props> = ({ spec, shotId, aspectRatio }
                 width: 13,
                 height: 13,
                 borderRadius: '50%',
-                backgroundColor: '#EF4444',
+                backgroundColor: accent_color,
                 boxShadow: '0 0 22px #EF4444, 0 0 40px rgba(239, 68, 68, 0.85)',
                 opacity: frame % 24 < 17 ? 1 : 0.35,
               }}
@@ -198,24 +181,11 @@ export const NavalRadarMapShot: React.FC<Props> = ({ spec, shotId, aspectRatio }
       >
         <div>
           <div style={{ fontSize: aspectRatio === '9:16' ? 22 : 18, color: '#38BDF8', opacity: 0.85 }}>
-            US NAVY PACIFIC FLEET ARCHIVE // SHOT {shotId}
+            {subheadline}
           </div>
           <div style={{ fontSize: aspectRatio === '9:16' ? 30 : 28, fontWeight: 700, color: '#E0F2FE', marginTop: 6 }}>
             {headline}
           </div>
-        </div>
-        <div
-          style={{
-            padding: '10px 18px',
-            border: '1px solid rgba(239, 68, 68, 0.55)',
-            backgroundColor: 'rgba(127, 29, 29, 0.28)',
-            color: '#FCA5A5',
-            fontSize: 18,
-            fontWeight: 700,
-            borderRadius: 6,
-          }}
-        >
-          SOS: NO SIGNAL
         </div>
       </div>
 
@@ -223,7 +193,7 @@ export const NavalRadarMapShot: React.FC<Props> = ({ spec, shotId, aspectRatio }
       <div
         style={{
           position: 'absolute',
-          bottom: aspectRatio === '9:16' ? 260 : 135,
+          bottom: aspectRatio === '9:16' ? 300 : 190,
           left: aspectRatio === '9:16' ? 48 : 72,
           right: aspectRatio === '9:16' ? 48 : 72,
           display: 'flex',
@@ -235,8 +205,8 @@ export const NavalRadarMapShot: React.FC<Props> = ({ spec, shotId, aspectRatio }
           letterSpacing: 2,
         }}
       >
-        <span style={{ color: '#93C5FD' }}>{coordsText}</span>
-        <span style={{ color: '#F87171', fontWeight: 700 }}>{telemetry}</span>
+        <span style={{ color: '#93C5FD' }}>{coordinates}</span>
+        <span style={{ color: '#F87171', fontWeight: 700 }}>{telemetry_label}</span>
       </div>
 
       {/* Cinema Vignette */}

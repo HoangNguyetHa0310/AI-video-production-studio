@@ -102,3 +102,13 @@ test('canvas stays covered at extreme focus, including drift, rotation and impac
     }
   }
 });
+
+test('portrait captions use up to five words, including restored punctuation', () => {
+  const speech = 'In the streets, the transformation was quiet. Traffic lights held drivers on routes chosen by the system.';
+  const timed = words(speech.replace(/[,.]/g, ''));
+  const cues = groupCaptions(timed, speech, '9:16');
+  assert.equal(cues.map(textOf).join(' '), speech);
+  assert.ok(cues.every(cue => cue.lines.length <= 2 && cue.lines.flat().length <= 5));
+  assert.ok(cues.some(cue => textOf(cue).endsWith('quiet.')));
+  assert.equal(groupCaptions(timed, speech, '16:9')[0].lines.flat().length, 7);
+});

@@ -18,9 +18,10 @@ if __name__ == "__main__":
         main.check_llm_status = AsyncMock(return_value={"online": False})
         main.save_project(Project(
             id="ui-fixture", title="Kiểm tra nguồn hình", status="assets_ready",
+            visual_notice="Chưa có khóa tạo ảnh. Dùng vector 2D.",
             shots=[
                 Shot(shot_id="1.5", narration_en="The street lights came on.",
-                     narration_vi="Những ngọn đèn đường bật sáng.", duration_sec=12,
+                     review_notes=["Kiểm tra nguồn hình cảnh 1.5."], narration_vi="Những ngọn đèn đường bật sáng.", duration_sec=12,
                      beats=[VisualBeat(at_sec=4, framing="medium"),
                             VisualBeat(at_sec=8, framing="close", cut=False)]),
                 Shot(shot_id="1.6", shot_type="motion_graphic"),

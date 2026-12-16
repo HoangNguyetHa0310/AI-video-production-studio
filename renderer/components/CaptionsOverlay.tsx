@@ -12,7 +12,7 @@ interface Props {
 export const CaptionsOverlay: React.FC<Props> = ({ words, narration, aspectRatio }) => {
   const frame = useCurrentFrame();
   const { fps, width } = useVideoConfig();
-  const cues = React.useMemo(() => groupCaptions(words ?? [], narration), [words, narration]);
+  const cues = React.useMemo(() => groupCaptions(words ?? [], narration, aspectRatio), [words, narration, aspectRatio]);
   const current = activeCaption(cues, frame * 1000 / fps);
   if (!current) return null;
   const portrait = aspectRatio === '9:16';
