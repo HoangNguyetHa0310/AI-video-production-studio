@@ -3,6 +3,7 @@ import { Composition } from 'remotion';
 import { DocumentaryVideo } from './DocumentaryVideo';
 import { DocumentaryCompositionProps } from './types';
 import { CretaceousCoast } from './components/CretaceousCoast';
+import { ParallaxWalk } from './components/ParallaxWalk';
 
 const defaultProps: DocumentaryCompositionProps = {
   projectId: 'preview',
@@ -61,6 +62,24 @@ export const RemotionRoot: React.FC = () => {
         fps={30}
         width={720}
         height={1280}
+      />
+      <Composition
+        id="ParallaxWalk"
+        component={ParallaxWalk}
+        durationInFrames={300}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{ shotSeconds: 10, seed: 'preview', aspectRatio: '16:9' }}
+      />
+      <Composition
+        id="ParallaxWalkVertical"
+        component={ParallaxWalk}
+        durationInFrames={300}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={{ shotSeconds: 10, seed: 'preview', aspectRatio: '9:16' }}
       />
       <Composition
         id="Documentary16x9"

@@ -59,6 +59,19 @@ CRITICAL RULES:
    `["explosion_fire", "underwater_abyss", "dawn_glare", "ocean_sharks", "sunny_ocean", "dust_motes", "none"]`
 7. SOUND DESIGN (`sfx_tags`) — pick 2 to 4 tags per shot from ONLY:
    `["night_waves", "torpedo_whine", "explosion_blast", "metal_tear", "sinking_bubbles", "ocean_churn", "radio_static", "sonar_ping", "dry_wind", "heartbeat", "water_whoosh", "sub_bass_drone", "propeller_plane", "pen_scratch", "page_turn", "pen_underline", "ship_horn", "open_ocean_wind", "tension_riser", "clock_tick"]`
+8. VISUAL BEATS (`beats`) — for a `"2d_cinematic"` shot with `scene_template` set to `"none"`, design up to 5 reframing points that turn one illustration into a sequence of visual beats:
+   - `at_sec`: seconds from the start of the shot. Spread them across the narration, roughly one every 5–8 seconds, landing on a change of subject or emphasis in the narration. Beats are what keep a 25–35 second narration segment from reading as a static slide.
+   - `framing`: `"wide"` (full composition), `"medium"` (closer), `"close"` (tight on the subject), `"extreme_close"` (detail).
+   - `focus_x` / `focus_y`: 0..1 position in the artwork that should sit at the centre of the frame (0.5 is the middle). Pick where the subject actually sits; stay near the centre for tight framings.
+   - `cut`: `true` for a hard edit (use when the narration changes topic), `false` for a smooth reframe.
+   - `transition_sec`: for smooth reframes only, the move length in seconds (0.6–2.0).
+   - Never place a beat at 0 seconds — the first frame is always the opening framing.
+   - `motion_graphic` shots must return an empty `beats` list.
+9. SCENE TEMPLATE (`scene_template`) — most shots keep `"none"` and use a generated illustration. Use a template only when both its subject and style match the requested scene:
+   - `"parallax_city_walk"`: a stylised 2D night/dusk city street with pedestrians walking, layered parallax scenery and traffic. Use it only for a flat vector scene following pedestrians on a modern city street. Keep painted or realistic scenes illustrated.
+   - `"cretaceous_coast"`: a code-rendered 3D coastline with dinosaurs; use only for Cretaceous-period shoreline scenes.
+   - Keep historical, ship, aircraft, open ocean and interior scenes illustrated. Keep a full `art_prompt_en` for switching back to the illustration.
+   - A templated shot must return an empty `beats` list.
 
 JSON SCHEMA TO RETURN:
 {
@@ -72,12 +85,23 @@ JSON SCHEMA TO RETURN:
       "narration_en": "Dramatic English documentary narration",
       "visual_description_vi": "Vietnamese description of visuals",
       "shot_type": "2d_cinematic",
+      "scene_template": "none",
       "art_prompt_en": "Detailed English 2D illustration prompt...",
       "atmosphere_vfx": "explosion_fire",
       "camera_motion": "shake_push_in",
       "camera_description_vi": "Vietnamese camera direction",
       "sfx_description_vi": "Vietnamese SFX description",
       "sfx_tags": ["night_waves", "torpedo_whine", "explosion_blast", "metal_tear"],
+      "beats": [
+        {
+          "at_sec": 6.5,
+          "framing": "close",
+          "focus_x": 0.62,
+          "focus_y": 0.45,
+          "cut": true,
+          "transition_sec": 0.9
+        }
+      ],
       "motion_graphic": {
         "template": "none",
         "bg_color": "#081B29",

@@ -4,6 +4,15 @@ export interface WordTimestamp {
   end_ms: number;
 }
 
+export interface VisualBeat {
+  at_sec: number;
+  framing?: 'wide' | 'medium' | 'close' | 'extreme_close';
+  focus_x?: number;
+  focus_y?: number;
+  cut?: boolean;
+  transition_sec?: number;
+}
+
 export interface MotionGraphicSpec {
   template: 'naval_radar_map' | 'vintage_journal_quote' | 'data_stat_card' | 'none';
   bg_color: string;
@@ -24,7 +33,7 @@ export interface ShotProps {
   narration_en: string;
   visual_description_vi: string;
   shot_type: '2d_cinematic' | 'motion_graphic';
-  scene_template?: 'none' | 'cretaceous_coast';
+  scene_template?: 'none' | 'cretaceous_coast' | 'parallax_city_walk';
   art_prompt_en: string;
   atmosphere_vfx:
     | 'explosion_fire'
@@ -49,6 +58,7 @@ export interface ShotProps {
   end_sec: number;
   asset_rel_path?: string;
   word_timestamps: WordTimestamp[];
+  beats?: VisualBeat[];
   motion_graphic: MotionGraphicSpec;
 }
 

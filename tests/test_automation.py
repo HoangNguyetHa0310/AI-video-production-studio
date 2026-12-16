@@ -7,10 +7,9 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi import HTTPException
 from backend import main
-from backend.models import Project
-from backend.services.pipeline import inspect_render, validate_storyboard
+from backend.models import Project, Shot, UpdateShotRequest
+from backend.services.pipeline import inspect_render, step1_parse_storyboard, validate_storyboard
 from backend.services.llm_director import generate_svg_illustration_for_shot
-from backend.models import Shot, UpdateShotRequest
 from backend.services.reference_analyzer import _build_structural_brief, _validate_source_url
 
 
@@ -67,6 +66,43 @@ class ValidationTests(unittest.TestCase):
 
 
 class RecoveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_scene_template_survives_storyboard_parsing(self):
+        project = Project(id="test", title="City", raw_input="A commute", input_mode="idea")
+        board = {"title": "City", "shots": [
+            {**valid_shot("1.1"), "scene_template": "parallax_city_walk",
+             "beats": [{"at_sec": 6, "framing": "close"}]},
+            {**valid_shot("1.2"), "scene_template": "parallax_city_walk", "shot_type": "motion_graphic",
+             "motion_graphic": {"template": "data_stat_card"}},
+            {**valid_shot("1.3"), "scene_template": "not_a_template",
+             "beats": [{"at_sec": 4, "framing": "medium"}]},
+        ]}
+        with patch("backend.services.pipeline.load_project", return_value=project), \
+             patch("backend.services.pipeline.save_project", return_value=project), \
+             patch("backend.services.pipeline.build_storyboard_from_input", new_callable=AsyncMock, return_value=board):
+            result = await step1_parse_storyboard("test")
+        first, graphic, unknown = result.shots
+        self.assertEqual(first.scene_template, "parallax_city_walk")
+        self.assertEqual(first.beats, [])
+        self.assertEqual(graphic.scene_template, "none")
+        self.assertEqual(unknown.scene_template, "none")
+        self.assertEqual(unknown.beats[0].framing, "medium")
+
+    async def test_city_template_skips_image_generation(self):
+        shot = Shot(shot_id="1.1", scene_template="parallax_city_walk")
+        project = Project(id="test", title="City", shots=[shot])
+        with tempfile.TemporaryDirectory() as directory, \
+             patch("backend.services.pipeline.PROJECTS_DIR", Path(directory)), \
+             patch("backend.services.pipeline.load_project", return_value=project), \
+             patch("backend.services.pipeline.synthesize_voiceover_for_shot", return_value=(12, [])), \
+             patch("backend.services.pipeline.synthesize_sfx_for_shot"), \
+             patch("backend.services.pipeline.generate_visual_for_shot") as generate:
+            await main.step2_generate_assets("test")
+            await main.regenerate_shot_asset("test", "1.1", "all")
+            generate.assert_not_awaited()
+            self.assertEqual(shot.visual_source, "remotion_parallax_city_walk")
+            self.assertEqual(shot.beats, [])
+            self.assertEqual(shot.status, "ready")
+
     async def test_3d_template_is_reversible_and_respects_review_lock(self):
         shot = Shot(shot_id="1.4", image_url="/media/test/assets/coast.png", review_status="approved")
         project = Project(id="test", title="Dinosaurs", shots=[shot])

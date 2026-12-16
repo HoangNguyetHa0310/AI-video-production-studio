@@ -44,11 +44,15 @@ chmod +x /Users/hoangpv/Project/video-ai/start.sh
 
 Sau đó mở trình duyệt truy cập: **http://127.0.0.1:8000**
 
-## Cảnh hoạt hình 3D thử nghiệm
+## Chọn nguồn hình cho từng cảnh
 
-Trong dự án khủng long, chọn **Dùng cảnh 3D bờ biển** tại cảnh 1.4 rồi xuất video. Cảnh chạy bằng Three.js và Remotion, có hai nhân vật hoạt hình, ba góc máy, sóng tràn và tro bay. Lời bình, âm thanh và thời lượng lấy từ cảnh đã có. Có thể chuyển về ảnh bằng **Dùng lại ảnh**. Mở khóa cảnh trước khi đổi hình.
+Trong **Bảng phân cảnh**, mở khóa cảnh minh họa rồi chọn **Nguồn hình**. Thao tác này đưa cảnh về trạng thái **Chờ duyệt**. Lời bình, âm thanh và thời lượng vẫn giữ nguyên. Chọn **Xuất 16:9** hoặc **Xuất 9:16** để áp dụng thay đổi vào video. Các cảnh đồ họa như bản đồ và nhật ký dùng mẫu riêng.
 
-Chạy `npm run remotion:studio` để xem hai composition `CretaceousCoast` và `CretaceousCoastVertical`. Đây là mẫu hoạt hình low-poly dựng sẵn, mô phỏng tình huống trong kịch bản. Mẫu này chưa tự tạo nhân vật 3D từ kịch bản bất kỳ.
+- **Ảnh minh họa** dùng ảnh đã có nếu phù hợp với tỷ lệ xuất. Camera di chuyển theo các mốc thời gian và đổi khung theo nhịp lời bình. Nhân vật trong ảnh vẫn là hình tĩnh. Chọn lại mục này để quay về ảnh sau khi thử một mẫu.
+- **Phố đêm 2D phân lớp** có người đi bộ, xe và các lớp nền cuộn với tốc độ khác nhau. Mẫu phù hợp với cảnh đường phố hiện đại theo phong cách vector phẳng.
+- **Bờ biển 3D khủng long** dùng Three.js và Remotion để dựng hai nhân vật, ba góc máy, sóng tràn và tro bay. Có thể thử ở cảnh 1.4 của dự án khủng long.
+
+Chạy `npm run remotion:studio` để xem trước `ParallaxWalk`, `ParallaxWalkVertical`, `CretaceousCoast` và `CretaceousCoastVertical`. Hai mẫu dùng nhân vật dựng sẵn.
 
 Để phát triển từ mẫu này, dùng [skill Remotion](https://github.com/remotion-dev/skills) cho timeline và góc máy. [Blender Rigify](https://docs.blender.org/manual/en/latest/addons/rigging/rigify/index.html) hỗ trợ dựng bộ xương nhân vật dùng lại giữa các cảnh. [Runway](https://docs.dev.runwayml.com/guides/models/) hoặc [fal Wan](https://fal.ai/models/fal-ai/wan/v2.7/image-to-video/api) có thể tạo clip từ ảnh tham chiếu cho các cảnh cần chuyển động phức tạp.
 

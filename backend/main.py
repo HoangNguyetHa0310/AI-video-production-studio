@@ -255,8 +255,9 @@ async def api_update_shot(project_id: str, shot_id: str, req: UpdateShotRequest)
         if shot.review_status == "locked":
             raise HTTPException(status_code=409, detail="Mở khóa cảnh trước khi đổi hình ảnh.")
         if req.scene_template != "none" and (req.shot_type or shot.shot_type) != "2d_cinematic":
-            raise HTTPException(status_code=400, detail="Mẫu 3D dành cho cảnh minh họa.")
+            raise HTTPException(status_code=400, detail="Mẫu dựng sẵn chỉ dành cho cảnh minh họa (2d_cinematic).")
         shot.scene_template = req.scene_template
+        # The illustration is kept so switching back to "none" is instant.
         shot.review_status = "review"
     if req.narration_en is not None:
         shot.narration_en = req.narration_en

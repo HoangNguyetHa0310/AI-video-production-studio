@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
-SceneTemplate = Literal["none", "cretaceous_coast"]
+SceneTemplate = Literal["none", "cretaceous_coast", "parallax_city_walk"]
 
 
 class WordTimestamp(BaseModel):
@@ -28,6 +28,22 @@ class MotionGraphicSpec(BaseModel):
     telemetry_label: str = ""
     coordinates: str = ""
     stat_value: str = ""
+
+
+class VisualBeat(BaseModel):
+    """A reframing point inside a shot.
+
+    A still illustration only has the camera rig to carry rhythm. Beats let the
+    director decide where the frame should cut or settle, so a 30-second
+    narration segment becomes several visual beats instead of one long zoom.
+    """
+
+    at_sec: float = 0.0
+    framing: Literal["wide", "medium", "close", "extreme_close"] = "wide"
+    focus_x: float = 0.5
+    focus_y: float = 0.5
+    cut: bool = True
+    transition_sec: float = 0.9
 
 
 class Shot(BaseModel):
@@ -63,6 +79,7 @@ class Shot(BaseModel):
     sfx_description_vi: str = ""
     sfx_tags: list[str] = Field(default_factory=list)
     motion_graphic: MotionGraphicSpec = Field(default_factory=MotionGraphicSpec)
+    beats: list[VisualBeat] = Field(default_factory=list)
 
     # Computed media & timeline fields
     duration_sec: float = 10.0

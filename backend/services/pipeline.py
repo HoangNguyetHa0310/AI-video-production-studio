@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import hashlib
 import json
+import math
 import shutil
 import subprocess
 import uuid
@@ -10,9 +12,10 @@ import os
 import tempfile
 import re
 from pathlib import Path
+from typing import get_args
 
 from backend.config import CHROME_BIN, FFMPEG_BIN, PROJECTS_DIR, ROOT_DIR, find_executable, get_settings
-from backend.models import MotionGraphicSpec, Project, SeoMetadata, Shot
+from backend.models import MotionGraphicSpec, Project, SceneTemplate, SeoMetadata, Shot, VisualBeat
 from backend.services.llm_director import build_storyboard_from_input
 from backend.services.sfx_engine import build_master_soundtrack, synthesize_sfx_for_shot
 from backend.services.visual_engine import generate_visual_for_shot
@@ -21,6 +24,10 @@ from backend.services.voice_engine import export_srt_subtitles, synthesize_voice
 
 _SAVE_LOCK = asyncio.Lock()
 _RENDER_LOCK = asyncio.Lock()
+
+# Scene templates the renderer knows how to draw. Kept in sync with
+# renderer/DocumentaryVideo.tsx; anything else falls back to a still image.
+SCENE_TEMPLATES = get_args(SceneTemplate)
 
 
 def _now_iso() -> str:
@@ -122,6 +129,108 @@ def create_project_record(
         updated_at=now,
     )
     return save_project(proj)
+
+
+_BEAT_FRAMINGS = ["medium", "close", "medium", "extreme_close", "wide"]
+_BEAT_INTERVAL_SEC = 6.2
+
+
+def _auto_beats(shot_id: str, duration_sec: float) -> list[VisualBeat]:
+    """Deterministic beat plan used when the director supplied none.
+
+    A single illustration held for 30+ seconds is the main reason an export
+    reads as a slideshow, so long shots always get an internal rhythm even if
+    the storyboard step produced nothing.
+    """
+    span = duration_sec - 1.0
+    if span < 5.0:
+        return []
+    count = min(6, max(2, int(round(span / _BEAT_INTERVAL_SEC))))
+    h = int(hashlib.md5(shot_id.encode()).hexdigest()[:6], 16)
+    beats: list[VisualBeat] = []
+    for index in range(count):
+        focus_x = 0.5 + (((h >> (index * 3)) % 17) - 8) * 0.012
+        focus_y = 0.5 + (((h >> (index * 5 + 2)) % 13) - 6) * 0.010
+        beats.append(
+            VisualBeat(
+                at_sec=round(span * (index + 1) / (count + 1), 2),
+                framing=_BEAT_FRAMINGS[(index + h) % len(_BEAT_FRAMINGS)],  # type: ignore[arg-type]
+                focus_x=round(focus_x, 3),
+                focus_y=round(focus_y, 3),
+                cut=index % 2 == 0,
+                transition_sec=1.1,
+            )
+        )
+    return beats
+
+
+def _fit_beats_to_duration(shot: Shot) -> None:
+    """Keeps beats inside the final shot length.
+
+    The director writes `at_sec` before the voiceover exists, so the real
+    duration can be several times longer. Rescaling preserves the planned order
+    and spacing instead of leaving the tail of the shot frozen.
+    """
+    if shot.shot_type != "2d_cinematic" or shot.scene_template != "none":
+        shot.beats = []
+        return
+    duration = shot.duration_sec
+    usable = [beat for beat in shot.beats if beat.at_sec > 0.08 and math.isfinite(beat.at_sec)]
+    if usable:
+        latest = max(beat.at_sec for beat in usable)
+        target = max(0.5, duration - 1.0)
+        if latest < target * 0.6 or latest >= duration - 0.6:
+            factor = target / latest
+            usable = [
+                beat.model_copy(update={"at_sec": round(beat.at_sec * factor, 2)})
+                for beat in usable
+            ]
+    usable = [beat for beat in usable if 0.08 < beat.at_sec < duration - 0.6]
+    if not usable:
+        usable = _auto_beats(shot.shot_id, duration)
+    shot.beats = sorted(usable, key=lambda beat: beat.at_sec)
+
+
+def _clamp_unit(value: object, default: float = 0.5) -> float:
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+    return round(min(0.88, max(0.12, number)), 3) if math.isfinite(number) else default
+
+
+def _parse_beats(raw_beats: object) -> list[VisualBeat]:
+    """Validates director-supplied beats; anything unusable is dropped."""
+    if not isinstance(raw_beats, list):
+        return []
+    beats: list[VisualBeat] = []
+    for raw in raw_beats:
+        if not isinstance(raw, dict):
+            continue
+        try:
+            at_sec = float(raw.get("at_sec") or 0)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(at_sec) or at_sec <= 0:
+            continue
+        framing = raw.get("framing")
+        if framing not in ("wide", "medium", "close", "extreme_close"):
+            framing = "wide"
+        try:
+            transition = float(raw.get("transition_sec") or 0.9)
+        except (TypeError, ValueError):
+            transition = 0.9
+        beats.append(
+            VisualBeat(
+                at_sec=round(min(600.0, at_sec), 2),
+                framing=framing,  # type: ignore[arg-type]
+                focus_x=_clamp_unit(raw.get("focus_x")),
+                focus_y=_clamp_unit(raw.get("focus_y")),
+                cut=str(raw.get("cut", True)).strip().lower() not in ("false", "0"),
+                transition_sec=round(min(3.0, max(0.2, transition)), 2),
+            )
+        )
+    return sorted(beats, key=lambda beat: beat.at_sec)
 
 
 def _recompute_timeline_and_chapters(project: Project) -> None:
@@ -241,6 +350,10 @@ async def step1_parse_storyboard(project_id: str) -> Project:
         if vfx not in valid_vfx:
             vfx = "none"
 
+        scene_template = sdata.get("scene_template", "none")
+        if scene_template not in SCENE_TEMPLATES or shot_type != "2d_cinematic":
+            scene_template = "none"
+
         shots.append(
             Shot(
                 shot_id=str(sdata.get("shot_id") or f"1.{idx}"),
@@ -249,6 +362,7 @@ async def step1_parse_storyboard(project_id: str) -> Project:
                 narration_en=str(sdata.get("narration_en") or ""),
                 visual_description_vi=str(sdata.get("visual_description_vi") or ""),
                 shot_type=shot_type,  # type: ignore[arg-type]
+                scene_template=scene_template,  # type: ignore[arg-type]
                 art_prompt_en=str(sdata.get("art_prompt_en") or ""),
                 atmosphere_vfx=vfx,  # type: ignore[arg-type]
                 camera_motion=cam,  # type: ignore[arg-type]
@@ -256,6 +370,10 @@ async def step1_parse_storyboard(project_id: str) -> Project:
                 sfx_description_vi=str(sdata.get("sfx_description_vi") or ""),
                 sfx_tags=[str(t) for t in (sdata.get("sfx_tags") or ["night_waves"])],
                 motion_graphic=mg,
+                beats=(
+                    _parse_beats(sdata.get("beats"))
+                    if shot_type == "2d_cinematic" and scene_template == "none" else []
+                ),
             )
         )
 
@@ -317,6 +435,9 @@ async def step2_generate_assets(project_id: str) -> Project:
                 shot.voice_url = f"/media/{project.id}/assets/{vo_path.name}"
                 shot.word_timestamps = words
 
+            # Voice length is now final, so the visual rhythm can be fitted to it.
+            _fit_beats_to_duration(shot)
+
             # 2. Procedural Studio SFX stem
             sfx_path = assets_dir / f"shot_{slug}_sfx.wav"
             if not (shot.sfx_url and _local_asset(project, shot.sfx_url) and _local_asset(project, shot.sfx_url).exists()):
@@ -344,6 +465,9 @@ async def step2_generate_assets(project_id: str) -> Project:
                     shot.visual_source = source_name
             elif shot.shot_type == "motion_graphic":
                 shot.visual_source = f"remotion_{shot.motion_graphic.template}"
+            else:
+                # A scene template draws its own scenery, so no image is fetched.
+                shot.visual_source = f"remotion_{shot.scene_template}"
 
             shot.status = "ready"
             shot.review_status = "review"
@@ -496,7 +620,10 @@ async def _step3_render_video_unlocked(
 
     # 2. Build Remotion JSON Props
     remotion_shots = []
-    for shot in project.shots:
+    for original in project.shots:
+        # Rendering a template must not erase the saved illustration's beat plan.
+        shot = original.model_copy()
+        _fit_beats_to_duration(shot)
         rel_asset = None
         if shot.image_url:
             img_name = Path(shot.image_url).name
@@ -519,6 +646,7 @@ async def _step3_render_video_unlocked(
                 "asset_rel_path": rel_asset,
                 "word_timestamps": [w.model_dump() for w in shot.word_timestamps],
                 "motion_graphic": shot.motion_graphic.model_dump(),
+                "beats": [beat.model_dump() for beat in shot.beats],
             }
         )
 
@@ -556,7 +684,7 @@ async def _step3_render_video_unlocked(
             f"--concurrency={get_settings().remotion_concurrency}",
             "--muted",
         ]
-        if any(shot.scene_template != "none" for shot in project.shots):
+        if any(shot.scene_template == "cretaceous_coast" for shot in project.shots):
             cmd.append("--gl=swangle")
         proc = subprocess.run(cmd, cwd=str(ROOT_DIR), capture_output=True, text=True)
         if proc.returncode != 0:
@@ -667,7 +795,7 @@ async def regenerate_shot_asset(
     slug = shot.shot_id.replace(".", "_").replace(" ", "_")
     nonce = int(dt.datetime.now().timestamp()) % 10000
 
-    if target in ("visual", "all") and shot.shot_type == "2d_cinematic":
+    if target in ("visual", "all") and shot.shot_type == "2d_cinematic" and shot.scene_template == "none":
         img_path = assets_dir / f"shot_{slug}_{project.aspect_ratio.replace(':', 'x')}_{nonce}.png"
         _, src_name, shot.visual_warning = await generate_visual_for_shot(
             shot=shot,
@@ -700,6 +828,7 @@ async def regenerate_shot_asset(
             nonce,
         )
         shot.sfx_url = f"/media/{project.id}/assets/{sfx_path.name}"
+        _fit_beats_to_duration(shot)
         _recompute_timeline_and_chapters(project)
         export_srt_subtitles(project.shots, pdir / "exports" / "subtitles_en.srt")
 

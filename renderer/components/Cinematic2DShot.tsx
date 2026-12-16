@@ -1,84 +1,58 @@
 import React from 'react';
 import { AbsoluteFill, Img, interpolate, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { ShotProps } from '../types';
+import {
+  buildCameraPath,
+  coverScale,
+  handheldDrift,
+  impactShake,
+  sampleCamera,
+  seedFromString,
+  type ResolvedFraming,
+} from '../camera';
 
 interface Props {
   shot: ShotProps;
   aspectRatio: '16:9' | '9:16';
 }
 
+const FLAT_FRAMING: ResolvedFraming = { scale: 1, x: 0, y: 0, rot: 0 };
+
+function combine(a: ResolvedFraming, b: ResolvedFraming): ResolvedFraming {
+  return {
+    scale: a.scale * b.scale,
+    x: a.x + b.x,
+    y: a.y + b.y,
+    rot: a.rot + b.rot,
+  };
+}
+
 export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
   const frame = useCurrentFrame();
-  const { fps, durationInFrames } = useVideoConfig();
+  const { fps, width, height } = useVideoConfig();
+  // The sequence includes extra cross-fade frames after the narration ends.
+  const durationSec = Math.max(0.1, shot.duration_sec);
+  const durationInFrames = Math.round(durationSec * fps);
+  const progress = Math.min(1, frame / (durationSec * fps));
 
-  // 1. Deterministic Cinema Camera Rig
-  let scale = 1.1;
-  let tx = 0;
-  let ty = 0;
-  let rot = 0;
+  const path = React.useMemo(
+    () => buildCameraPath(shot.camera_motion, shot.beats, durationSec),
+    [shot.camera_motion, shot.beats, durationSec],
+  );
+  const key = sampleCamera(path, progress);
+  const camera: ResolvedFraming = {
+    scale: key.scale,
+    x: key.x * width,
+    y: key.y * height,
+    rot: key.rot,
+  };
+  const rig = combine(
+    combine(camera, handheldDrift(frame, fps, seedFromString(shot.shot_id))),
+    // 2. Explosion shockwave shake (only for the blast preset)
+    shot.camera_motion === 'shake_push_in' ? impactShake(frame, durationInFrames) : FLAT_FRAMING,
+  );
 
-  switch (shot.camera_motion) {
-    case 'shake_push_in': {
-      scale = interpolate(frame, [0, durationInFrames], [1.06, 1.2], { extrapolateRight: 'clamp' });
-      // Torpedo blast shockwave shake around 22%-48% of shot
-      const impactStart = Math.floor(durationInFrames * 0.22);
-      const impactEnd = Math.floor(durationInFrames * 0.52);
-      if (frame >= impactStart && frame <= impactEnd) {
-        const decay = 1 - (frame - impactStart) / Math.max(1, impactEnd - impactStart);
-        tx = Math.sin(frame * 1.9) * 18 * decay;
-        ty = Math.cos(frame * 2.5) * 13 * decay;
-        rot = Math.sin(frame * 1.3) * 1.1 * decay;
-      }
-      break;
-    }
-    case 'split_pan_down_up': {
-      scale = 1.22;
-      const mid = Math.floor(durationInFrames * 0.58);
-      ty =
-        frame <= mid
-          ? interpolate(frame, [0, mid], [42, -52], { extrapolateRight: 'clamp' })
-          : interpolate(frame, [mid, durationInFrames], [-52, 26], { extrapolateRight: 'clamp' });
-      break;
-    }
-    case 'topdown_zoom_out': {
-      scale = interpolate(frame, [0, durationInFrames], [1.28, 1.02], { extrapolateRight: 'clamp' });
-      break;
-    }
-    case 'closeup_pan': {
-      scale = interpolate(frame, [0, durationInFrames], [1.14, 1.22], { extrapolateRight: 'clamp' });
-      tx = interpolate(frame, [0, durationInFrames], [-24, 24], { extrapolateRight: 'clamp' });
-      break;
-    }
-    case 'birdseye_descend': {
-      scale = interpolate(frame, [0, durationInFrames], [1.03, 1.25], { extrapolateRight: 'clamp' });
-      rot = interpolate(frame, [0, durationInFrames], [-1.8, 0.4], { extrapolateRight: 'clamp' });
-      ty = interpolate(frame, [0, durationInFrames], [-18, 22], { extrapolateRight: 'clamp' });
-      break;
-    }
-    case 'orbital_dissolve': {
-      scale = 1.18;
-      tx = interpolate(frame, [0, durationInFrames], [-36, 36], { extrapolateRight: 'clamp' });
-      rot = interpolate(frame, [0, durationInFrames], [-1.2, 1.2], { extrapolateRight: 'clamp' });
-      break;
-    }
-    case 'macro_tilt': {
-      scale = interpolate(frame, [0, durationInFrames], [1.08, 1.18], { extrapolateRight: 'clamp' });
-      rot = interpolate(frame, [0, durationInFrames], [-1.5, 0.8], { extrapolateRight: 'clamp' });
-      break;
-    }
-    case 'establishing_pan_right': {
-      scale = 1.2;
-      tx = interpolate(frame, [0, durationInFrames], [-58, 58], { extrapolateRight: 'clamp' });
-      break;
-    }
-    case 'slow_zoom_in':
-    default: {
-      scale = interpolate(frame, [0, durationInFrames], [1.04, 1.16], { extrapolateRight: 'clamp' });
-      break;
-    }
-  }
-
-  // 2. Explosion Flash Overlay if explosion_fire
+  // 3. Explosion Flash Overlay if explosion_fire
   let blastFlash = 0;
   if (shot.atmosphere_vfx === 'explosion_fire') {
     const peak = Math.floor(durationInFrames * 0.24);
@@ -95,7 +69,7 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
       {/* Main 2D Artwork Layer with Camera Rig */}
       <AbsoluteFill
         style={{
-          transform: `scale(${scale}) translate(${tx}px, ${ty}px) rotate(${rot}deg)`,
+          transform: `translate(${rig.x}px, ${rig.y}px) scale(${coverScale(rig, width, height)}) rotate(${rig.rot}deg)`,
           transformOrigin: '50% 50%',
         }}
       >

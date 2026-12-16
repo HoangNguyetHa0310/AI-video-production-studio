@@ -3,10 +3,11 @@ import re
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
-from backend.models import Shot
+from backend.models import Shot, VisualBeat
 from backend.services.llm_director import build_storyboard_from_input
+from backend.services.pipeline import _fit_beats_to_duration, _parse_beats
 from backend.services.visual_engine import _try_free_pollinations_flux
 
 
@@ -41,9 +42,63 @@ class StoryboardTests(unittest.IsolatedAsyncioTestCase):
         client.__aexit__ = AsyncMock(return_value=None)
         client.get = AsyncMock(return_value=response)
         with patch("backend.services.visual_engine.httpx.AsyncClient", return_value=client):
-            self.assertIsNotNone(await _try_free_pollinations_flux(prompt, 1920, 1080, 1))
+            for width, height in [(1920, 1080), (1080, 1920)]:
+                self.assertIsNotNone(await _try_free_pollinations_flux(prompt, width, height, 1))
+                params = parse_qs(urlsplit(client.get.await_args.args[0]).query)
+                self.assertEqual(params["width"], [str(width)])
+                self.assertEqual(params["height"], [str(height)])
         path = unquote(urlsplit(client.get.await_args.args[0]).path)
         self.assertIn("distinctive amber palette", path)
+
+
+class BeatTests(unittest.TestCase):
+    def test_parse_beats_drops_invalid_entries_and_sorts(self):
+        beats = _parse_beats([
+            {"at_sec": 12, "framing": "close", "focus_x": 4, "focus_y": -2},
+            {"at_sec": "bad", "framing": "wide"},
+            {"at_sec": "NaN"},
+            {"at_sec": "inf"},
+            {"at_sec": 4, "framing": "unknown", "cut": "false"},
+            "not-a-dict",
+        ])
+        self.assertEqual([beat.at_sec for beat in beats], [4.0, 12.0])
+        self.assertEqual(beats[0].framing, "wide")
+        self.assertFalse(beats[0].cut)
+        self.assertEqual(beats[1].framing, "close")
+        self.assertEqual(beats[1].focus_x, 0.88)
+        self.assertEqual(beats[1].focus_y, 0.12)
+
+    def test_fit_beats_rescales_short_plans_to_real_duration(self):
+        shot = Shot(shot_id="1.1", duration_sec=30.0, beats=[VisualBeat(at_sec=4), VisualBeat(at_sec=8)])
+        _fit_beats_to_duration(shot)
+        self.assertEqual(len(shot.beats), 2)
+        self.assertAlmostEqual(shot.beats[-1].at_sec, 29.0, delta=0.1)
+
+    def test_shorter_voice_keeps_final_reframing_and_is_stable_on_render(self):
+        shot = Shot(shot_id="1.2", duration_sec=9, beats=[
+            VisualBeat(at_sec=6), VisualBeat(at_sec=12, framing="close"),
+        ])
+        _fit_beats_to_duration(shot)
+        self.assertEqual([beat.at_sec for beat in shot.beats], [4, 8])
+        self.assertEqual(shot.beats[-1].framing, "close")
+        _fit_beats_to_duration(shot)
+        self.assertEqual([beat.at_sec for beat in shot.beats], [4, 8])
+
+    def test_fit_beats_falls_back_to_auto_plan_for_long_shots(self):
+        shot = Shot(shot_id="1.3", duration_sec=32.5)
+        _fit_beats_to_duration(shot)
+        self.assertGreaterEqual(len(shot.beats), 4)
+        self.assertTrue(all(0.08 < beat.at_sec < 32.5 for beat in shot.beats))
+
+    def test_templated_and_graphic_shots_have_no_beats(self):
+        templated = Shot(shot_id="1.5", duration_sec=20.0, scene_template="parallax_city_walk",
+                         beats=[VisualBeat(at_sec=5)])
+        graphic = Shot(shot_id="1.6", duration_sec=20.0, shot_type="motion_graphic",
+                       beats=[VisualBeat(at_sec=5)])
+        _fit_beats_to_duration(templated)
+        _fit_beats_to_duration(graphic)
+        self.assertEqual(templated.beats, [])
+        self.assertEqual(graphic.beats, [])
 
 
 if __name__ == "__main__":

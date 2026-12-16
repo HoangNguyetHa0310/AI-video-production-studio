@@ -7,6 +7,7 @@ import { VintageJournalShot } from './components/VintageJournalShot';
 import { DataInfographicShot } from './components/DataInfographicShot';
 import { CaptionsOverlay } from './components/CaptionsOverlay';
 import { CretaceousCoast } from './components/CretaceousCoast';
+import { ParallaxWalk } from './components/ParallaxWalk';
 
 const ShotContainer: React.FC<{
   shot: ShotProps;
@@ -45,6 +46,15 @@ const ShotContainer: React.FC<{
     }
     if (shot.scene_template === 'cretaceous_coast') {
       return <CretaceousCoast shotSeconds={shot.duration_sec} />;
+    }
+    if (shot.scene_template === 'parallax_city_walk') {
+      return (
+        <ParallaxWalk
+          shotSeconds={shot.duration_sec}
+          seed={shot.shot_id}
+          aspectRatio={aspectRatio}
+        />
+      );
     }
     return <Cinematic2DShot shot={shot} aspectRatio={aspectRatio} />;
   };

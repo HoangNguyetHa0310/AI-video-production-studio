@@ -361,6 +361,26 @@ function shotDraftKey(projectId, shotId) {
   return `${projectId}/${shotId}`;
 }
 
+// Code-rendered scenes the studio can swap in place of a generated illustration.
+const templateOptions = {
+  none: 'Ảnh minh họa',
+  parallax_city_walk: 'Phố đêm 2D phân lớp',
+  cretaceous_coast: 'Bờ biển 3D khủng long',
+};
+
+const templatePreviews = {
+  parallax_city_walk: {
+    src: '/static/parallax-city-walk-preview.jpg',
+    alt: 'Người đi bộ trên vỉa hè thành phố về đêm với các lớp cảnh nền chuyển động',
+    caption: 'Hoạt hình 2D · Phố đêm phân lớp',
+  },
+  cretaceous_coast: {
+    src: '/static/cretaceous-coast-preview.jpg',
+    alt: 'Hai khủng long chạy trên bờ biển trong cảnh 3D',
+    caption: 'Hoạt hình 3D · Bờ biển kỷ Phấn Trắng',
+  },
+};
+
 function renderShots(project) {
   const grid = el('shotsGrid');
   const active = grid.contains(document.activeElement) ? document.activeElement : null;
@@ -370,10 +390,8 @@ function renderShots(project) {
   grid.innerHTML = project.shots.map((shot) => {
     const id = escapeHtml(shot.shot_id);
     const motion = shot.shot_type === 'motion_graphic';
-    const coast = shot.scene_template === 'cretaceous_coast';
-    const canUseCoast = !motion && (coast || /dinosaurs?|cretaceous|khủng long|phấn trắng/i.test(
-      `${project.title} ${shot.visual_description_vi}`,
-    ));
+    const template = shot.scene_template || 'none';
+    const templatePreview = templatePreviews[template];
     const image = mediaPath(shot.image_url);
     const voice = mediaPath(shot.voice_url);
     const locked = shot.review_status === 'locked';
@@ -381,14 +399,14 @@ function renderShots(project) {
     const draft = state.shotDrafts.get(shotDraftKey(project.id, shot.shot_id));
     return `
       <article class="panel shot-card" data-shot="${id}">
-        <div class="shot-thumb">${coast
-          ? '<img src="/static/cretaceous-coast-preview.jpg" width="640" height="360" loading="lazy" alt="Hai khủng long chạy trên bờ biển trong cảnh 3D">'
+        <div class="shot-thumb">${templatePreview
+          ? `<img src="${templatePreview.src}" width="640" height="360" loading="lazy" alt="${templatePreview.alt}">`
           : !motion && image
           ? `<img src="${escapeHtml(image)}" width="640" height="320" loading="lazy" alt="Minh họa cảnh ${id}">`
           : `<span>${motion ? 'Đồ họa chuyển động' : 'Chưa có ảnh minh họa'}</span>`}</div>
         <div class="shot-body">
           <div class="shot-heading"><h3>Cảnh ${id}</h3><span class="shot-meta">${number.format(shot.duration_sec || 0)} giây · ${reviewLabels[shot.review_status] || reviewLabels.draft}</span></div>
-          ${coast ? '<p class="shot-meta">Hoạt hình 3D · Bờ biển kỷ Phấn Trắng</p>' : ''}
+          ${templatePreview ? `<p class="shot-meta">${escapeHtml(templatePreview.caption)}</p>` : ''}
           <label class="field" for="narration-${id}">Lời bình tiếng Anh
             <textarea id="narration-${id}" name="narration" rows="3" lang="en">${escapeHtml(draft ?? shot.narration_en)}</textarea>
           </label>
@@ -396,14 +414,18 @@ function renderShots(project) {
             <p>${escapeHtml(shot.narration_vi || 'Chưa có lời bình tiếng Việt.')}</p>
             ${shot.sfx_tags?.length ? `<p>${escapeHtml(shot.sfx_tags.join(', '))}</p>` : ''}
           </details>
-          ${shot.visual_warning && !coast ? `<p class="shot-warning">${escapeHtml(shot.visual_warning)}</p>` : ''}
+          ${shot.visual_warning && !templatePreview ? `<p class="shot-warning">${escapeHtml(shot.visual_warning)}</p>` : ''}
           ${voice ? `<audio controls preload="none" src="${escapeHtml(voice)}" aria-label="Nghe lời bình cảnh ${id}"></audio>` : ''}
+          ${motion ? '' : `<label class="field" for="template-${id}">Nguồn hình
+            <select id="template-${id}" name="template" data-action="template" ${locked ? 'data-locked disabled' : ''}>
+              ${['none', ...Object.keys(templatePreviews)].map((value) => `<option value="${value}" ${template === value ? 'selected' : ''}>${templateOptions[value]}</option>`).join('')}
+            </select>
+          </label>`}
           <div class="button-row">
             <button id="shot-save-${id}" type="button" class="button button-small button-soft" data-action="save">Lưu lời bình</button>
             ${locked ? '' : `<button id="shot-review-${id}" type="button" class="button button-small" data-action="review" aria-pressed="${approved}">${approved ? 'Bỏ duyệt' : 'Duyệt cảnh'}</button>`}
             <button id="shot-lock-${id}" type="button" class="button button-small" data-action="lock">${locked ? 'Mở khóa' : 'Khóa cảnh'}</button>
-            ${!motion && !locked && !coast ? `<button id="shot-visual-${id}" type="button" class="button button-small" data-action="visual">Tạo lại ảnh</button>` : ''}
-            ${canUseCoast && !locked ? `<button id="shot-coast-${id}" type="button" class="button button-small button-soft" data-action="coast">${coast ? 'Dùng lại ảnh' : 'Dùng cảnh 3D bờ biển'}</button>` : ''}
+            ${!motion && !locked && !templatePreview ? `<button id="shot-visual-${id}" type="button" class="button button-small" data-action="visual">Tạo lại ảnh</button>` : ''}
             ${locked ? '' : `<button id="shot-audio-${id}" type="button" class="button button-small" data-action="audio">Thu âm lại</button>`}
           </div>
         </div>
@@ -421,7 +443,9 @@ function syncProjectButtons() {
   el('render16x9Btn').disabled = inactive || !state.project?.shots.length;
   el('render9x16Btn').disabled = el('render16x9Btn').disabled;
   el('resumeProjectBtn').disabled = inactive;
-  for (const button of el('shotsGrid').querySelectorAll('button')) button.disabled = inactive;
+  for (const control of el('shotsGrid').querySelectorAll('button, select[name="template"]')) {
+    control.disabled = inactive || control.hasAttribute('data-locked');
+  }
 }
 
 async function projectAction(operation) {
@@ -462,10 +486,17 @@ function handleShot(button) {
       await api(`${path}/review`, { method: 'POST', body });
       return 'Đã cập nhật trạng thái cảnh.';
     }
-    if (action === 'coast') {
-      const scene_template = shot.scene_template === 'cretaceous_coast' ? 'none' : 'cretaceous_coast';
-      await api(path, { method: 'PUT', body: { scene_template } });
-      return 'Đã đổi hình ảnh cho cảnh. Chọn Xuất video để áp dụng vào bản phim.';
+    if (action === 'template') {
+      const scene_template = button.value;
+      const previous = shot.scene_template || 'none';
+      if (scene_template === previous) return '';
+      try {
+        await api(path, { method: 'PUT', body: { scene_template } });
+      } catch (error) {
+        button.value = previous;
+        throw error;
+      }
+      return 'Đã đổi nguồn hình cho cảnh. Chọn Xuất video để áp dụng vào bản phim.';
     }
     if (action === 'audio' && state.shotDrafts.has(shotDraftKey(projectId, shotId))) {
       return 'Hãy lưu lời bình đã chỉnh sửa trước khi thu âm lại.';
@@ -591,8 +622,11 @@ function init() {
       else state.shotDrafts.set(key, event.target.value);
     }
   });
+  el('shotsGrid').addEventListener('change', (event) => {
+    if (event.target.name === 'template') handleShot(event.target);
+  });
   el('shotsGrid').addEventListener('click', (event) => {
-    const button = event.target.closest('[data-action]');
+    const button = event.target.closest('button[data-action]');
     if (button) handleShot(button);
   });
   for (const [button, source] of [['copyYtBtn', 'ytSeoBox'], ['copySocialBtn', 'socialSeoBox']]) {
