@@ -356,8 +356,14 @@ async def step1_parse_storyboard(project_id: str) -> Project:
         if scene_template not in SCENE_TEMPLATES or shot_type != "2d_cinematic":
             scene_template = "none"
 
+        raw_content = sdata.get("scene_content") if scene_template != "none" else None
+        # The director sometimes emits count=0 for templates that don't use it.
+        # Network nodes come from labels, and street/coast layouts are procedural.
+        if isinstance(raw_content, dict) and scene_template in ("parallax_city_walk", "cretaceous_coast", "signal_network"):
+            raw_content = raw_content.copy()
+            raw_content.pop("count", None)
         try:
-            content = SceneContent.model_validate(sdata.get("scene_content") or {}) if scene_template != "none" else SceneContent()
+            content = SceneContent.model_validate(raw_content or {})
         except ValueError as exc:
             raise ValueError(f"Cảnh {sdata['shot_id']} có tham số hoạt hình không hợp lệ: {exc}") from exc
         if scene_template == "signal_network" and (len(content.labels) < 2 or not all(t.strip() for t in content.labels)):

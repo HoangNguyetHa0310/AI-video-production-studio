@@ -71,7 +71,8 @@ CRITICAL RULES:
    - "control_room": people and live monitors in a control center. count is 1–6 operators, action is opening/closing/steady for doors.
    - "signal_network": animated flows connecting systems. Use 2–6 short English labels taken directly from the narration.
    - "orbital_system": a stylized planet with 1–6 orbiting bodies. Only use for orbital motion, never imply measured orbital data.
-   - Select a template for each compatible scene when it conveys the requested action. Specify scene_content with accent hex, lighting (day/dusk/night), speed (0.5–2), count (1–6), action and labels. Keep a full art_prompt_en to allow switching to an illustration.
+   - Select a template for each compatible scene when it conveys the requested action. Specify scene_content with accent hex, lighting (day/dusk/night), speed (0.5–2), action and labels. Keep a full art_prompt_en to allow switching to an illustration.
+   - Include scene_content.count only for "control_room" (operators) and "orbital_system" (orbiting bodies). Use an integer from 1 to 6. Omit count for all other templates.
    - A templated shot must return an empty `beats` list.
 
 JSON SCHEMA TO RETURN:
@@ -87,7 +88,7 @@ JSON SCHEMA TO RETURN:
       "visual_description_vi": "Vietnamese description of visuals",
       "shot_type": "2d_cinematic",
       "scene_template": "none",
-      "scene_content": {"accent":"#67D4CB","lighting":"night","speed":1,"count":3,"action":"steady","labels":[]},
+      "scene_content": {"accent":"#67D4CB","lighting":"night","speed":1,"action":"steady","labels":[]},
       "art_prompt_en": "Detailed English 2D illustration prompt...",
       "atmosphere_vfx": "none",
       "camera_motion": "slow_zoom_in",

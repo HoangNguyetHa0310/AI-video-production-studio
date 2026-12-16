@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi import HTTPException
 from backend import main
-from backend.models import Project, Shot, UpdateShotRequest
+from backend.models import Project, SceneContent, Shot, UpdateShotRequest
 from backend.services.pipeline import inspect_render, step1_parse_storyboard, validate_storyboard
 from backend.services.llm_director import generate_svg_illustration_for_shot
 from backend.services.reference_analyzer import _build_structural_brief, _validate_source_url
@@ -66,6 +66,36 @@ class ValidationTests(unittest.TestCase):
 
 
 class RecoveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_storyboard_ignores_unused_count_and_preserves_animation(self):
+        project = Project(id="test", title="City")
+        board = {"shots": [
+            {**valid_shot("1.2"), "scene_template": "parallax_city_walk",
+             "scene_content": {"count": 0, "lighting": "night", "action": "closing", "speed": 0.8}},
+            {**valid_shot("1.3"), "scene_template": "orbital_system", "scene_content": {"count": 1}},
+            {**valid_shot("1.4"), "scene_template": "signal_network",
+             "scene_content": {"count": 0, "labels": ["Power", "Traffic"]}},
+        ]}
+        with patch("backend.services.pipeline.load_project", return_value=project), \
+             patch("backend.services.pipeline.save_project", return_value=project), \
+             patch("backend.services.pipeline.build_storyboard_from_input", return_value=board):
+            result = await step1_parse_storyboard("test")
+        self.assertEqual(result.status, "ready_to_generate")
+        city, orbit, network = result.shots
+        self.assertEqual(city.scene_content, SceneContent(lighting="night", action="closing", speed=0.8))
+        self.assertEqual(orbit.scene_content.count, 1)
+        self.assertEqual(network.scene_content.labels, ["Power", "Traffic"])
+
+    async def test_storyboard_rejects_invalid_count_when_used(self):
+        for template, count in (("control_room", 0), ("orbital_system", 7)):
+            board = {"shots": [{**valid_shot("1.5"), "scene_template": template,
+                                "scene_content": {"count": count}}]}
+            with self.subTest(template=template), \
+                 patch("backend.services.pipeline.load_project", return_value=Project(id="test", title="City")), \
+                 patch("backend.services.pipeline.save_project"), \
+                 patch("backend.services.pipeline.build_storyboard_from_input", return_value=board), \
+                 self.assertRaisesRegex(ValueError, r"Cảnh 1\.5 .*tham số hoạt hình"):
+                await step1_parse_storyboard("test")
+
     async def test_scene_template_survives_storyboard_parsing(self):
         project = Project(id="test", title="City", raw_input="A commute", input_mode="idea")
         board = {"title": "City", "shots": [
