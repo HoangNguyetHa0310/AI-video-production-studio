@@ -4,6 +4,7 @@ import { DocumentaryVideo } from './DocumentaryVideo';
 import { DocumentaryCompositionProps } from './types';
 import { CretaceousCoast } from './components/CretaceousCoast';
 import { ParallaxWalk } from './components/ParallaxWalk';
+import { DEMO_AI_RACE_SPEC, StarTrailRace } from './components/StarTrailRace';
 
 const defaultProps: DocumentaryCompositionProps = {
   projectId: 'preview',
@@ -81,6 +82,24 @@ export const RemotionRoot: React.FC = () => {
         width={1080}
         height={1920}
         defaultProps={{ shotSeconds: 10, seed: 'preview', aspectRatio: '9:16' }}
+      />
+      <Composition
+        id="StarTrailRace"
+        component={StarTrailRace}
+        durationInFrames={360}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{ spec: DEMO_AI_RACE_SPEC, aspectRatio: '16:9' }}
+      />
+      <Composition
+        id="StarTrailRaceVertical"
+        component={StarTrailRace}
+        durationInFrames={360}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={{ spec: DEMO_AI_RACE_SPEC, aspectRatio: '9:16' }}
       />
       <Composition
         id="Documentary16x9"

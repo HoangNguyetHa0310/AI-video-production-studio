@@ -22,6 +22,33 @@ class TimelineEvent(BaseModel):
     label: str = Field(min_length=1, max_length=96)
 
 
+class DataRaceEntity(BaseModel):
+    id: str = Field(min_length=1, max_length=48)
+    name: str = Field(min_length=1, max_length=48)
+    org: str = Field(default="", max_length=48)
+    color: str = Field(default="#38BDF8", pattern=r"^#[0-9a-fA-F]{6}$")
+
+
+class DataRaceKeyframe(BaseModel):
+    at_sec: float = Field(ge=0.0)
+    date_label: str = ""
+    period_label: str = ""
+    scores: dict[str, float] = Field(default_factory=dict)
+    leader_id: str = ""
+    lead_changes: int = Field(default=0, ge=0)
+    event_type: Literal["none", "overtake", "stock_drop", "red_alert"] = "none"
+    event_label: str = ""
+
+
+class DataRaceSpec(BaseModel):
+    title: str = ""
+    subtitle: str = ""
+    metric_label: str = "NO.1 · LEADERBOARD"
+    change_label: str = "Lead changes"
+    entities: list[DataRaceEntity] = Field(default_factory=list, max_length=16)
+    keyframes: list[DataRaceKeyframe] = Field(default_factory=list, max_length=60)
+
+
 class WordTimestamp(BaseModel):
     word: str
     start_ms: int
@@ -35,6 +62,7 @@ class MotionGraphicSpec(BaseModel):
         "data_stat_card",
         "map_focus", "timeline", "quote_card", "network",
         "explainer_card",
+        "star_trail_race",
         "none",
     ] = "none"
     bg_color: str = "#081B29"
@@ -50,6 +78,7 @@ class MotionGraphicSpec(BaseModel):
     labels: list[str] = Field(default_factory=list, max_length=6)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
+    data_race: Optional[DataRaceSpec] = None
 
 
 class VisualBeat(BaseModel):
@@ -89,7 +118,7 @@ class StylePreset(BaseModel):
     id: str
     name: str
     description: str = ""
-    visual_mode: Literal["motion_graphic_ui", "2d_documentary", "hybrid"] = "hybrid"
+    visual_mode: Literal["motion_graphic_ui", "2d_documentary", "data_race", "hybrid"] = "hybrid"
     aspect_ratio: Literal["16:9", "9:16"] = "16:9"
     bg_color: str = "#0B1220"
     text_color: str = "#F8FAFC"

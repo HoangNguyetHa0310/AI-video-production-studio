@@ -24,8 +24,45 @@ export interface SubShotProps {
   asset_rel_path?: string;
 }
 
+export interface DataRaceEntity {
+  id: string;
+  name: string;
+  org: string;
+  color: string;
+}
+
+export interface DataRaceKeyframe {
+  at_sec: number;
+  date_label: string;
+  period_label: string;
+  scores: Record<string, number>;
+  leader_id: string;
+  lead_changes: number;
+  event_type?: 'none' | 'overtake' | 'stock_drop' | 'red_alert';
+  event_label?: string;
+}
+
+export interface DataRaceSpec {
+  title: string;
+  subtitle: string;
+  metric_label?: string;
+  change_label?: string;
+  entities: DataRaceEntity[];
+  keyframes: DataRaceKeyframe[];
+}
+
 export interface MotionGraphicSpec {
-  template: 'naval_radar_map' | 'vintage_journal_quote' | 'data_stat_card' | 'map_focus' | 'timeline' | 'quote_card' | 'network' | 'explainer_card' | 'none';
+  template:
+    | 'naval_radar_map'
+    | 'vintage_journal_quote'
+    | 'data_stat_card'
+    | 'map_focus'
+    | 'timeline'
+    | 'quote_card'
+    | 'network'
+    | 'explainer_card'
+    | 'star_trail_race'
+    | 'none';
   bg_color: string;
   accent_color: string;
   headline: string;
@@ -39,6 +76,7 @@ export interface MotionGraphicSpec {
   events?: { date: string; label: string }[];
   latitude?: number | null;
   longitude?: number | null;
+  data_race?: DataRaceSpec | null;
 }
 
 export interface SceneContent {

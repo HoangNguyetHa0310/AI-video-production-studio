@@ -412,6 +412,22 @@ async def build_storyboard_from_input(
                 "ocean_churn, sonar_ping, ship_horn, open_ocean_wind."
             )
 
+    if style_preset and style_preset.get("visual_mode") == "data_race":
+        user_msg += (
+            "\n\nDATA-DRIVEN STAR-TRAIL RACE MODE ACTIVE:\n"
+            "Instead of abstract SVG illustrations, use `shot_type: \"motion_graphic\"` with "
+            "`motion_graphic.template: \"star_trail_race\"` and populate `motion_graphic.data_race` with "
+            "real entities (id, name, org, hex color) and chronological keyframes (at_sec, date_label, "
+            "period_label, scores 0-100, leader_id, lead_changes, event_type in [none, overtake, stock_drop, red_alert], "
+            "event_label) synchronized with the narration."
+        )
+    elif style_preset and style_preset.get("visual_mode") == "motion_graphic_ui":
+        user_msg += (
+            "\n\nCLEAN EXPLAINER UI MODE ACTIVE:\n"
+            "Prefer `shot_type: \"motion_graphic\"` with `motion_graphic.template: \"explainer_card\"` "
+            "(headline, subheadline, telemetry_label, labels[]) using the preset palette."
+        )
+
     if reference_brief.strip():
         user_msg += (
             "\n\nREFERENCE VIDEO — STRUCTURAL ANALYSIS ONLY:\n"

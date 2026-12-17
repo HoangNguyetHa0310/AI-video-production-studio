@@ -51,6 +51,29 @@ def _builtin_presets() -> list[StylePreset]:
             locked=True,
         ),
         StylePreset(
+            id="star_trail_race",
+            name="Star-Trail Data Race (Kiểu video-mau1)",
+            description="Đồ họa dữ liệu không gian sâu với vệt sao băng đua tốc độ, HUD ngày tháng, bảng NO.1, shockwave đổi ngôi và mini-chart.",
+            visual_mode="data_race",
+            aspect_ratio="9:16",
+            bg_color="#030712",
+            text_color="#F8FAFC",
+            accent_color="#38BDF8",
+            font_family="Inter, sans-serif",
+            min_cut_sec=1.5,
+            max_cut_sec=4.0,
+            camera_style="spring_ui",
+            music_mood="upbeat",
+            voice_id="en-US-ChristopherNeural",
+            trim_silence=True,
+            style_bible_suffix=(
+                "Deep-space data visualization race, glowing colored meteor trails, live HUD date and NO.1 leader counter, "
+                "overtake shockwave rings, high-energy pacing"
+            ),
+            source_video="video-mau1.mp4",
+            locked=True,
+        ),
+        StylePreset(
             id="dark_documentary_2d",
             name="Cinematic 2D Documentary",
             description="Phong cách phim tài liệu hoạt hình 2D điện ảnh (Fern/Lemmino), ánh sáng có chiều sâu, nhịp 3–7.5s.",

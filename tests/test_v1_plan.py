@@ -7,7 +7,16 @@ from pathlib import Path
 
 from PIL import Image
 
-from backend.models import Project, Shot, StylePreset, WordTimestamp
+from backend.models import (
+    DataRaceEntity,
+    DataRaceKeyframe,
+    DataRaceSpec,
+    MotionGraphicSpec,
+    Project,
+    Shot,
+    StylePreset,
+    WordTimestamp,
+)
 from backend.services.llm_director import (
     infer_target_duration_sec,
     recommended_shot_count,
@@ -20,7 +29,7 @@ from backend.services.style_extractor import (
     save_style_preset,
 )
 from backend.services.thumbnail_engine import generate_youtube_thumbnail
-from backend.services.visual_review import review_project
+from backend.services.visual_review import graphic_error, render_self_qa, review_project
 
 
 class V1PlanTests(unittest.TestCase):
@@ -76,6 +85,7 @@ class V1PlanTests(unittest.TestCase):
         presets = list_style_presets()
         ids = {p.id for p in presets}
         self.assertIn("clean_explainer_ui", ids)
+        self.assertIn("star_trail_race", ids)
         self.assertIn("dark_documentary_2d", ids)
 
         custom = StylePreset(id="unit_test_preset_v1", name="Unit Test Preset", visual_mode="motion_graphic_ui")
@@ -94,6 +104,29 @@ class V1PlanTests(unittest.TestCase):
             self.assertTrue(out.exists())
             with Image.open(out) as img:
                 self.assertEqual(img.size, (1280, 720))
+
+    def test_star_trail_race_validation_and_self_qa(self) -> None:
+        empty_mg = MotionGraphicSpec(template="star_trail_race")
+        self.assertTrue(bool(graphic_error(empty_mg)))
+
+        valid_mg = MotionGraphicSpec(
+            template="star_trail_race",
+            data_race=DataRaceSpec(
+                title="AI Race",
+                subtitle="16 lead changes",
+                entities=[
+                    DataRaceEntity(id="openai", name="GPT-4o", org="OpenAI", color="#10B981"),
+                    DataRaceEntity(id="google", name="Gemini", org="Google", color="#3B82F6"),
+                ],
+                keyframes=[
+                    DataRaceKeyframe(at_sec=0, date_label="01.01.2024", scores={"openai": 80, "google": 60}, leader_id="openai"),
+                    DataRaceKeyframe(at_sec=4, date_label="01.01.2025", scores={"openai": 82, "google": 92}, leader_id="google", lead_changes=1, event_type="overtake"),
+                ],
+            ),
+        )
+        self.assertEqual(graphic_error(valid_mg), "")
+        missing_qa = render_self_qa(Path("/tmp/does_not_exist_v2_test.mp4"))
+        self.assertFalse(missing_qa["qa_ok"])
 
 
 if __name__ == "__main__":

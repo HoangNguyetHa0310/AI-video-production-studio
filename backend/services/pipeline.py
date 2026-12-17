@@ -583,7 +583,7 @@ async def _step3_render_video_unlocked(
 
     project.status = "rendering"
     project.progress_percent = 72
-    project.progress_message = f"Đang hòa âm Master Soundtrack (-15 LUFS + Audio Ducking) cho bản {target_ratio}..."
+    project.progress_message = f"Đang hòa âm Master Soundtrack (-14 LUFS + Audio Ducking) cho bản {target_ratio}..."
     _set_stage(project, "render", project.progress_message)
     save_project(project)
 
@@ -688,6 +688,7 @@ async def _step3_render_video_unlocked(
                 "motion_graphic": render_graphic(project, shot).model_dump(),
                 "limit_zoom": limit_zoom,
                 "beats": [beat.model_dump() for beat in shot.beats] if illustrated else [],
+                "sub_shots": [sub.model_dump() for sub in shot.sub_shots],
             }
         )
 

@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import re
+import subprocess
+import tempfile
 from pathlib import Path
+from typing import Any
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 
+from backend.config import FFMPEG_BIN
 from backend.models import MotionGraphicSpec, Project, Shot
 
 
@@ -13,6 +17,11 @@ def graphic_error(spec: MotionGraphicSpec) -> str:
     kind = spec.template
     if kind == "none":
         return "thiếu mẫu đồ họa hợp lệ"
+    if kind == "star_trail_race":
+        race = spec.data_race
+        if not race or len(race.entities) < 2 or len(race.keyframes) < 2:
+            return "cần ít nhất 2 thực thể và 2 mốc thời gian (keyframes) cho star_trail_race"
+        return ""
     if kind in ("quote_card", "vintage_journal_quote"):
         return "" if spec.quote_text.strip() else "thiếu nội dung trích dẫn (quote_text)"
     if not spec.headline.strip():
@@ -166,3 +175,57 @@ def review_project(project: Project, assets: Path, ratio: str) -> dict[str, str 
             "animated_templates": ", ".join(sorted(templates)),
             "duration_warning": duration_warning,
             "editorial_ok": not flagged and not duration_warning, "review_shots": ", ".join(flagged)}
+
+
+def render_self_qa(video_path: Path, sample_count: int = 5) -> dict[str, Any]:
+    """Automated Render Self-QA: inspect rendered video frames for blank or frozen segments."""
+    if not video_path.exists():
+        return {"qa_ok": False, "issues": ["Không tìm thấy tệp video đã render."], "sampled_frames": 0}
+
+    issues: list[str] = []
+    frames: list[Image.Image] = []
+    with tempfile.TemporaryDirectory(prefix="render-qa-") as tmp:
+        pattern = str(Path(tmp) / "qa_%02d.jpg")
+        cmd = [
+            FFMPEG_BIN, "-y", "-i", str(video_path),
+            "-vf", "fps=1/2,scale=320:-1",
+            "-vframes", str(max(2, sample_count)),
+            pattern,
+        ]
+        res = subprocess.run(cmd, capture_output=True, timeout=30)
+        if res.returncode != 0:
+            return {"qa_ok": False, "issues": ["FFmpeg không thể trích khung hình nghiệm thu."], "sampled_frames": 0}
+
+        for img_path in sorted(Path(tmp).glob("qa_*.jpg")):
+            with Image.open(img_path) as im:
+                frames.append(im.convert("RGB").copy())
+
+    if not frames:
+        return {"qa_ok": False, "issues": ["Không trích xuất được khung hình nào."], "sampled_frames": 0}
+
+    blank_count = 0
+    frozen_pairs = 0
+    for idx, frame in enumerate(frames):
+        stat = ImageStat.Stat(frame)
+        mean_lum = sum(stat.mean) / 3.0
+        stddev = sum(stat.stddev) / 3.0
+        if mean_lum < 2.5 and stddev < 2.0:
+            blank_count += 1
+        if idx > 0:
+            diff = ImageChops.difference(frames[idx - 1], frame)
+            diff_mean = sum(ImageStat.Stat(diff).mean) / 3.0
+            if diff_mean < 0.8:
+                frozen_pairs += 1
+
+    if blank_count > 0:
+        issues.append(f"Phát hiện {blank_count} khung hình đen/trống.")
+    if frozen_pairs >= max(2, len(frames) - 1):
+        issues.append("Video có dấu hiệu đứng hình liên tiếp giữa các mốc kiểm tra.")
+
+    return {
+        "qa_ok": len(issues) == 0,
+        "sampled_frames": len(frames),
+        "blank_frames": blank_count,
+        "frozen_pairs": frozen_pairs,
+        "issues": issues,
+    }
