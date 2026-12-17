@@ -13,8 +13,19 @@ export interface VisualBeat {
   transition_sec?: number;
 }
 
+export interface SubShotProps {
+  sub_shot_id: string;
+  start_sec: number;
+  end_sec: number;
+  visual_focus?: string;
+  art_prompt_en?: string;
+  camera_motion?: string;
+  shot_type?: '2d_cinematic' | 'motion_graphic';
+  asset_rel_path?: string;
+}
+
 export interface MotionGraphicSpec {
-  template: 'naval_radar_map' | 'vintage_journal_quote' | 'data_stat_card' | 'map_focus' | 'timeline' | 'quote_card' | 'network' | 'none';
+  template: 'naval_radar_map' | 'vintage_journal_quote' | 'data_stat_card' | 'map_focus' | 'timeline' | 'quote_card' | 'network' | 'explainer_card' | 'none';
   bg_color: string;
   accent_color: string;
   headline: string;
@@ -74,6 +85,7 @@ export interface ShotProps {
   hero_rel_path?: string;
   word_timestamps: WordTimestamp[];
   beats?: VisualBeat[];
+  sub_shots?: SubShotProps[];
   limit_zoom?: boolean;
   motion_graphic: MotionGraphicSpec;
 }

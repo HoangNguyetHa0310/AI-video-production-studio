@@ -10,10 +10,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend.config import DOCS_DIR, FRONTEND_DIR, PROJECTS_DIR, get_settings, update_env_settings
+from backend.config import DOCS_DIR, FRONTEND_DIR, PROJECTS_DIR, VIDEO_TEMPLATE_DIR, get_settings, update_env_settings
 from backend.services.hero_video import generate_hero_video
-from backend.models import CreateProjectRequest, HeroVideoRequest, RenderRequest, ReviewShotRequest, UpdateShotRequest
+from backend.models import CreateProjectRequest, HeroVideoRequest, RenderRequest, ReviewShotRequest, StylePreset, UpdateShotRequest
 from backend.services.llm_director import check_llm_status
+from backend.services.style_extractor import (
+    delete_style_preset,
+    extract_style_preset_from_video,
+    get_style_preset,
+    list_style_presets,
+    list_template_videos,
+    save_style_preset,
+)
+from backend.services.thumbnail_engine import generate_youtube_thumbnail
 from backend.services.pipeline import (
     create_project_record,
     list_all_projects,
@@ -356,6 +365,75 @@ async def api_regenerate_shot(project_id: str, shot_id: str, target: str = "visu
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     finally:
         _active_projects.discard(project_id)
+
+
+@app.get("/api/style-presets")
+async def api_list_style_presets() -> dict:
+    return {
+        "presets": [p.model_dump() for p in list_style_presets()],
+        "template_videos": list_template_videos(),
+    }
+
+
+@app.post("/api/style-presets/extract")
+async def api_extract_style_preset(payload: dict) -> dict:
+    filename = str(payload.get("filename") or "").strip()
+    name = str(payload.get("name") or "").strip()
+    if not filename or "/" in filename or "\\" in filename or ".." in filename:
+        raise HTTPException(status_code=400, detail="Tên tệp video mẫu không hợp lệ.")
+    video_path = VIDEO_TEMPLATE_DIR / filename
+    if not video_path.exists():
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy {filename} trong thư mục video-template/.")
+    try:
+        preset = await asyncio.to_thread(extract_style_preset_from_video, video_path, name)
+        saved = save_style_preset(preset)
+        return saved.model_dump()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/api/style-presets")
+async def api_save_style_preset(preset: StylePreset) -> dict:
+    saved = save_style_preset(preset)
+    return saved.model_dump()
+
+
+@app.delete("/api/style-presets/{preset_id}")
+async def api_delete_style_preset(preset_id: str) -> dict:
+    removed = delete_style_preset(preset_id)
+    if not removed:
+        raise HTTPException(status_code=404, detail="Không tìm thấy Style Preset tùy chỉnh để xóa.")
+    return {"deleted": preset_id}
+
+
+@app.post("/api/projects/{project_id}/thumbnail")
+async def api_generate_thumbnail(project_id: str) -> dict:
+    project = load_project(project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Không tìm thấy dự án.")
+    pdir = PROJECTS_DIR / project.id
+    assets_dir = pdir / "assets"
+    source_image: Path | None = None
+    for shot in project.shots:
+        if shot.image_url:
+            cand = assets_dir / Path(shot.image_url.split("?", 1)[0]).name
+            if cand.exists():
+                source_image = cand
+                break
+    preset = get_style_preset(project.style_preset_id)
+    out_path = pdir / "output" / "thumbnail_1280x720.jpg"
+    await asyncio.to_thread(
+        generate_youtube_thumbnail,
+        project.seo.youtube_title or project.title,
+        out_path,
+        source_image,
+        preset.bg_color if preset else "#081B29",
+        preset.accent_color if preset else "#C93B2B",
+    )
+    project.thumbnail_url = f"/media/{project.id}/output/{out_path.name}"
+    project.outputs["thumbnail"] = project.thumbnail_url
+    save_project(project)
+    return {"thumbnail_url": project.thumbnail_url, "project": project.model_dump()}
 
 
 @app.get("/")

@@ -12,10 +12,16 @@ PROJECTS_DIR = ROOT_DIR / "projects"
 FRONTEND_DIR = ROOT_DIR / "frontend"
 RENDERER_DIR = ROOT_DIR / "renderer"
 DOCS_DIR = ROOT_DIR / "docs"
+VIDEO_TEMPLATE_DIR = ROOT_DIR / "video-template"
+STYLE_PRESETS_DIR = ROOT_DIR / "style_presets"
+MUSIC_LIBRARY_DIR = ROOT_DIR / "music_library"
 
 _ENV_VALUES = dotenv_values(ENV_PATH) if ENV_PATH.exists() else {}
 
 PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+VIDEO_TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
+STYLE_PRESETS_DIR.mkdir(parents=True, exist_ok=True)
+MUSIC_LIBRARY_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def find_executable(name: str, *candidates: str) -> str:

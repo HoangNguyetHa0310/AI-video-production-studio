@@ -129,8 +129,40 @@ def review_project(project: Project, assets: Path, ratio: str) -> dict[str, str 
         for name, shots in sources.items():
             for shot in shots:
                 shot.review_notes.append(f"Phim trộn {len(sources)} nguồn ảnh. Cảnh này dùng {name}.")
+
+    # Deterministic pacing & repetition checks (v1 plan).
+    prev_template = "none"
+    for shot in project.shots:
+        if shot.duration_sec > 12.0 and not shot.sub_shots:
+            shot.review_notes.append(
+                f"Cảnh dài {shot.duration_sec:.1f}s nhưng chưa chia cú máy con (SubShot > 8s)."
+            )
+        elif shot.sub_shots:
+            long_subs = [
+                sub.sub_shot_id for sub in shot.sub_shots
+                if (sub.end_sec - sub.start_sec) > 8.5
+            ]
+            if long_subs:
+                shot.review_notes.append(
+                    f"Cú máy con quá 8s cần cắt nhỏ thêm: {', '.join(long_subs)}."
+                )
+        if shot.scene_template != "none" and shot.scene_template == prev_template:
+            shot.review_notes.append(
+                f"Lặp mẫu cảnh '{shot.scene_template}' liền kề với cảnh trước."
+            )
+        prev_template = shot.scene_template
+
+    duration_warning = ""
+    if project.target_duration_sec and project.total_duration_sec > 0:
+        ratio_diff = abs(project.total_duration_sec - project.target_duration_sec) / project.target_duration_sec
+        if ratio_diff > 0.35:
+            duration_warning = (
+                f"Thời lượng thực tế {project.total_duration_sec:.0f}s lệch hơn 35% so với mục tiêu {project.target_duration_sec}s."
+            )
+
     flagged = [s.shot_id for s in project.shots if s.review_notes]
     return {"visual_sources": ", ".join(sorted(sources)), "visual_source_count": str(len(sources)),
             "graphic_templates": ", ".join(sorted(graphics)),
             "animated_templates": ", ".join(sorted(templates)),
-            "editorial_ok": not flagged, "review_shots": ", ".join(flagged)}
+            "duration_warning": duration_warning,
+            "editorial_ok": not flagged and not duration_warning, "review_shots": ", ".join(flagged)}

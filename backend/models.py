@@ -34,6 +34,7 @@ class MotionGraphicSpec(BaseModel):
         "vintage_journal_quote",
         "data_stat_card",
         "map_focus", "timeline", "quote_card", "network",
+        "explainer_card",
         "none",
     ] = "none"
     bg_color: str = "#081B29"
@@ -65,6 +66,45 @@ class VisualBeat(BaseModel):
     focus_y: float = 0.5
     cut: bool = True
     transition_sec: float = 0.9
+
+
+class SubShot(BaseModel):
+    """A timed visual beat/cut inside a parent shot, aligned to narration words."""
+
+    sub_shot_id: str
+    start_sec: float = 0.0
+    end_sec: float = 4.0
+    visual_focus: str = ""
+    art_prompt_en: str = ""
+    camera_motion: str = "slow_zoom_in"
+    shot_type: Literal["2d_cinematic", "motion_graphic"] = "2d_cinematic"
+    image_url: Optional[str] = None
+    preview_url: Optional[str] = None
+    visual_source: str = ""
+
+
+class StylePreset(BaseModel):
+    """Locked visual & pacing blueprint extracted from a reference video or custom spec."""
+
+    id: str
+    name: str
+    description: str = ""
+    visual_mode: Literal["motion_graphic_ui", "2d_documentary", "hybrid"] = "hybrid"
+    aspect_ratio: Literal["16:9", "9:16"] = "16:9"
+    bg_color: str = "#0B1220"
+    text_color: str = "#F8FAFC"
+    accent_color: str = "#3B82F6"
+    font_family: str = "Inter, sans-serif"
+    min_cut_sec: float = Field(default=2.0, ge=0.8, le=6.0)
+    max_cut_sec: float = Field(default=7.5, ge=2.0, le=15.0)
+    camera_style: Literal["spring_ui", "cinematic_parallax", "hybrid"] = "hybrid"
+    music_mood: Literal["tech_explainer", "dark_documentary", "dramatic", "upbeat"] = "dark_documentary"
+    voice_id: str = "en-US-ChristopherNeural"
+    trim_silence: bool = True
+    style_bible_suffix: str = ""
+    source_video: str = ""
+    locked: bool = True
+    created_at: str = ""
 
 
 class Shot(BaseModel):
@@ -103,6 +143,7 @@ class Shot(BaseModel):
     sfx_tags: list[str] = Field(default_factory=list)
     motion_graphic: MotionGraphicSpec = Field(default_factory=MotionGraphicSpec)
     beats: list[VisualBeat] = Field(default_factory=list)
+    sub_shots: list[SubShot] = Field(default_factory=list)
 
     # Computed media & timeline fields
     duration_sec: float = 10.0
@@ -111,6 +152,7 @@ class Shot(BaseModel):
     voice_url: Optional[str] = None
     sfx_url: Optional[str] = None
     image_url: Optional[str] = None
+    preview_url: Optional[str] = None
     hero_video_url: Optional[str] = None
     hero_enabled: bool = False
     visual_source: str = ""
@@ -145,6 +187,9 @@ class Project(BaseModel):
     aspect_ratio: Literal["16:9", "9:16"] = "16:9"
     voice_id: str = "en-US-ChristopherNeural"
     visual_style: str = "dark_historical_2d"
+    style_preset_id: str = ""
+    target_duration_sec: Optional[int] = None
+    thumbnail_url: Optional[str] = None
     visual_provider: Literal["auto", "ai_image", "svg_2d"] = "auto"
     subtitles_enabled: bool = True
     status: Literal[
@@ -180,6 +225,8 @@ class CreateProjectRequest(BaseModel):
     aspect_ratio: Literal["16:9", "9:16"] = "16:9"
     voice_id: str = "en-US-ChristopherNeural"
     visual_style: str = "dark_historical_2d"
+    style_preset_id: str = ""
+    target_duration_sec: Optional[int] = Field(default=None, ge=30, le=1800)
     visual_provider: Literal["auto", "ai_image", "svg_2d"] = "auto"
     subtitles_enabled: bool = True
     auto_run_full_pipeline: bool = True

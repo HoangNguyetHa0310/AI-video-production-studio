@@ -5,6 +5,7 @@ import { Cinematic2DShot } from './components/Cinematic2DShot';
 import { NavalRadarMapShot } from './components/NavalRadarMapShot';
 import { VintageJournalShot } from './components/VintageJournalShot';
 import { DataInfographicShot } from './components/DataInfographicShot';
+import { ExplainerCardShot } from './components/ExplainerCardShot';
 import { CaptionsOverlay } from './components/CaptionsOverlay';
 import { CretaceousCoast } from './components/CretaceousCoast';
 import { StoryGraphic } from './components/StoryGraphic';
@@ -47,6 +48,8 @@ const ShotContainer: React.FC<{
           return <VintageJournalShot spec={shot.motion_graphic} aspectRatio={aspectRatio} />;
         case 'data_stat_card':
           return <DataInfographicShot spec={shot.motion_graphic} aspectRatio={aspectRatio} />;
+        case 'explainer_card':
+          return <ExplainerCardShot spec={shot.motion_graphic} aspectRatio={aspectRatio} />;
         default:
           return <Cinematic2DShot shot={shot} aspectRatio={aspectRatio} />;
       }

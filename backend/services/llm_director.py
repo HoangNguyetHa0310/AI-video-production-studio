@@ -258,16 +258,133 @@ async def call_claude_llm(
     raise RuntimeError(f"Không thể kết nối LLM sau 4 lần thử: {last_err}")
 
 
+def infer_target_duration_sec(raw_input: str, explicit_sec: int | None = None) -> int:
+    """Infer target runtime in seconds from explicit setting or user prompt text."""
+    if explicit_sec and explicit_sec > 0:
+        return max(30, min(1800, int(explicit_sec)))
+    text = raw_input or ""
+    min_match = re.search(r"(\d+(?:\.\d+)?)\s*(?:phút|phut|minutes?|mins?)\b", text, re.I)
+    if min_match:
+        return max(30, min(1800, int(round(float(min_match.group(1)) * 60))))
+    sec_match = re.search(r"(\d+)\s*(?:giây|giay|seconds?|secs?)\b", text, re.I)
+    if sec_match:
+        return max(30, min(1800, int(sec_match.group(1))))
+    return 120
+
+
+def recommended_shot_count(target_duration_sec: int) -> tuple[int, int]:
+    """Return recommended (min_shots, max_shots) for a target runtime."""
+    if target_duration_sec <= 75:
+        return (4, 6)
+    if target_duration_sec <= 210:
+        return (8, 12)
+    if target_duration_sec <= 360:
+        return (10, 16)
+    return (18, 30)
+
+
+def schedule_sub_shots(
+    shot: Any,
+    min_cut_sec: float = 2.0,
+    max_cut_sec: float = 8.0,
+) -> list[dict[str, Any]]:
+    """Split a shot into timed SubShot beats aligned to word_timestamps.
+
+    Guarantees no visual holds longer than max_cut_sec and cuts land on word
+    boundaries whenever word_timestamps are available.
+    """
+    duration = max(1.0, float(getattr(shot, "duration_sec", 0.0) or 0.0))
+    shot_id = str(getattr(shot, "shot_id", "1.1"))
+    existing = list(getattr(shot, "sub_shots", None) or [])
+    words = list(getattr(shot, "word_timestamps", None) or [])
+    min_cut = max(1.5, float(min_cut_sec))
+    max_cut = max(min_cut + 0.5, float(max_cut_sec))
+
+    if duration <= max_cut and len(existing) <= 1:
+        base = existing[0] if existing else None
+        return [{
+            "sub_shot_id": getattr(base, "sub_shot_id", f"{shot_id}a"),
+            "start_sec": 0.0,
+            "end_sec": round(duration, 2),
+            "visual_focus": getattr(base, "visual_focus", "") or getattr(shot, "visual_description_vi", ""),
+            "art_prompt_en": getattr(base, "art_prompt_en", "") or getattr(shot, "art_prompt_en", ""),
+            "camera_motion": getattr(base, "camera_motion", "") or getattr(shot, "camera_motion", "slow_zoom_in"),
+            "shot_type": getattr(base, "shot_type", getattr(shot, "shot_type", "2d_cinematic")),
+        }]
+
+    target_count = max(len(existing), int((duration + max_cut - 0.01) // max_cut))
+    max_allowed = max(1, int(duration // min_cut))
+    count = max(1, min(target_count, max_allowed))
+
+    # Pick cut points aligned to word boundaries when available.
+    boundaries: list[float] = [0.0]
+    word_ends = sorted({
+        round(float(getattr(w, "end_ms", w.get("end_ms", 0) if isinstance(w, dict) else 0)) / 1000.0, 2)
+        for w in words
+        if (getattr(w, "end_ms", w.get("end_ms", 0) if isinstance(w, dict) else 0)) > 0
+    })
+
+    for idx in range(1, count):
+        ideal = duration * idx / count
+        if word_ends:
+            candidates = [
+                t for t in word_ends
+                if (t - boundaries[-1]) >= min_cut and (duration - t) >= min_cut
+            ]
+            chosen = min(candidates, key=lambda t: abs(t - ideal)) if candidates else round(ideal, 2)
+        else:
+            chosen = round(ideal, 2)
+        if chosen > boundaries[-1] + 0.5 and chosen < duration - 0.5:
+            boundaries.append(chosen)
+    boundaries.append(round(duration, 2))
+
+    camera_cycle = [
+        getattr(shot, "camera_motion", "slow_zoom_in"),
+        "closeup_pan",
+        "establishing_pan_right",
+        "slow_zoom_in",
+        "topdown_zoom_out",
+    ]
+    result: list[dict[str, Any]] = []
+    for i in range(len(boundaries) - 1):
+        suffix = chr(ord("a") + (i % 26))
+        src = existing[i] if i < len(existing) else None
+        result.append({
+            "sub_shot_id": getattr(src, "sub_shot_id", f"{shot_id}{suffix}"),
+            "start_sec": round(boundaries[i], 2),
+            "end_sec": round(boundaries[i + 1], 2),
+            "visual_focus": getattr(src, "visual_focus", "") or f"Diễn biến {i + 1}: {getattr(shot, 'visual_description_vi', '')}".strip(),
+            "art_prompt_en": getattr(src, "art_prompt_en", "") or getattr(shot, "art_prompt_en", ""),
+            "camera_motion": getattr(src, "camera_motion", "") or camera_cycle[i % len(camera_cycle)],
+            "shot_type": getattr(src, "shot_type", getattr(shot, "shot_type", "2d_cinematic")),
+        })
+    return result
+
+
 async def build_storyboard_from_input(
     raw_input: str,
     input_mode: str = "script",
     visual_style: str = "dark_historical_2d",
     reference_brief: str = "",
+    target_duration_sec: int | None = None,
+    style_preset: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     style_desc = STYLE_BIBLE.get(visual_style, STYLE_BIBLE["dark_historical_2d"])
+    if style_preset and style_preset.get("style_bible_suffix"):
+        style_desc = f"{style_desc}. {style_preset['style_bible_suffix']}"
+
+    resolved_duration = infer_target_duration_sec(raw_input, target_duration_sec)
+    min_shots, max_shots = recommended_shot_count(resolved_duration)
+    min_cut = float((style_preset or {}).get("min_cut_sec", 2.0))
+    max_cut = float((style_preset or {}).get("max_cut_sec", 7.5))
+
     if input_mode == "idea":
         user_msg = (
-            f"TASK: Create an 8-shot Cinematic 2D Documentary Storyboard (around 90 to 130 seconds total) from this topic/idea.\n"
+            f"TASK: Create a {min_shots}-to-{max_shots}-shot Cinematic Storyboard "
+            f"(target runtime around {resolved_duration} seconds total) from this topic/idea.\n"
+            f"PACING RULE: Keep visual rhythm tight ({min_cut:.1f}s to {max_cut:.1f}s per visual beat). "
+            "For any shot longer than 8 seconds, include a `sub_shots` array (`1.1a`, `1.1b`, ...) "
+            "where each sub-shot changes visual subject/action as the narration progresses.\n"
             "Use motion_graphic only if the shot needs it. Derive its content from the narration. No minimum quota.\n"
             f"VISUAL STYLE BIBLE TO APPEND TO EVERY `art_prompt_en`: {style_desc}\n\n"
             f"USER TOPIC / IDEA:\n{raw_input}"

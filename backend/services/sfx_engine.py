@@ -6,9 +6,57 @@ import wave
 from pathlib import Path
 import numpy as np
 from scipy import signal
-from backend.config import FFMPEG_BIN
+from backend.config import FFMPEG_BIN, MUSIC_LIBRARY_DIR
 
 SAMPLE_RATE = 44100
+_AUDIO_SUFFIXES = {".mp3", ".wav", ".m4a", ".ogg", ".flac"}
+
+
+def pick_licensed_music_track(mood: str = "dark_documentary") -> Path | None:
+    """Pick a licensed local music track from `music_library/<mood>/` or `music_library/`."""
+    candidates: list[Path] = []
+    mood_dir = MUSIC_LIBRARY_DIR / mood
+    if mood_dir.is_dir():
+        candidates.extend(sorted(p for p in mood_dir.iterdir() if p.is_file() and p.suffix.lower() in _AUDIO_SUFFIXES))
+    if not candidates and MUSIC_LIBRARY_DIR.is_dir():
+        candidates.extend(sorted(p for p in MUSIC_LIBRARY_DIR.iterdir() if p.is_file() and p.suffix.lower() in _AUDIO_SUFFIXES))
+    return candidates[0] if candidates else None
+
+
+def _prepare_licensed_music(src: Path, total_duration_sec: float, out_path: Path) -> Path:
+    """Loop/trim a licensed track to exact duration with smooth fade-in/out."""
+    fade_out_start = max(0.0, total_duration_sec - 2.0)
+    subprocess.run(
+        [
+            FFMPEG_BIN, "-y",
+            "-stream_loop", "-1",
+            "-i", str(src),
+            "-t", f"{total_duration_sec:.2f}",
+            "-af", f"afade=t=in:st=0:d=1.2,afade=t=out:st={fade_out_start:.2f}:d=2.0",
+            "-ar", str(SAMPLE_RATE),
+            "-ac", "2",
+            "-c:a", "pcm_s16le",
+            str(out_path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return out_path
+
+
+def trim_voice_silences(input_path: Path, output_path: Path, min_silence_sec: float = 0.35) -> Path:
+    """Trim dead silence gaps longer than `min_silence_sec` from voiceover audio."""
+    subprocess.run(
+        [
+            FFMPEG_BIN, "-y",
+            "-i", str(input_path),
+            "-af", f"silenceremove=stop_periods=-1:stop_duration={min_silence_sec:.2f}:stop_threshold=-42dB",
+            str(output_path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return output_path
 
 
 def _butter_filter(data: np.ndarray, cutoff: float | tuple[float, float], btype: str, order: int = 4) -> np.ndarray:
@@ -295,11 +343,12 @@ def build_master_soundtrack(
     total_duration_sec: float,
     work_dir: Path,
     master_wav_path: Path,
+    music_mood: str = "dark_documentary",
 ) -> Path:
     """
-    Assembles exact-timed Voiceover stem + Foley SFX stem + Dark Documentary Score,
-    applies automatic sidechain Audio Ducking so SFX & Score dip smoothly under narration,
-    and normalizes loudness to broadcast standard (-15 LUFS).
+    Assembles exact-timed Voiceover stem + Foley SFX stem + Licensed Music (or fallback score),
+    applies automatic sidechain Audio Ducking so SFX & Music dip smoothly under narration,
+    and normalizes loudness to YouTube standard (-14 LUFS).
     """
     work_dir.mkdir(parents=True, exist_ok=True)
     n_total = max(SAMPLE_RATE, int(math.ceil(total_duration_sec * SAMPLE_RATE)))
@@ -355,9 +404,13 @@ def build_master_soundtrack(
                 bg_l[start_idx:end_sfx] += sl[: end_sfx - start_idx] * 0.68
                 bg_r[start_idx:end_sfx] += sr[: end_sfx - start_idx] * 0.68
 
-    # 2. Layer subtle Dark Documentary Score underneath
+    # 2. Layer Licensed Music Track (if available in music_library/) or fallback score
     score_path = work_dir / "_ambient_score.wav"
-    synthesize_dark_documentary_score(total_duration_sec, score_path)
+    licensed_track = pick_licensed_music_track(music_mood)
+    if licensed_track:
+        _prepare_licensed_music(licensed_track, total_duration_sec, score_path)
+    else:
+        synthesize_dark_documentary_score(total_duration_sec, score_path)
     scl, scr = _load_wav_44k_stereo(score_path)
     end_sc = min(n_total, scl.size)
     bg_l[:end_sc] += scl[:end_sc] * 0.34
@@ -378,15 +431,15 @@ def build_master_soundtrack(
     mix_r = vo_r * 1.08 + bg_r * duck_curve
     _write_stereo_wav(raw_mix_path, mix_l, mix_r)
 
-    # 4. Broadcast Loudness Normalization (-15 LUFS) via FFmpeg
+    # 4. YouTube Loudness Normalization (-14 LUFS) via FFmpeg
     subprocess.run(
         [
-                FFMPEG_BIN,
+            FFMPEG_BIN,
             "-y",
             "-i",
             str(raw_mix_path),
             "-af",
-            "loudnorm=I=-15:TP=-1.5:LRA=11",
+            "loudnorm=I=-14:TP=-1.5:LRA=11",
             "-ar",
             str(SAMPLE_RATE),
             "-ac",
