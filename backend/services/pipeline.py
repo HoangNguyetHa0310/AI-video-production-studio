@@ -109,6 +109,8 @@ def create_project_record(
     visual_style: str = "dark_historical_2d",
     visual_provider: str = "auto",
     subtitles_enabled: bool = True,
+    style_preset_id: str = "",
+    target_duration_sec: int | None = None,
 ) -> Project:
     pid = dt.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     now = _now_iso()
@@ -121,6 +123,8 @@ def create_project_record(
         aspect_ratio=aspect_ratio,  # type: ignore[arg-type]
         voice_id=voice_id,
         visual_style=visual_style,
+        style_preset_id=style_preset_id,
+        target_duration_sec=target_duration_sec,
         visual_provider=visual_provider,  # type: ignore[arg-type]
         subtitles_enabled=subtitles_enabled,
         status="created",
@@ -315,11 +319,16 @@ async def step1_parse_storyboard(project_id: str) -> Project:
     _set_stage(project, "parse", project.progress_message)
     save_project(project)
 
+    from backend.services.style_extractor import get_style_preset
+
+    preset_obj = get_style_preset(project.style_preset_id)
     parsed = await build_storyboard_from_input(
         raw_input=project.raw_input,
         input_mode=project.input_mode,
         visual_style=project.visual_style,
         reference_brief=project.reference_brief,
+        target_duration_sec=project.target_duration_sec,
+        style_preset=preset_obj.model_dump() if preset_obj else None,
     )
     validate_storyboard(parsed, project.raw_input, project.input_mode)
 

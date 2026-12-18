@@ -7,14 +7,22 @@ const statusLabels = {
 };
 const reviewLabels = { draft: 'Bản nháp', review: 'Chờ duyệt', approved: 'Đã duyệt', locked: 'Đã khóa' };
 const qualityLabels = {
-  file_ok: 'tệp xuất', subtitles_ok: 'phụ đề', video_ok: 'hình ảnh',
-  audio_ok: 'âm thanh', dimensions_ok: 'kích thước', duration_ok: 'thời lượng',
+  file_ok: 'Tệp xuất MP4', subtitles_ok: 'Phụ đề SRT', video_ok: 'Luồng hình ảnh',
+  audio_ok: 'Luồng âm thanh', dimensions_ok: 'Độ phân giải 1080p', duration_ok: 'Khớp thời lượng',
+  editorial_ok: 'Kiểm duyệt nhịp & cảnh',
+};
+const visualModeLabels = {
+  data_race: 'Star-Trail Race',
+  motion_graphic_ui: 'Explainer UI',
+  '2d_documentary': '2D Documentary',
+  hybrid: 'Hybrid',
 };
 const busyStatuses = new Set(['created', 'parsing', 'generating_assets', 'rendering']);
 const state = {
   hasFal: false, projectId: '', project: null, projects: [], pollTimer: null,
   referenceBrief: '', referenceRequest: null, previewRatio: '', shotSnapshot: '',
   shotDrafts: new Map(), actionPending: false, routeVersion: 0,
+  stylePresets: [], templateVideos: [], selectedPresetId: 'star_trail_race',
 };
 
 async function api(path, { method = 'GET', body, signal } = {}) {
@@ -34,6 +42,7 @@ async function api(path, { method = 'GET', body, signal } = {}) {
 
 function feedback(id, message, kind = '') {
   const box = el(id);
+  if (!box) return;
   box.textContent = message;
   box.dataset.kind = kind;
   box.hidden = !message;
@@ -63,14 +72,138 @@ function icon(name) {
   return `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 }
 
+/* ── Style Presets & Video Templates ──────────────────────────────────────── */
+function updateActivePresetBadge() {
+  const badge = el('activePresetBadge');
+  if (!badge) return;
+  const preset = state.stylePresets.find((p) => p.id === state.selectedPresetId);
+  if (preset) {
+    badge.textContent = `Style: ${preset.name}`;
+    badge.hidden = false;
+  } else {
+    badge.hidden = true;
+  }
+}
+
+function renderTemplateVideos() {
+  const list = el('templateVideoList');
+  const count = el('templateVideoCount');
+  if (!list || !count) return;
+  count.textContent = number.format(state.templateVideos.length);
+  if (!state.templateVideos.length) {
+    list.innerHTML = '<p class="library-empty">Bỏ file .mp4 vào <code>video-template/</code> để giải phẫu phong cách.</p>';
+    return;
+  }
+  list.innerHTML = state.templateVideos.map((item) => `
+    <div class="template-video-item">
+      <span class="template-video-name">${escapeHtml(item.filename)}</span>
+      <div class="template-video-meta">
+        <span>${number.format(item.size_mb)} MB</span>
+        <button type="button" class="button button-small button-soft" data-extract="${escapeHtml(item.filename)}">Giải phẫu Style</button>
+      </div>
+    </div>`).join('');
+}
+
+function renderStylePresets() {
+  const grid = el('stylePresetGrid');
+  if (!grid) return;
+  if (!state.stylePresets.length) {
+    grid.innerHTML = '<p class="library-empty">Chưa có Style Preset nào.</p>';
+    return;
+  }
+  if (!state.stylePresets.some((p) => p.id === state.selectedPresetId)) {
+    state.selectedPresetId = state.stylePresets[0].id;
+  }
+  grid.innerHTML = state.stylePresets.map((preset) => {
+    const selected = preset.id === state.selectedPresetId;
+    const modeLabel = visualModeLabels[preset.visual_mode] || preset.visual_mode;
+    return `
+      <button type="button" class="preset-card" role="radio" aria-checked="${selected}" data-preset="${escapeHtml(preset.id)}">
+        <div class="preset-card-top">
+          <span class="preset-swatches" aria-hidden="true">
+            <span class="swatch" style="background:${escapeHtml(preset.bg_color)}"></span>
+            <span class="swatch" style="background:${escapeHtml(preset.accent_color)}"></span>
+            <span class="swatch" style="background:${escapeHtml(preset.text_color)}"></span>
+          </span>
+          <span class="preset-mode-badge">${escapeHtml(modeLabel)}</span>
+        </div>
+        <strong>${escapeHtml(preset.name)}</strong>
+        <p>${escapeHtml(preset.description || 'Preset phong cách đã khóa.')}</p>
+        <div class="preset-card-foot">
+          <span>Nhịp ${number.format(preset.min_cut_sec)}–${number.format(preset.max_cut_sec)}s</span>
+          <span>${escapeHtml(preset.aspect_ratio)} · ${escapeHtml(preset.music_mood)}</span>
+        </div>
+      </button>`;
+  }).join('');
+  updateActivePresetBadge();
+}
+
+function selectPreset(presetId) {
+  state.selectedPresetId = presetId;
+  const preset = state.stylePresets.find((p) => p.id === presetId);
+  if (preset) {
+    const form = el('productionForm');
+    if (form?.elements?.aspectRatio) form.elements.aspectRatio.value = preset.aspect_ratio || '16:9';
+  }
+  renderStylePresets();
+}
+
+async function refreshStylePresets() {
+  try {
+    const data = await api('/api/style-presets');
+    state.stylePresets = data.presets || [];
+    state.templateVideos = data.template_videos || [];
+    renderTemplateVideos();
+    renderStylePresets();
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+async function extractPresetFromTemplate(filename, button) {
+  button.disabled = true;
+  const originalText = button.textContent;
+  button.textContent = 'Đang giải phẫu…';
+  try {
+    const preset = await api('/api/style-presets/extract', {
+      method: 'POST',
+      body: { filename },
+    });
+    toast(`Đã giải phẫu & khóa Style: ${preset.name}`);
+    await refreshStylePresets();
+    selectPreset(preset.id);
+  } catch (error) {
+    toast(error.message, 'error');
+  } finally {
+    button.disabled = false;
+    button.textContent = originalText;
+  }
+}
+
+/* ── Create Form ──────────────────────────────────────────────────────────── */
 function updateEditor() {
   const idea = el('productionForm').elements.inputMode.value === 'idea';
   el('rawInputLabel').textContent = idea ? 'Nội dung ý tưởng' : 'Nội dung kịch bản';
   el('rawInput').placeholder = idea
-    ? 'Ví dụ: Phim tài liệu hai phút về chuyến thám hiểm cuối cùng của tàu Endurance.'
+    ? 'Ví dụ: Video 3 phút phân tích 4 năm cạnh tranh AI (2022–2026) với 16 lần đổi ngôi số 1 giữa OpenAI, Anthropic, Google và DeepSeek...'
     : 'Dán kịch bản 6 cột hoặc văn bản thô từ Word, Google Docs hay Sheets…';
-  el('inputHint').textContent = idea ? 'Một hoặc vài câu về chủ đề bạn muốn kể' : 'Kịch bản 6 cột hoặc văn bản thô';
+  el('inputHint').textContent = idea
+    ? 'Nhập chủ đề — Đạo diễn AI tự tính số cảnh & chia SubShot theo thời lượng mục tiêu'
+    : 'Kịch bản 6 cột hoặc văn bản thô';
   el('inputCount').textContent = `${number.format(el('rawInput').value.length)} ký tự`;
+}
+
+function loadRaceSample() {
+  const previous = el('rawInput').value;
+  if (previous.trim() && !confirm('Thay nội dung hiện tại bằng mẫu Cuộc đua AI (Star-Trail)?')) return;
+  selectPreset('star_trail_race');
+  const form = el('productionForm');
+  form.elements.inputMode.value = 'idea';
+  if (form.elements.targetDuration) form.elements.targetDuration.value = '120';
+  el('rawInput').value =
+    'Video 2 phút về 4 năm cạnh tranh AI (2022–2026): 16 lần đổi ngôi số 1 trên bảng xếp hạng giữa OpenAI (ChatGPT, GPT-4, GPT-4o, o1), Anthropic (Claude 3 Opus, Claude 3.5 Sonnet, Claude Opus 4.6), Google (Gemini 2.5 Pro, Gemini 3 Pro), DeepSeek-R1 (gây cú sốc Nvidia bốc hơi 590 tỷ USD, -17%), xAI (Grok 3) và Meta (Llama 3).';
+  el('rawInput').dispatchEvent(new Event('input'));
+  el('rawInput').focus();
 }
 
 async function loadSample() {
@@ -81,6 +214,7 @@ async function loadSample() {
   try {
     const data = await api('/api/sample-script');
     if (el('rawInput').value !== previous) return;
+    selectPreset('dark_documentary_2d');
     el('productionForm').elements.inputMode.value = 'script';
     el('rawInput').value = data.content || '';
     el('rawInput').dispatchEvent(new Event('input'));
@@ -163,18 +297,24 @@ async function startProduction(event) {
   button.disabled = true;
   label.textContent = 'Đang khởi tạo…';
   feedback('productionError', '');
+  const targetDur = Number(form.elements.targetDuration?.value || 0) || null;
   try {
-    const project = await api('/api/projects', { method: 'POST', body: {
-      raw_input: raw,
-      reference_brief: state.referenceBrief,
-      input_mode: form.elements.inputMode.value,
-      aspect_ratio: form.elements.aspectRatio.value,
-      voice_id: el('voiceSelect').value,
-      visual_style: el('styleSelect').value,
-      visual_provider: el('providerSelect').value,
-      subtitles_enabled: el('subtitlesCheck').checked,
-      auto_run_full_pipeline: true,
-    } });
+    const project = await api('/api/projects', {
+      method: 'POST',
+      body: {
+        raw_input: raw,
+        reference_brief: state.referenceBrief,
+        input_mode: form.elements.inputMode.value,
+        aspect_ratio: form.elements.aspectRatio.value,
+        voice_id: el('voiceSelect').value,
+        visual_style: el('styleSelect').value,
+        style_preset_id: state.selectedPresetId || '',
+        target_duration_sec: targetDur,
+        visual_provider: el('providerSelect').value,
+        subtitles_enabled: el('subtitlesCheck').checked,
+        auto_run_full_pipeline: true,
+      },
+    });
     el('referenceFile').value = '';
     el('referenceUrl').value = '';
     el('referenceRightsCheck').checked = false;
@@ -192,13 +332,9 @@ async function startProduction(event) {
   }
 }
 
-function projectLink(id) {
-  return `#project/${encodeURIComponent(id)}`;
-}
-
-function projectPath(id) {
-  return `/api/projects/${encodeURIComponent(id)}`;
-}
+/* ── Routing & Project Library ────────────────────────────────────────────── */
+function projectLink(id) { return `#project/${encodeURIComponent(id)}`; }
+function projectPath(id) { return `/api/projects/${encodeURIComponent(id)}`; }
 
 function renderProjectLibrary() {
   const projects = state.projects;
@@ -210,7 +346,10 @@ function renderProjectLibrary() {
   el('projectList').innerHTML = projects.map((project) => `
     <a class="project-item" href="${projectLink(project.id)}" ${project.id === state.projectId ? 'aria-current="page"' : ''}>
       <span class="project-item-title">${escapeHtml(project.title)}</span>
-      <span class="project-item-meta">${escapeHtml(project.aspect_ratio)} · ${escapeHtml(statusLabels[project.status] || project.status)}</span>
+      <span class="project-item-meta">
+        <span class="status-chip" data-status="${escapeHtml(project.status)}"></span>
+        ${escapeHtml(project.aspect_ratio)} · ${escapeHtml(statusLabels[project.status] || project.status)}
+      </span>
     </a>`).join('');
 }
 
@@ -234,7 +373,7 @@ async function openRoute({ focus = false } = {}) {
   state.shotSnapshot = '';
   el('createView').hidden = Boolean(id);
   el('projectView').hidden = !id;
-  el('currentViewLabel').textContent = id ? 'Chi tiết dự án' : 'Tạo video';
+  el('currentViewLabel').textContent = id ? 'Studio Dự án' : 'Tạo video';
   if (id) el('newProjectBtn').removeAttribute('aria-current');
   else el('newProjectBtn').setAttribute('aria-current', 'page');
   if (state.projects.length) renderProjectLibrary();
@@ -248,6 +387,7 @@ async function openRoute({ focus = false } = {}) {
   el('projMeta').textContent = '';
   el('progressBox').hidden = true;
   el('shotsGrid').replaceChildren();
+  el('timelineTrack').replaceChildren();
   el('videoContainer').replaceChildren();
   delete el('videoContainer').dataset.view;
   for (const target of ['downloadBar', 'previewFormats']) {
@@ -255,6 +395,7 @@ async function openRoute({ focus = false } = {}) {
     el(target).hidden = true;
   }
   for (const target of ['ytSeoBox', 'socialSeoBox']) setText(target, '');
+  el('thumbPreviewBox').hidden = true;
   el('copyYtBtn').disabled = true;
   el('copySocialBtn').disabled = true;
   syncProjectButtons();
@@ -282,28 +423,135 @@ async function refreshProject(id, version) {
 }
 
 function setText(id, value) {
-  if (el(id).textContent !== value) el(id).textContent = value;
+  const node = el(id);
+  if (node && node.textContent !== value) node.textContent = value;
+}
+
+function updateStageStepper(project) {
+  const steps = el('stageStepper')?.querySelectorAll('.stage-step') || [];
+  const pct = project.progress_percent || 0;
+  const order = ['parse', 'voice', 'visual', 'audio', 'render'];
+  const activeIdx =
+    project.status === 'completed' ? 5
+      : pct >= 80 ? 4
+      : pct >= 70 ? 3
+      : pct >= 40 ? 2
+      : pct >= 18 ? 1
+      : 0;
+  steps.forEach((step, idx) => {
+    step.classList.toggle('done', idx < activeIdx);
+    step.classList.toggle('active', idx === activeIdx && project.status !== 'completed');
+    step.dataset.stage = order[idx];
+  });
+}
+
+function renderTimeline(project) {
+  const track = el('timelineTrack');
+  if (!track) return;
+  const total = Math.max(1, project.total_duration_sec || project.shots.reduce((a, s) => a + (s.duration_sec || 0), 0));
+  setText('timelineSummary', `${number.format(total)}s · ${project.shots.length} cảnh`);
+  if (!project.shots.length) {
+    track.innerHTML = '<p class="library-empty">Timeline sẽ hiện khi kịch bản được chia cảnh.</p>';
+    return;
+  }
+  track.innerHTML = project.shots.map((shot) => {
+    const dur = Math.max(2, shot.duration_sec || 5);
+    const widthPx = Math.max(94, Math.min(260, Math.round(dur * 13)));
+    const flagged = (shot.review_notes?.length || 0) > 0 || Boolean(shot.visual_warning);
+    const kindLabel = shot.shot_type === 'motion_graphic'
+      ? (shot.motion_graphic?.template === 'star_trail_race' ? 'StarRace' : shot.motion_graphic?.template === 'explainer_card' ? 'Explainer' : 'Graphic')
+      : (shot.scene_template !== 'none' ? shot.scene_template : '2D');
+    const subCount = shot.sub_shots?.length || 0;
+    return `
+      <button type="button" class="timeline-block ${flagged ? 'flagged' : ''}" style="width:${widthPx}px" data-jump="${escapeHtml(shot.shot_id)}">
+        <div class="timeline-block-head">
+          <span>#${escapeHtml(shot.shot_id)}</span>
+          <span>${number.format(dur)}s ${flagged ? '<span class="qa-dot" title="Có lưu ý kiểm duyệt"></span>' : ''}</span>
+        </div>
+        <div class="timeline-block-meta">${escapeHtml(kindLabel)}${subCount ? ` · ${subCount} sub-shots` : ''}</div>
+      </button>`;
+  }).join('');
+}
+
+function renderQaChecklist(project) {
+  const box = el('qaChecklist');
+  if (!box) return;
+  const qc = project.quality_checks || {};
+  const rows = [];
+  if (project.target_duration_sec) {
+    const diffOk = !qc.duration_warning;
+    rows.push(`
+      <div class="qa-row">
+        <span>Thời lượng (${number.format(project.total_duration_sec || 0)}s / mục tiêu ${project.target_duration_sec}s)</span>
+        <span class="qa-badge ${diffOk ? 'ok' : 'warn'}">${diffOk ? 'Đạt' : 'Lệch'}</span>
+      </div>`);
+  }
+  for (const [key, label] of Object.entries(qualityLabels)) {
+    if (key in qc) {
+      const ok = qc[key] === true;
+      rows.push(`
+        <div class="qa-row">
+          <span>${escapeHtml(label)}</span>
+          <span class="qa-badge ${ok ? 'ok' : 'warn'}">${ok ? 'Đạt' : 'Cần xem'}</span>
+        </div>`);
+    }
+  }
+  if (qc.visual_sources) {
+    rows.push(`<div class="qa-row"><span>Nguồn hình ảnh</span><span>${escapeHtml(qc.visual_sources)}</span></div>`);
+  }
+  if (qc.review_shots) {
+    rows.push(`<div class="qa-row"><span>Cảnh có lưu ý</span><span class="qa-badge warn">${escapeHtml(qc.review_shots)}</span></div>`);
+  }
+  if (qc.duration_warning) {
+    rows.push(`<p class="shot-warning">${escapeHtml(qc.duration_warning)}</p>`);
+  }
+  box.innerHTML = rows.join('') || '<p class="library-empty">Báo cáo kiểm duyệt sẽ xuất hiện sau khi tạo tài nguyên và render.</p>';
 }
 
 function renderProject(project) {
   const busy = busyStatuses.has(project.status);
   setText('projTitle', project.title || 'Dự án video');
-  setText('projMeta', `${number.format(project.shots.length)} cảnh · ${number.format(project.total_duration_sec || 0)} giây · ${project.aspect_ratio}`);
+  const metaParts = [
+    `${number.format(project.shots.length)} cảnh`,
+    `${number.format(project.total_duration_sec || 0)} giây`,
+    project.aspect_ratio,
+  ];
+  if (project.style_preset_id) metaParts.push(`Style: ${project.style_preset_id}`);
+  if (project.target_duration_sec) metaParts.push(`Mục tiêu: ${project.target_duration_sec}s`);
+  setText('projMeta', metaParts.join(' · '));
+
   const review = project.quality_checks?.review_shots;
   const sourceNotice = [project.visual_notice, review && `Xem lưu ý tại cảnh ${review}.`].filter(Boolean).join(' ');
   setText('visualNotice', sourceNotice);
   el('visualNotice').hidden = !sourceNotice;
+
   el('progressBox').hidden = project.status === 'completed';
   setText('progressStatusTitle', statusLabels[project.status] || 'Tiến độ sản xuất');
   setText('progressPercentText', `${project.progress_percent || 0}%`);
   el('projectProgress').value = project.progress_percent || 0;
+  updateStageStepper(project);
+
   const failures = Object.entries(qualityLabels).filter(([key]) => project.quality_checks?.[key] === false);
   const qualityMessage = project.status === 'needs_review' && failures.length
     ? `Cần kiểm tra lại ${failures.map(([, label]) => label).join(', ')}.`
     : '';
   setText('progressMessageText', [project.progress_message, qualityMessage].filter(Boolean).join(' '));
   el('resumeProjectBtn').hidden = !['error', 'ready_to_generate', 'assets_ready'].includes(project.status);
+
   renderPlayer(project.outputs || {}, busy);
+  renderTimeline(project);
+  renderQaChecklist(project);
+
+  // Thumbnail preview
+  const thumbUrl = mediaPath(project.thumbnail_url || project.outputs?.thumbnail);
+  if (thumbUrl) {
+    el('thumbPreviewImg').src = `${thumbUrl}?t=${Date.now()}`;
+    el('downloadThumbLink').href = thumbUrl;
+    el('thumbPreviewBox').hidden = false;
+  } else {
+    el('thumbPreviewBox').hidden = true;
+  }
+
   const seo = project.seo || {};
   setText('ytSeoBox', [seo.youtube_title, seo.youtube_description, seo.chapters?.join('\n')].filter(Boolean).join('\n\n') || 'Nội dung sẽ hiện khi kịch bản đã được chia cảnh.');
   setText('socialSeoBox', [
@@ -313,6 +561,7 @@ function renderProject(project) {
   ].filter(Boolean).join('\n\n') || 'Nội dung sẽ hiện khi kịch bản đã được chia cảnh.');
   el('copyYtBtn').disabled = !seo.youtube_title;
   el('copySocialBtn').disabled = !seo.tiktok_caption && !seo.facebook_caption;
+
   const snapshot = JSON.stringify([project.id, project.shots, busy, state.hasFal]);
   if (state.shotSnapshot !== snapshot) {
     state.shotSnapshot = snapshot;
@@ -322,10 +571,10 @@ function renderProject(project) {
 }
 
 const exportFiles = {
-  '16:9': ['MP4 ngang', 'documentary_16x9.mp4'],
-  '9:16': ['MP4 dọc', 'shorts_9x16.mp4'],
-  srt: ['Phụ đề SRT', 'subtitles_en.srt'],
-  thumbnail: ['Ảnh bìa', 'thumbnail.png'],
+  '16:9': ['Tải MP4 16:9', 'video_16x9.mp4'],
+  '9:16': ['Tải MP4 9:16', 'shorts_9x16.mp4'],
+  srt: ['Tải phụ đề SRT', 'subtitles_en.srt'],
+  thumbnail: ['Tải Thumbnail', 'thumbnail_1280x720.jpg'],
 };
 
 function renderPlayer(outputs, busy) {
@@ -344,7 +593,7 @@ function renderPlayer(outputs, busy) {
     player.dataset.view = key;
     player.innerHTML = url
       ? `<video controls playsinline preload="metadata" src="${escapeHtml(url)}" aria-label="Video đã xuất"></video>`
-      : `<div class="video-empty">${icon('film')}<p>${busy ? 'Video sẽ xuất hiện khi sản xuất xong.' : 'Chọn khung hình xuất để xem video tại đây.'}</p></div>`;
+      : `<div class="video-empty">${icon('film')}<p>${busy ? 'Video đang được render và sẽ hiện tại đây.' : 'Bấm Xuất 16:9 hoặc Xuất 9:16 để render video.'}</p></div>`;
   }
   const downloads = Object.entries(exportFiles).flatMap(([type, [label, filename]]) => {
     const path = mediaPath(outputs[type]);
@@ -362,11 +611,8 @@ function updateMarkup(node, markup) {
   }
 }
 
-function shotDraftKey(projectId, shotId) {
-  return `${projectId}/${shotId}`;
-}
+function shotDraftKey(projectId, shotId) { return `${projectId}/${shotId}`; }
 
-// Code-rendered scenes the studio can swap in place of a generated illustration.
 const templateOptions = {
   none: 'Ảnh minh họa',
   control_room: 'Phòng điều hành',
@@ -377,33 +623,16 @@ const templateOptions = {
 };
 
 const templatePreviews = {
-  control_room: {
-    src: '/static/control_room-preview.jpg', alt: 'Người vận hành trước bảng điều khiển',
-    caption: 'Hoạt hình 2D · Phòng điều hành',
-  },
-  signal_network: {
-    src: '/static/signal_network-preview.jpg', alt: 'Các nút gửi tín hiệu qua mạng',
-    caption: 'Hoạt hình 2D · Mạng liên kết',
-  },
-  orbital_system: {
-    src: '/static/orbital_system-preview.jpg', alt: 'Các thiên thể chuyển động theo quỹ đạo',
-    caption: 'Hoạt hình 2D · Hệ quỹ đạo',
-  },
-  parallax_city_walk: {
-    src: '/static/parallax-city-walk-preview.jpg',
-    alt: 'Người đi bộ trên vỉa hè thành phố về đêm với các lớp cảnh nền chuyển động',
-    caption: 'Hoạt hình 2D · Phố đêm phân lớp',
-  },
-  cretaceous_coast: {
-    src: '/static/cretaceous-coast-preview.jpg',
-    alt: 'Hai khủng long chạy trên bờ biển trong cảnh 3D',
-    caption: 'Hoạt hình 3D · Bờ biển kỷ Phấn Trắng',
-  },
+  control_room: { src: '/static/control_room-preview.jpg', alt: 'Người vận hành trước bảng điều khiển', caption: 'Hoạt hình 2D · Phòng điều hành' },
+  signal_network: { src: '/static/signal_network-preview.jpg', alt: 'Các nút gửi tín hiệu qua mạng', caption: 'Hoạt hình 2D · Mạng liên kết' },
+  orbital_system: { src: '/static/orbital_system-preview.jpg', alt: 'Các thiên thể chuyển động theo quỹ đạo', caption: 'Hoạt hình 2D · Hệ quỹ đạo' },
+  parallax_city_walk: { src: '/static/parallax-city-walk-preview.jpg', alt: 'Người đi bộ trên vỉa hè thành phố về đêm với các lớp cảnh nền chuyển động', caption: 'Hoạt hình 2D · Phố đêm phân lớp' },
+  cretaceous_coast: { src: '/static/cretaceous-coast-preview.jpg', alt: 'Hai khủng long chạy trên bờ biển trong cảnh 3D', caption: 'Hoạt hình 3D · Bờ biển kỷ Phấn Trắng' },
 };
 
 function describeBeats(beats) {
   const labels = { wide: 'toàn cảnh', medium: 'trung cảnh', close: 'cận cảnh', extreme_close: 'đặc tả' };
-  return beats.map(beat => {
+  return beats.map((beat) => {
     const seconds = number.format(beat.at_sec);
     return `${seconds}s · ${beat.cut ? 'Cắt' : 'Chuyển dần'} sang ${labels[beat.framing] || labels.wide}`;
   }).join(' / ');
@@ -421,6 +650,7 @@ function renderShots(project) {
     const template = shot.scene_template || 'none';
     const templatePreview = templatePreviews[template];
     const beats = !motion && !templatePreview ? shot.beats || [] : [];
+    const subShots = shot.sub_shots || [];
     const image = mediaPath(shot.image_url);
     const voice = mediaPath(shot.voice_url);
     const notes = new Set(shot.review_notes || []);
@@ -429,18 +659,25 @@ function renderShots(project) {
     const locked = shot.review_status === 'locked';
     const approved = shot.review_status === 'approved';
     const draft = state.shotDrafts.get(shotDraftKey(project.id, shot.shot_id));
+    const motionLabel = shot.motion_graphic?.template === 'star_trail_race'
+      ? 'Star-Trail Data Race'
+      : shot.motion_graphic?.template === 'explainer_card'
+      ? 'Explainer UI Card'
+      : 'Đồ họa chuyển động';
+
     return `
       <article class="panel shot-card" data-shot="${id}">
         <div class="shot-thumb">${templatePreview
           ? `<img src="${templatePreview.src}" width="640" height="360" loading="lazy" alt="${templatePreview.alt}">`
           : !motion && image
           ? `<img src="${escapeHtml(image)}" width="640" height="320" loading="lazy" alt="Minh họa cảnh ${id}">`
-          : `<span>${motion ? 'Đồ họa chuyển động' : 'Chưa có ảnh minh họa'}</span>`}</div>
+          : `<span>${motion ? motionLabel : 'Chưa có ảnh minh họa'}</span>`}</div>
         <div class="shot-body">
           <div class="shot-heading"><h3>Cảnh ${id}</h3><span class="shot-meta">${number.format(shot.duration_sec || 0)} giây · ${reviewLabels[shot.review_status] || reviewLabels.draft}</span></div>
           ${templatePreview ? `<p class="shot-meta">${escapeHtml(templatePreview.caption)}</p>` : ''}
           ${template === 'signal_network' && shot.scene_content?.labels?.length
             ? `<p class="shot-meta">${escapeHtml(shot.scene_content.labels.join(' · '))}</p>` : ''}
+          ${subShots.length ? `<div class="subshot-pills">${subShots.map((s) => `<span class="subshot-pill">${escapeHtml(s.sub_shot_id)} (${number.format(s.start_sec)}–${number.format(s.end_sec)}s)</span>`).join('')}</div>` : ''}
           <label class="field" for="narration-${id}">Lời bình tiếng Anh
             <textarea id="narration-${id}" name="narration" rows="3" lang="en">${escapeHtml(draft ?? shot.narration_en)}</textarea>
           </label>
@@ -449,7 +686,7 @@ function renderShots(project) {
             <p>${escapeHtml(shot.narration_vi || 'Chưa có lời bình tiếng Việt.')}</p>
             ${shot.sfx_tags?.length ? `<p>${escapeHtml(shot.sfx_tags.join(', '))}</p>` : ''}
           </details>
-          ${[...notes].map(note => `<p class="shot-warning">${escapeHtml(note)}</p>`).join('')}
+          ${[...notes].map((note) => `<p class="shot-warning">${escapeHtml(note)}</p>`).join('')}
           ${hero && shot.hero_enabled ? `<video controls muted playsinline preload="metadata" style="width:100%" src="${escapeHtml(hero)}"></video>` : ''}
           ${voice ? `<audio controls preload="none" src="${escapeHtml(voice)}" aria-label="Nghe lời bình cảnh ${id}"></audio>` : ''}
           ${motion ? '' : `<label class="field" for="template-${id}">Nguồn hình
@@ -462,8 +699,8 @@ function renderShots(project) {
             ${locked ? '' : `<button id="shot-review-${id}" type="button" class="button button-small" data-action="review" aria-pressed="${approved}">${approved ? 'Bỏ duyệt' : 'Duyệt cảnh'}</button>`}
             <button id="shot-lock-${id}" type="button" class="button button-small" data-action="lock">${locked ? 'Mở khóa' : 'Khóa cảnh'}</button>
             ${!motion && !locked && !templatePreview ? `<button id="shot-visual-${id}" type="button" class="button button-small" data-action="visual">Tạo lại ảnh</button>` : ''}
-            ${!locked && image && !motion && !templatePreview && (state.hasFal || hero) ?
-              `<button type="button" class="button button-small" data-action="hero">${shot.hero_enabled ? 'Tắt clip điểm nhấn' : hero ? 'Dùng lại clip' : 'Tạo clip 5 giây · Có phí'}</button>` : ''}
+            ${!locked && image && !motion && !templatePreview && (state.hasFal || hero)
+              ? `<button type="button" class="button button-small" data-action="hero">${shot.hero_enabled ? 'Tắt clip điểm nhấn' : hero ? 'Dùng lại clip' : 'Tạo clip 5 giây · Có phí'}</button>` : ''}
             ${locked ? '' : `<button id="shot-audio-${id}" type="button" class="button button-small" data-action="audio">Thu âm lại</button>`}
           </div>
         </div>
@@ -480,6 +717,7 @@ function syncProjectButtons() {
   const inactive = state.actionPending || !state.project || busyStatuses.has(state.project.status);
   el('render16x9Btn').disabled = inactive || !state.project?.shots.length;
   el('render9x16Btn').disabled = el('render16x9Btn').disabled;
+  if (el('generateThumbBtn')) el('generateThumbBtn').disabled = inactive || !state.project;
   el('resumeProjectBtn').disabled = inactive;
   for (const control of el('shotsGrid').querySelectorAll('button, select[name="template"]')) {
     control.disabled = inactive || control.hasAttribute('data-locked');
@@ -536,7 +774,7 @@ function handleShot(button) {
             button.value = previous;
             return '';
           }
-          const items = labels.split(',').map(item => item.trim()).filter(Boolean);
+          const items = labels.split(',').map((item) => item.trim()).filter(Boolean);
           if (items.length < 2 || items.length > 6) throw Error('Cần từ hai đến sáu nhãn.');
           body.scene_content = { ...shot.scene_content, labels: items };
         }
@@ -567,7 +805,7 @@ async function checkConnection() {
   try {
     const { llm, voices } = await api('/api/health');
     state.hasFal = Boolean(llm?.fal_configured);
-    setText('sourceNotice', 'Chưa có khóa tạo ảnh. Studio sẽ dùng vector 2D cho toàn bộ cảnh minh họa mới.');
+    setText('sourceNotice', 'Chưa có khóa tạo ảnh. Studio sẽ dùng vector 2D / Data Race bằng code cho các cảnh mới.');
     el('sourceNotice').hidden = state.hasFal || Boolean(llm?.gemini_configured);
     if (state.project) renderProject(state.project);
     el('llmStatusPill').dataset.state = llm?.online ? 'online' : 'offline';
@@ -613,12 +851,15 @@ async function saveSettings(event) {
   button.disabled = true;
   feedback('settingsStatus', 'Đang lưu cài đặt…');
   try {
-    await api('/api/settings', { method: 'POST', body: {
-      NHUBCODE_BASE_URL: el('cfgBaseUrl').value.trim(),
-      NHUBCODE_MODEL: el('cfgModel').value.trim(),
-      GEMINI_API_KEY: el('cfgGeminiKey').value.trim() || '***KEEP***',
-      FAL_KEY: el('cfgFalKey').value.trim() || '***KEEP***',
-    } });
+    await api('/api/settings', {
+      method: 'POST',
+      body: {
+        NHUBCODE_BASE_URL: el('cfgBaseUrl').value.trim(),
+        NHUBCODE_MODEL: el('cfgModel').value.trim(),
+        GEMINI_API_KEY: el('cfgGeminiKey').value.trim() || '***KEEP***',
+        FAL_KEY: el('cfgFalKey').value.trim() || '***KEEP***',
+      },
+    });
     el('settingsModal').close();
     toast('Đã lưu cài đặt API.');
     void checkConnection();
@@ -646,6 +887,18 @@ function init() {
     feedback('productionError', '');
   });
   el('loadSampleBtn').addEventListener('click', loadSample);
+  el('loadRaceSampleBtn')?.addEventListener('click', loadRaceSample);
+  el('refreshPresetsBtn')?.addEventListener('click', refreshStylePresets);
+
+  el('stylePresetGrid')?.addEventListener('click', (event) => {
+    const card = event.target.closest('[data-preset]');
+    if (card) selectPreset(card.dataset.preset);
+  });
+  el('templateVideoList')?.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-extract]');
+    if (btn) void extractPresetFromTemplate(btn.dataset.extract, btn);
+  });
+
   el('referenceUrl').addEventListener('input', resetReference);
   el('referencePanel').addEventListener('keydown', (event) => {
     if (event.target.id === 'referenceUrl' && event.key === 'Enter') {
@@ -658,6 +911,7 @@ function init() {
     resetReference();
     el('analyzeReferenceBtn').focus();
   });
+
   el('previewFormats').addEventListener('click', (event) => {
     const button = event.target.closest('[data-ratio]');
     if (button && state.project) {
@@ -666,6 +920,36 @@ function init() {
       el('previewFormats').querySelector('[aria-pressed="true"]')?.focus();
     }
   });
+
+  el('timelineTrack')?.addEventListener('click', (event) => {
+    const block = event.target.closest('[data-jump]');
+    if (!block) return;
+    const card = el('shotsGrid').querySelector(`[data-shot="${CSS.escape(block.dataset.jump)}"]`);
+    if (card) {
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      card.classList.add('highlight');
+      setTimeout(() => card.classList.remove('highlight'), 1800);
+    }
+  });
+
+  document.querySelector('.inspector-tabs')?.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-tab]');
+    if (!btn) return;
+    const target = btn.dataset.tab;
+    document.querySelectorAll('.inspector-tabs .tab-btn').forEach((b) => {
+      const active = b.dataset.tab === target;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', String(active));
+    });
+    el('tabPublish').hidden = target !== 'publish';
+    el('tabQa').hidden = target !== 'qa';
+  });
+
+  el('generateThumbBtn')?.addEventListener('click', () => projectAction(async (path) => {
+    await api(`${path}/thumbnail`, { method: 'POST' });
+    return 'Đã tạo ảnh bìa YouTube 1280×720.';
+  }));
+
   for (const ratio of ['16:9', '9:16']) {
     el(`render${ratio.replace(':', 'x')}Btn`).addEventListener('click', () => projectAction(async (path) => {
       await api(`${path}/render`, { method: 'POST', body: { aspect_ratio: ratio } });
@@ -674,6 +958,7 @@ function init() {
   el('resumeProjectBtn').addEventListener('click', () => projectAction(async (path) => {
     await api(`${path}/resume`, { method: 'POST' });
   }));
+
   el('shotsGrid').addEventListener('input', (event) => {
     const shotId = event.target.closest('[data-shot]')?.dataset.shot;
     if (shotId && event.target.name === 'narration') {
@@ -690,6 +975,7 @@ function init() {
     const button = event.target.closest('button[data-action]');
     if (button) handleShot(button);
   });
+
   for (const [button, source] of [['copyYtBtn', 'ytSeoBox'], ['copySocialBtn', 'socialSeoBox']]) {
     el(button).addEventListener('click', async () => {
       try {
@@ -700,11 +986,14 @@ function init() {
       }
     });
   }
+
   el('openSettingsBtn').addEventListener('click', openSettings);
   el('closeSettingsBtn').addEventListener('click', () => el('settingsModal').close());
   el('settingsForm').addEventListener('submit', saveSettings);
   window.addEventListener('hashchange', () => openRoute({ focus: true }));
+
   updateEditor();
+  void refreshStylePresets();
   void openRoute();
   void refreshProjects();
   void checkConnection();

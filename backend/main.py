@@ -192,6 +192,8 @@ async def api_create_project(req: CreateProjectRequest, background_tasks: Backgr
         aspect_ratio=req.aspect_ratio,
         voice_id=req.voice_id,
         visual_style=req.visual_style,
+        style_preset_id=req.style_preset_id,
+        target_duration_sec=req.target_duration_sec,
         visual_provider=req.visual_provider,
         subtitles_enabled=req.subtitles_enabled,
     )

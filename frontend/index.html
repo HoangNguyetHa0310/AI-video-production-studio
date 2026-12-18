@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f4fa">
-  <title>CineBoard Studio</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232d214e'/%3E%3Cpath d='M8 9h16v14H8zM12 9v14m8-14v14M8 14h4m8 0h4M8 18h4m8 0h4' fill='none' stroke='%23eee5ff' stroke-width='1.5'/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#090b10">
+  <title>CineBoard Studio — AI Video Director</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Cpath d='M8 9h16v14H8zM12 9v14m8-14v14M8 14h4m8 0h4M8 18h4m8 0h4' fill='none' stroke='%23ffffff' stroke-width='1.5'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/styles.css">
   <script defer src="/static/app.js"></script>
 </head>
@@ -24,20 +24,39 @@
     <symbol id="i-portrait" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 12 7-12 7Z" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="m21 15-5-5-8 8"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
   </svg>
 
   <aside class="sidebar" aria-label="Điều hướng studio">
     <a class="brand" href="#" aria-label="CineBoard Studio, tạo video">
       <span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-film"/></svg></span>
-      <span><strong>CineBoard</strong><small>Video Studio</small></span>
+      <span><strong>CineBoard</strong><small>AI Video Studio v3</small></span>
     </a>
+
     <a id="newProjectBtn" class="button button-primary new-project" href="#" aria-current="page">
       <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg> Tạo video mới
     </a>
+
+    <section class="sidebar-section" aria-labelledby="templateLibraryTitle">
+      <div class="sidebar-section-head">
+        <h2 id="templateLibraryTitle"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"/></svg> Video mẫu</h2>
+        <span id="templateVideoCount" class="count">0</span>
+      </div>
+      <div id="templateVideoList" class="template-video-list">
+        <p class="library-empty">Bỏ file .mp4 vào <code>video-template/</code></p>
+      </div>
+    </section>
+
     <section class="project-library" aria-labelledby="libraryTitle">
-      <h2 id="libraryTitle"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg> Dự án của bạn <span id="projectCount" class="count">0</span></h2>
+      <div class="sidebar-section-head">
+        <h2 id="libraryTitle"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg> Dự án của bạn</h2>
+        <span id="projectCount" class="count">0</span>
+      </div>
       <div id="projectList"><p class="library-empty">Đang tải danh sách…</p></div>
     </section>
+
     <div class="sidebar-footer">
       <button id="openSettingsBtn" type="button" class="button button-plain">
         <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg> Cài đặt API
@@ -47,45 +66,74 @@
 
   <div class="workspace-shell">
     <header class="topbar">
-      <p class="breadcrumb">Studio <span aria-hidden="true">/</span> <strong id="currentViewLabel">Tạo video</strong></p>
-      <span id="llmStatusPill" class="connection" role="status"><span class="status-dot"></span><span id="llmStatusText">Đang kiểm tra AI…</span></span>
+      <div class="topbar-left">
+        <p class="breadcrumb">Studio <span aria-hidden="true">/</span> <strong id="currentViewLabel">Tạo video</strong></p>
+      </div>
+      <div class="topbar-right">
+        <span id="activePresetBadge" class="preset-pill" hidden>Preset: mặc định</span>
+        <span id="llmStatusPill" class="connection" role="status"><span class="status-dot"></span><span id="llmStatusText">Đang kiểm tra AI…</span></span>
+      </div>
     </header>
 
     <main id="workspace" class="workspace" tabindex="-1">
+      <!-- CREATE VIEW -->
       <section id="createView" aria-labelledby="createTitle">
-        <header class="studio-cover">
+        <header class="studio-hero">
           <div>
-            <h1 id="createTitle" tabindex="-1">Tạo phim tài liệu</h1>
-            <p>Từ kịch bản của bạn đến video hoạt hình 2D, có lời bình tiếng Anh và phụ đề.</p>
+            <span class="hero-kicker">Reference-Driven Production</span>
+            <h1 id="createTitle" tabindex="-1">Sản xuất video theo phong cách mẫu</h1>
+            <p>Chọn Style Preset đã khóa (hoặc giải phẫu từ <code>video-template/</code>), nhập ý tưởng/kịch bản và xuất video 1080p chuẩn YouTube.</p>
           </div>
         </header>
+
+        <section class="preset-strip" aria-labelledby="presetStripTitle">
+          <div class="section-row">
+            <div>
+              <h2 id="presetStripTitle">1. Chọn Style Preset (Khóa phong cách)</h2>
+              <p>Màu sắc, engine dựng hình và nhịp cắt được đồng bộ từ video #1 đến video #100.</p>
+            </div>
+            <button id="refreshPresetsBtn" type="button" class="button button-small button-plain">Làm mới danh sách</button>
+          </div>
+          <div id="stylePresetGrid" class="preset-grid" role="radiogroup" aria-label="Danh sách Style Preset"></div>
+        </section>
 
         <form id="productionForm" class="production-layout" novalidate>
           <section class="panel editor" aria-labelledby="editorTitle">
             <div class="panel-header">
-              <div><h2 id="editorTitle">Kịch bản của bạn</h2><p>Dán kịch bản phân cảnh hoặc bắt đầu với một ý tưởng.</p></div>
-              <button id="loadSampleBtn" type="button" class="button button-soft"><svg class="icon" aria-hidden="true"><use href="#i-script"/></svg> Dùng kịch bản mẫu</button>
+              <div>
+                <h2 id="editorTitle">2. Ý tưởng hoặc Kịch bản</h2>
+                <p>Hỗ trợ dán kịch bản 6 cột hoặc gõ nhanh ý tưởng chủ đề.</p>
+              </div>
+              <div class="button-row">
+                <button id="loadRaceSampleBtn" type="button" class="button button-small button-soft"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"/></svg> Mẫu Cuộc đua AI</button>
+                <button id="loadSampleBtn" type="button" class="button button-small"><svg class="icon" aria-hidden="true"><use href="#i-script"/></svg> Mẫu Tài liệu 2D</button>
+              </div>
             </div>
+
             <fieldset class="segmented">
               <legend class="sr-only">Loại nội dung</legend>
-              <label><input type="radio" name="inputMode" value="script" checked><span><svg class="icon" aria-hidden="true"><use href="#i-script"/></svg> Kịch bản</span></label>
-              <label><input type="radio" name="inputMode" value="idea"><span><svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg> Ý tưởng</span></label>
+              <label><input type="radio" name="inputMode" value="idea" checked><span><svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg> Ý tưởng nhanh</span></label>
+              <label><input type="radio" name="inputMode" value="script"><span><svg class="icon" aria-hidden="true"><use href="#i-script"/></svg> Kịch bản 6 cột</span></label>
             </fieldset>
+
             <label id="rawInputLabel" class="sr-only" for="rawInput">Nội dung kịch bản</label>
-            <textarea id="rawInput" name="script" rows="9" required aria-describedby="inputHint productionError" placeholder="Dán kịch bản 6 cột hoặc văn bản thô từ Word, Google Docs hay Sheets…"></textarea>
-            <div class="editor-footer"><span id="inputHint">Kịch bản 6 cột hoặc văn bản thô</span><span id="inputCount">0 ký tự</span></div>
+            <textarea id="rawInput" name="script" rows="10" required aria-describedby="inputHint productionError" placeholder="Ví dụ: Video 3 phút phân tích 4 năm cạnh tranh AI (2022–2026) với 16 lần đổi ngôi số 1 giữa OpenAI, Anthropic, Google và DeepSeek..."></textarea>
+            <div class="editor-footer">
+              <span id="inputHint">Nhập chủ đề và thời lượng mong muốn — Đạo diễn AI tự chia cảnh &amp; SubShot</span>
+              <span id="inputCount">0 ký tự</span>
+            </div>
             <p class="field-feedback" id="productionError" role="alert" hidden></p>
 
             <details class="reference-panel" id="referencePanel">
               <summary>
                 <span class="feature-icon"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></span>
-                <span><strong>Video tham chiếu</strong><small>Phân tích nhịp cắt từ tệp YouTube hoặc TikTok</small></span>
+                <span><strong>Phân tích nhịp cắt từ tệp tải lên</strong><small>Đo tốc độ cắt cảnh cục bộ (tùy chọn bổ sung)</small></span>
                 <span class="optional">Tùy chọn</span>
                 <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
               </summary>
               <div class="reference-content">
-                <p>Link dùng để ghi nguồn. Chọn tệp video bạn có quyền sử dụng để studio đo nhịp cắt và thời lượng tại máy.</p>
-                <label class="field" for="referenceUrl">Link YouTube hoặc TikTok (tùy chọn)
+                <p>Chọn tệp video cục bộ để đo nhịp cắt tham khảo; tệp được xóa ngay sau phân tích.</p>
+                <label class="field" for="referenceUrl">Link nguồn ghi chú (tùy chọn)
                   <input id="referenceUrl" name="referenceUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://www.youtube.com/watch?v=…">
                 </label>
                 <label class="field" for="referenceFile">Tệp video
@@ -93,8 +141,8 @@
                 </label>
                 <label class="check-row"><input type="checkbox" id="referenceRightsCheck" name="referenceRights"> Tôi có quyền dùng tệp này để phân tích.</label>
                 <div class="button-row">
-                  <button id="analyzeReferenceBtn" type="button" class="button">Phân tích nhịp cắt</button>
-                  <button id="clearReferenceBtn" type="button" class="button button-plain" hidden>Bỏ tham chiếu</button>
+                  <button id="analyzeReferenceBtn" type="button" class="button button-small">Phân tích nhịp cắt</button>
+                  <button id="clearReferenceBtn" type="button" class="button button-small button-plain" hidden>Bỏ tham chiếu</button>
                 </div>
                 <p id="referenceStatus" class="field-feedback" role="status" hidden></p>
                 <pre id="referenceBriefBox" class="reference-brief" hidden></pre>
@@ -104,29 +152,48 @@
 
           <section class="panel production-options" aria-labelledby="optionsTitle">
             <div class="panel-header">
-              <div><h2 id="optionsTitle">Cấu hình video</h2><p>Chọn cách video sẽ được xuất.</p></div>
+              <div>
+                <h2 id="optionsTitle">3. Cấu hình xuất bản</h2>
+                <p>Chốt thời lượng, khung hình và âm thanh.</p>
+              </div>
               <span class="feature-icon"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></span>
             </div>
+
+            <fieldset class="duration-picker">
+              <legend>Thời lượng mục tiêu</legend>
+              <div class="duration-pills">
+                <label><input type="radio" name="targetDuration" value="60"><span>1 phút</span></label>
+                <label><input type="radio" name="targetDuration" value="120" checked><span>2 phút</span></label>
+                <label><input type="radio" name="targetDuration" value="180"><span>3 phút</span></label>
+                <label><input type="radio" name="targetDuration" value="300"><span>5 phút</span></label>
+                <label><input type="radio" name="targetDuration" value="600"><span>10 phút</span></label>
+              </div>
+            </fieldset>
+
             <fieldset class="ratios">
               <legend>Khung hình</legend>
               <div class="ratio-options">
-                <label><input type="radio" name="aspectRatio" value="16:9" checked><span><svg class="icon" aria-hidden="true"><use href="#i-landscape"/></svg><strong>16:9 Ngang</strong><small>YouTube</small></span></label>
-                <label><input type="radio" name="aspectRatio" value="9:16"><span><svg class="icon" aria-hidden="true"><use href="#i-portrait"/></svg><strong>9:16 Dọc</strong><small>Shorts, TikTok, Reels</small></span></label>
+                <label><input type="radio" name="aspectRatio" value="16:9" checked><span><svg class="icon" aria-hidden="true"><use href="#i-landscape"/></svg><strong>16:9 Ngang</strong><small>YouTube 1080p</small></span></label>
+                <label><input type="radio" name="aspectRatio" value="9:16"><span><svg class="icon" aria-hidden="true"><use href="#i-portrait"/></svg><strong>9:16 Dọc</strong><small>Shorts / TikTok</small></span></label>
               </div>
             </fieldset>
+
             <label class="field" for="voiceSelect">Giọng đọc tiếng Anh
               <select id="voiceSelect" name="voice"><option value="en-US-ChristopherNeural">Christopher (Mỹ)</option></select>
             </label>
-            <label class="field" for="styleSelect">Phong cách hình ảnh
+
+            <label class="field" for="styleSelect">Bảng nét vẽ 2D (khi dùng nhánh minh họa)
               <select id="styleSelect" name="style">
                 <option value="dark_historical_2d">2D điện ảnh tương phản cao</option>
                 <option value="kurzgesagt_vector">2D vector hiện đại</option>
                 <option value="noir_thriller_2d">2D trinh thám noir</option>
               </select>
             </label>
-            <p id="sourceNotice" class="shot-meta" hidden></p>
+
+            <p id="sourceNotice" class="shot-meta notice-banner" hidden></p>
+
             <details class="advanced">
-              <summary>Tùy chọn tạo hình <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+              <summary>Tùy chọn nâng cao <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
               <label class="field" for="providerSelect">Chế độ tạo hình
                 <select id="providerSelect" name="provider">
                   <option value="auto">Tự động chọn công cụ</option>
@@ -134,49 +201,118 @@
                 </select>
               </label>
             </details>
-            <label class="check-row subtitles-option"><input type="checkbox" id="subtitlesCheck" name="subtitles" checked><span><strong>Phụ đề tiếng Anh</strong><small>Hiện sáng theo từng từ</small></span></label>
-            <button id="startProductionBtn" type="submit" class="button button-primary produce-button"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Sản xuất video</span></button>
+
+            <label class="check-row subtitles-option"><input type="checkbox" id="subtitlesCheck" name="subtitles" checked><span><strong>Phụ đề tiếng Anh</strong><small>Hiện sáng theo từng từ (word-level)</small></span></label>
+
+            <button id="startProductionBtn" type="submit" class="button button-primary produce-button">
+              <svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Sản xuất video</span>
+            </button>
           </section>
         </form>
       </section>
 
+      <!-- PROJECT STUDIO VIEW -->
       <section id="projectView" aria-labelledby="projTitle" hidden>
         <header class="project-header">
-          <div><h1 id="projTitle" tabindex="-1">Dự án video</h1><p id="projMeta"></p></div>
+          <div>
+            <h1 id="projTitle" tabindex="-1">Dự án video</h1>
+            <p id="projMeta" class="proj-meta"></p>
+          </div>
           <div class="button-row" aria-label="Xuất video">
+            <button id="generateThumbBtn" type="button" class="button button-soft"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg> Tạo Thumbnail</button>
             <button id="render16x9Btn" type="button" class="button"><svg class="icon" aria-hidden="true"><use href="#i-landscape"/></svg> Xuất 16:9</button>
-            <button id="render9x16Btn" type="button" class="button"><svg class="icon" aria-hidden="true"><use href="#i-portrait"/></svg> Xuất 9:16</button>
+            <button id="render9x16Btn" type="button" class="button button-primary"><svg class="icon" aria-hidden="true"><use href="#i-portrait"/></svg> Xuất 9:16</button>
           </div>
         </header>
-        <p id="visualNotice" class="shot-meta" hidden></p>
+
+        <p id="visualNotice" class="shot-meta notice-banner" hidden></p>
+
+        <!-- 5-Stage Pipeline Stepper -->
         <section id="progressBox" class="panel progress-box" aria-labelledby="progressStatusTitle" hidden>
-          <div class="panel-header"><h2 id="progressStatusTitle">Tiến độ sản xuất</h2><strong id="progressPercentText"></strong></div>
+          <div class="panel-header">
+            <h2 id="progressStatusTitle">Tiến độ sản xuất</h2>
+            <strong id="progressPercentText">0%</strong>
+          </div>
+          <div id="stageStepper" class="stage-stepper" aria-label="Các bước sản xuất">
+            <span class="stage-step" data-stage="parse">1. Kịch bản</span>
+            <span class="stage-step" data-stage="voice">2. Voice &amp; Timestamp</span>
+            <span class="stage-step" data-stage="visual">3. Visual / Data</span>
+            <span class="stage-step" data-stage="audio">4. Hòa âm -14 LUFS</span>
+            <span class="stage-step" data-stage="render">5. Render &amp; QA</span>
+          </div>
           <progress id="projectProgress" max="100" value="0" aria-label="Tiến độ sản xuất"></progress>
-          <p id="progressMessageText" role="status"></p>
-          <button id="resumeProjectBtn" type="button" class="button button-soft" hidden>Tiếp tục sản xuất</button>
+          <div class="progress-foot">
+            <p id="progressMessageText" role="status"></p>
+            <button id="resumeProjectBtn" type="button" class="button button-small button-soft" hidden>Tiếp tục sản xuất</button>
+          </div>
         </section>
 
+        <!-- Studio Stage + Right Inspector -->
         <div class="cinema-grid">
-          <section class="panel" aria-labelledby="previewTitle">
-            <div class="panel-header"><h2 id="previewTitle">Xem trước video</h2><div id="previewFormats" class="button-row" hidden></div></div>
-            <div id="videoContainer" class="video-player"></div>
-            <div id="downloadBar" class="download-bar button-row" hidden></div>
-          </section>
-          <section class="panel publishing" aria-labelledby="publishingTitle">
-            <div class="panel-header"><h2 id="publishingTitle">Nội dung đăng tải</h2></div>
-            <div class="publish-item">
-              <div class="publish-heading"><h3>YouTube</h3><button id="copyYtBtn" type="button" class="button button-soft button-small" aria-label="Sao chép nội dung YouTube">Sao chép</button></div>
-              <pre id="ytSeoBox" class="seo-box" tabindex="0"></pre>
+          <div class="stage-column">
+            <section class="panel viewport-panel" aria-labelledby="previewTitle">
+              <div class="panel-header">
+                <h2 id="previewTitle">Màn hình xem trước</h2>
+                <div id="previewFormats" class="button-row" hidden></div>
+              </div>
+              <div id="videoContainer" class="video-player"></div>
+              <div id="downloadBar" class="download-bar button-row" hidden></div>
+            </section>
+
+            <section class="panel timeline-panel" aria-labelledby="timelineTitle">
+              <div class="panel-header">
+                <div>
+                  <h2 id="timelineTitle">Timeline phân cảnh</h2>
+                  <p>Bấm vào từng khối để nhảy nhanh tới cảnh cần chỉnh sửa hoặc tạo lại.</p>
+                </div>
+                <span id="timelineSummary" class="count">0s</span>
+              </div>
+              <div id="timelineTrack" class="timeline-track" role="list"></div>
+            </section>
+          </div>
+
+          <section class="panel publishing inspector-panel" aria-labelledby="publishingTitle">
+            <div class="inspector-tabs" role="tablist">
+              <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="publish">Xuất bản YouTube</button>
+              <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="qa">Kiểm duyệt &amp; QA</button>
             </div>
-            <div class="publish-item">
-              <div class="publish-heading"><h3>TikTok &amp; Facebook</h3><button id="copySocialBtn" type="button" class="button button-soft button-small" aria-label="Sao chép nội dung TikTok và Facebook">Sao chép</button></div>
-              <pre id="socialSeoBox" class="seo-box" tabindex="0"></pre>
+
+            <div id="tabPublish" class="tab-pane">
+              <h2 id="publishingTitle" class="sr-only">Nội dung đăng tải</h2>
+              <div id="thumbPreviewBox" class="thumb-preview-box" hidden>
+                <div class="publish-heading">
+                  <h3>Thumbnail 1280×720</h3>
+                  <a id="downloadThumbLink" class="button button-small button-soft" download="thumbnail_1280x720.jpg">Tải ảnh bìa</a>
+                </div>
+                <img id="thumbPreviewImg" alt="Thumbnail YouTube 1280x720" loading="lazy">
+              </div>
+
+              <div class="publish-item">
+                <div class="publish-heading"><h3>YouTube (Tiêu đề, Mô tả &amp; Chapters)</h3><button id="copyYtBtn" type="button" class="button button-soft button-small" aria-label="Sao chép nội dung YouTube">Sao chép</button></div>
+                <pre id="ytSeoBox" class="seo-box" tabindex="0"></pre>
+              </div>
+              <div class="publish-item">
+                <div class="publish-heading"><h3>TikTok &amp; Facebook</h3><button id="copySocialBtn" type="button" class="button button-soft button-small" aria-label="Sao chép nội dung TikTok và Facebook">Sao chép</button></div>
+                <pre id="socialSeoBox" class="seo-box" tabindex="0"></pre>
+              </div>
+            </div>
+
+            <div id="tabQa" class="tab-pane" hidden>
+              <div id="qaChecklist" class="qa-checklist">
+                <p class="library-empty">Báo cáo kiểm duyệt sẽ xuất hiện sau khi tạo tài nguyên và render.</p>
+              </div>
             </div>
           </section>
         </div>
 
+        <!-- Storyboard Shot Cards -->
         <section class="storyboard" aria-labelledby="storyboardTitle">
-          <div class="panel-header"><div><h2 id="storyboardTitle">Bảng phân cảnh</h2><p>Nghe lời bình, chỉnh sửa và duyệt từng cảnh trước khi xuất.</p></div></div>
+          <div class="panel-header">
+            <div>
+              <h2 id="storyboardTitle">Bảng điều khiển từng cảnh (Storyboard &amp; SubShot)</h2>
+              <p>Nghe lời bình, đổi nguồn hình, khóa cảnh đã ưng hoặc bấm tạo lại riêng từng cảnh.</p>
+            </div>
+          </div>
           <div id="shotsGrid" class="shots-grid"></div>
         </section>
       </section>
