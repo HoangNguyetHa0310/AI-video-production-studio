@@ -2,6 +2,11 @@
 
 > Hướng dẫn cho agent làm việc trong repository này. Các mục tiêu dưới đây không mặc nhiên là tính năng đã hoàn thành.
 
+## Kim chỉ nam & Lưu vết tiến hóa dự án (`implementation-plan-versions/`)
+- **Kim chỉ nam (North Star):** Đưa vào **1 kịch bản (hoặc ý tưởng)** + **1 video mẫu cung cấp phong cách** (`video-template/`) → hệ thống tự động tạo ra **1 video AI hoàn chỉnh đúng phong cách mẫu đó**, sẵn sàng đăng YouTube/Shorts.
+- **Bắt buộc đọc đầu tiên:** Trước khi lập kế hoạch hay sửa code lớn, mọi agent phải đọc `implementation-plan-versions/STATE.md` để nắm rõ trạng thái thực tế, các commit đã làm và **danh sách sai lầm quá khứ không được lặp lại**.
+- **Quy ước cập nhật:** Mọi kế hoạch mới lưu thành `implementation-plan-versions/implementation_plan_vN.md` (tăng dần theo phiên bản). Sau khi triển khai xong mỗi phiên bản, cập nhật `implementation-plan-versions/STATE.md` (trạng thái, commit, bài học mới) rồi commit & push.
+
 ## Quy trình Git theo sở thích chủ dự án
 - Chủ dự án tập trung vào ý tưởng và chất lượng sản phẩm; agent chủ động lập trình, kiểm tra, tạo commit bằng tiếng Việt và push các thay đổi thuộc nhiệm vụ lên nhánh upstream hiện tại sau khi hoàn thành, không cần hỏi lại cho từng lần thông thường.
 - Trước khi commit, xem trạng thái Git, chỉ đưa vào các thay đổi thuộc nhiệm vụ và không đưa bí mật như `.env` vào Git. Giữ nguyên thay đổi không liên quan; báo cáo commit, kết quả push và các kiểm tra đã chạy.
