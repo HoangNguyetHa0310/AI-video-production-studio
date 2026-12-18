@@ -196,7 +196,9 @@
               <summary>Tùy chọn nâng cao <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
               <label class="field" for="providerSelect">Chế độ tạo hình
                 <select id="providerSelect" name="provider">
-                  <option value="auto">Tự động chọn công cụ</option>
+                  <option value="auto">Tự động tốt nhất (Gemini → OpenAI → SVG)</option>
+                  <option value="gemini">Ưu tiên Gemini Native Image</option>
+                  <option value="openai">Ưu tiên OpenAI (gpt-image-1)</option>
                   <option value="svg_2d">Vector 2D bằng Claude API</option>
                 </select>
               </label>
@@ -298,6 +300,10 @@
             </div>
 
             <div id="tabQa" class="tab-pane" hidden>
+              <div class="publish-heading" style="margin-bottom:10px">
+                <h3>Kiểm duyệt tự động &amp; Vision QA</h3>
+                <button id="runVisionQaBtn" type="button" class="button button-small button-soft">Chạy Vision QA</button>
+              </div>
               <div id="qaChecklist" class="qa-checklist">
                 <p class="library-empty">Báo cáo kiểm duyệt sẽ xuất hiện sau khi tạo tài nguyên và render.</p>
               </div>
@@ -330,7 +336,8 @@
         <legend class="sr-only">Thông tin kết nối API</legend>
         <label class="field" for="cfgBaseUrl">Địa chỉ API Nhubcode<input id="cfgBaseUrl" name="apiUrl" type="url" autocomplete="off" spellcheck="false"></label>
         <label class="field" for="cfgModel">Mô hình AI<input id="cfgModel" name="model" autocomplete="off" spellcheck="false"></label>
-        <label class="field" for="cfgGeminiKey">Khóa Gemini (tùy chọn)<input id="cfgGeminiKey" name="geminiKey" type="password" autocomplete="new-password"></label>
+        <label class="field" for="cfgGeminiKey">Khóa Gemini (tạo ảnh &amp; Vision QA)<input id="cfgGeminiKey" name="geminiKey" type="password" autocomplete="new-password"></label>
+        <label class="field" for="cfgOpenAiKey">Khóa OpenAI / ChatGPT (gpt-image-1)<input id="cfgOpenAiKey" name="openaiKey" type="password" autocomplete="new-password"></label>
         <label class="field" for="cfgFalKey">Khóa fal.ai (tùy chọn)<input id="cfgFalKey" name="falKey" type="password" autocomplete="new-password"></label>
       </fieldset>
       <div class="dialog-footer">

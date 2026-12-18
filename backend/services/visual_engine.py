@@ -2,15 +2,109 @@ from __future__ import annotations
 
 import base64
 import subprocess
+import time
+from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
+from typing import Any
+
 import httpx
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
 from backend.config import CHROME_BIN, get_settings
 from backend.models import Shot
-from backend.services.llm_director import generate_svg_illustration_for_shot
+from backend.services.llm_director import STYLE_BIBLE, generate_svg_illustration_for_shot
+
+# Circuit breaker TTL (seconds) when a provider fails due to quota/billing exhaustion.
+_PROVIDER_COOLDOWN_SEC = 180.0
+
+
+@dataclass
+class ProviderFailure:
+    provider: str
+    reason: str
+    detail: str
+    until_ts: float
+
+
+_PROVIDER_COOLDOWN: dict[str, ProviderFailure] = {}
+
+
+def reset_provider_health() -> None:
+    """Clear cached quota/billing circuit breakers (useful after updating keys or in tests)."""
+    _PROVIDER_COOLDOWN.clear()
+
+
+def _mark_provider_cooldown(provider: str, reason: str, detail: str) -> None:
+    _PROVIDER_COOLDOWN[provider] = ProviderFailure(
+        provider=provider,
+        reason=reason,
+        detail=detail[:240],
+        until_ts=time.monotonic() + _PROVIDER_COOLDOWN_SEC,
+    )
+
+
+def _active_cooldown(provider: str) -> ProviderFailure | None:
+    entry = _PROVIDER_COOLDOWN.get(provider)
+    if not entry:
+        return None
+    if time.monotonic() >= entry.until_ts:
+        _PROVIDER_COOLDOWN.pop(provider, None)
+        return None
+    return entry
+
+
+def get_provider_health_snapshot() -> dict[str, Any]:
+    """Return configured image/vision providers and any active quota/billing cooldowns."""
+    s = get_settings()
+
+    def _entry(name: str, configured: bool, model: str) -> dict[str, Any]:
+        cd = _active_cooldown(name)
+        return {
+            "configured": configured,
+            "model": model,
+            "status": (
+                "unconfigured"
+                if not configured
+                else (f"cooldown:{cd.reason}" if cd else "ready")
+            ),
+            "detail": cd.detail if cd else "",
+        }
+
+    return {
+        "auto_order": ["gemini", "openai", "fal", "claude_2d_vector"],
+        "providers": {
+            "gemini": _entry("gemini", bool(s.gemini_api_key), s.gemini_image_model),
+            "openai": _entry("openai", bool(s.openai_api_key), s.openai_image_model),
+            "fal": _entry("fal", bool(s.fal_key), "fal-ai/flux/schnell"),
+            "claude_2d_vector": _entry("claude_2d_vector", bool(s.nhubcode_api_key), s.nhubcode_model),
+        },
+        "vision_qa": {
+            "provider": "gemini",
+            "configured": bool(s.gemini_api_key),
+            "model": s.gemini_vision_model,
+        },
+    }
+
+
+def _dedupe_models(primary: str, fallbacks: list[str]) -> list[str]:
+    ordered: list[str] = []
+    for m in [primary, *fallbacks]:
+        clean = (m or "").strip()
+        if clean and clean not in ordered:
+            ordered.append(clean)
+    return ordered
+
+
+def _build_art_prompt(base_prompt: str, visual_style: str, width: int, height: int) -> str:
+    style_hint = STYLE_BIBLE.get(visual_style, STYLE_BIBLE["dark_historical_2d"])
+    orientation = "vertical 9:16 portrait framing" if height > width else "widescreen 16:9 cinematic framing"
+    cleaned = (base_prompt or "").strip()
+    if style_hint[:28].lower() not in cleaned.lower():
+        cleaned = f"{cleaned}. {style_hint}" if cleaned else style_hint
+    return f"{cleaned}. {orientation}. Clean full-bleed artwork with zero embedded text, letters, or watermarks."
+
 
 def _rasterize_svg_to_png(svg_code: str, out_png: Path, width: int, height: int) -> Path:
     """Renders a self-contained SVG scene into a razor-sharp 1080p PNG via local Chrome Headless."""
@@ -66,20 +160,147 @@ def _rasterize_svg_to_png(svg_code: str, out_png: Path, width: int, height: int)
     return out_png
 
 
-async def _try_gemini_imagen(prompt: str, width: int, height: int, api_key: str) -> bytes | None:
-    aspect = "9:16" if height > width else "16:9"
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key={api_key}"
-    payload = {
-        "instances": [{"prompt": prompt}],
-        "parameters": {"sampleCount": 1, "aspectRatio": aspect},
-    }
-    async with httpx.AsyncClient(timeout=45.0) as client:
-        resp = await client.post(url, json=payload)
-        if resp.status_code == 200:
-            preds = resp.json().get("predictions", [])
-            if preds and "bytesBase64Encoded" in preds[0]:
-                return base64.b64decode(preds[0]["bytesBase64Encoded"])
+def _extract_gemini_inline_image(payload: dict[str, Any]) -> bytes | None:
+    for cand in payload.get("candidates") or []:
+        parts = (cand.get("content") or {}).get("parts") or []
+        for part in parts:
+            inline = part.get("inlineData") or part.get("inline_data")
+            if inline and inline.get("data"):
+                return base64.b64decode(inline["data"])
     return None
+
+
+async def _try_gemini_native_image(
+    prompt: str,
+    width: int,
+    height: int,
+    api_key: str,
+    primary_model: str = "gemini-3.1-flash-image",
+) -> tuple[bytes | None, str, str]:
+    """Generate a raster image via Gemini Native Image Generation (`generateContent`).
+
+    Returns `(image_bytes_or_None, source_tag, failure_note)`.
+    """
+    aspect = "9:16" if height > width else "16:9"
+    headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
+    models = _dedupe_models(
+        primary_model,
+        ["gemini-3.1-flash-image", "gemini-3-pro-image", "gemini-2.5-flash-image"],
+    )
+
+    last_note = ""
+    quota_hits = 0
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        for model in models:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            bodies = [
+                {
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {
+                        "responseModalities": ["IMAGE"],
+                        "imageConfig": {"aspectRatio": aspect},
+                    },
+                },
+                {
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"responseModalities": ["IMAGE"]},
+                },
+            ]
+            for idx, body in enumerate(bodies):
+                resp = await client.post(url, headers=headers, json=body)
+                if resp.status_code == 200:
+                    img_bytes = _extract_gemini_inline_image(resp.json())
+                    if img_bytes:
+                        tag = f"gemini_{model.replace('-', '_').replace('.', '_')}"
+                        return img_bytes, tag, ""
+                    last_note = f"Gemini ({model}) không trả về dữ liệu ảnh."
+                    break
+                if resp.status_code == 400 and idx == 0:
+                    # Retry once without imageConfig for older image models.
+                    continue
+                if resp.status_code == 429:
+                    quota_hits += 1
+                    body_txt = resp.text[:220]
+                    if "Free Tier" in body_txt or "limit: 0" in body_txt or "quota" in body_txt.lower():
+                        last_note = "Gemini Image chưa có hạn mức (Free Tier limit = 0; cần bật Pay-as-you-go tại AI Studio)"
+                    else:
+                        last_note = f"Gemini ({model}) bị giới hạn tốc độ (429)"
+                    break
+                if resp.status_code in (401, 403):
+                    _mark_provider_cooldown("gemini", "auth", f"HTTP {resp.status_code}: kiểm tra GEMINI_API_KEY")
+                    return None, "", "Gemini API key không hợp lệ hoặc bị từ chối (401/403)"
+                if resp.status_code == 404:
+                    last_note = f"Model {model} không khả dụng (404)"
+                    break
+                last_note = f"Gemini ({model}) lỗi HTTP {resp.status_code}"
+                break
+
+    if quota_hits >= len(models) and models:
+        _mark_provider_cooldown("gemini", "quota", last_note)
+    return None, "", last_note or "Gemini Image không trả về ảnh"
+
+
+async def _try_openai_image(
+    prompt: str,
+    width: int,
+    height: int,
+    api_key: str,
+    primary_model: str = "gpt-image-1",
+) -> tuple[bytes | None, str, str]:
+    """Generate a raster image via OpenAI Images API (`gpt-image-1` / `gpt-image-1-mini`).
+
+    Returns `(image_bytes_or_None, source_tag, failure_note)`.
+    """
+    size = "1024x1536" if height > width else "1536x1024"
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    models = _dedupe_models(primary_model, ["gpt-image-1", "gpt-image-1-mini"])
+
+    last_note = ""
+    quota_hits = 0
+    async with httpx.AsyncClient(timeout=75.0) as client:
+        for model in models:
+            payload = {
+                "model": model,
+                "prompt": prompt,
+                "n": 1,
+                "size": size,
+                "quality": "medium",
+            }
+            resp = await client.post(
+                "https://api.openai.com/v1/images/generations",
+                headers=headers,
+                json=payload,
+            )
+            if resp.status_code == 200:
+                data = resp.json().get("data") or []
+                if data:
+                    if data[0].get("b64_json"):
+                        raw = base64.b64decode(data[0]["b64_json"])
+                        return raw, f"openai_{model.replace('-', '_')}", ""
+                    if data[0].get("url"):
+                        img_resp = await client.get(data[0]["url"])
+                        if img_resp.status_code == 200:
+                            return img_resp.content, f"openai_{model.replace('-', '_')}", ""
+                last_note = f"OpenAI ({model}) không trả về dữ liệu ảnh."
+                continue
+
+            if resp.status_code == 429:
+                quota_hits += 1
+                body_txt = resp.text[:220]
+                if "insufficient_quota" in body_txt or "no credits" in body_txt.lower() or "billing" in body_txt.lower():
+                    last_note = "OpenAI API hết credit (cần nạp credit tại platform.openai.com/settings/organization/billing)"
+                    _mark_provider_cooldown("openai", "quota", last_note)
+                    return None, "", last_note
+                last_note = f"OpenAI ({model}) vượt giới hạn tốc độ (429)"
+                continue
+            if resp.status_code in (401, 403):
+                _mark_provider_cooldown("openai", "auth", f"HTTP {resp.status_code}: kiểm tra OPENAI_API_KEY")
+                return None, "", "OpenAI API key không hợp lệ hoặc bị từ chối (401/403)"
+            last_note = f"OpenAI ({model}) lỗi HTTP {resp.status_code}"
+
+    if quota_hits >= len(models) and models:
+        _mark_provider_cooldown("openai", "quota", last_note)
+    return None, "", last_note or "OpenAI Image không trả về ảnh"
 
 
 async def _try_fal_flux(prompt: str, width: int, height: int, fal_key: str) -> bytes | None:
@@ -101,6 +322,18 @@ def _save_and_upscale_image(raw_bytes: bytes, out_png: Path, width: int, height:
     out_png.parent.mkdir(parents=True, exist_ok=True)
     with Image.open(BytesIO(raw_bytes)) as im:
         rgb = im.convert("RGB")
+        # Preserve aspect ratio via center-crop before resizing so artwork never stretches.
+        src_ratio = rgb.width / max(1, rgb.height)
+        dst_ratio = width / max(1, height)
+        if abs(src_ratio - dst_ratio) > 0.03:
+            if src_ratio > dst_ratio:
+                new_w = int(round(rgb.height * dst_ratio))
+                left = max(0, (rgb.width - new_w) // 2)
+                rgb = rgb.crop((left, 0, left + new_w, rgb.height))
+            else:
+                new_h = int(round(rgb.width / dst_ratio))
+                top = max(0, (rgb.height - new_h) // 2)
+                rgb = rgb.crop((0, top, rgb.width, top + new_h))
         resized = rgb.resize((width, height), Image.Resampling.LANCZOS)
         metadata = PngInfo()
         metadata.add_text("cineboard_original_size", f"{im.width}x{im.height}")
@@ -119,6 +352,21 @@ def limit_artwork_zoom(path: Path, source: str) -> bool:
         return source == "flux_2d_free" or min(image.size) < 1080
 
 
+def _str_key(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _resolve_provider_order(visual_provider: str) -> list[str]:
+    if visual_provider == "svg_2d":
+        return []
+    if visual_provider == "openai":
+        return ["openai", "gemini", "fal"]
+    if visual_provider == "gemini":
+        return ["gemini", "openai", "fal"]
+    # "auto" or "ai_image": Gemini Native Image first (fast & cinematic), then OpenAI gpt-image-1, then fal.ai.
+    return ["gemini", "openai", "fal"]
+
+
 async def generate_visual_for_shot(
     shot: Shot,
     out_png: Path,
@@ -126,41 +374,72 @@ async def generate_visual_for_shot(
     visual_style: str = "dark_historical_2d",
     visual_provider: str = "auto",
     variation_nonce: int = 0,
+    prompt_override: str = "",
 ) -> tuple[Path, str, str]:
     """
-    Generates 1080p 2D artwork for a `2d_cinematic` shot using a resilient multi-tier cascade:
-      1. Google Imagen 3 (if GEMINI_API_KEY configured & provider != svg_2d)
-      2. fal.ai Flux Schnell (if FAL_KEY configured & provider != svg_2d)
-      3. Claude Sonnet 5.5 Bespoke Multi-Layer 2D Vector Graphic-Novel Illustration + Chrome 1080p Rasterizer
+    Generates 1080p 2D artwork for a `2d_cinematic` shot (or SubShot) using a resilient multi-tier cascade:
+      1. Gemini Native Image (`gemini-3.1-flash-image` -> `gemini-3-pro-image` -> `gemini-2.5-flash-image`)
+      2. OpenAI Images (`gpt-image-1` -> `gpt-image-1-mini`)
+      3. fal.ai Flux Schnell (if FAL_KEY configured)
+      4. Claude Bespoke Multi-Layer 2D Vector Illustration + Chrome 1080p Rasterizer (offline/no-quota fallback)
     """
     width = 1080 if aspect_ratio == "9:16" else 1920
     height = 1920 if aspect_ratio == "9:16" else 1080
     settings = get_settings()
-    prompt = shot.art_prompt_en or shot.visual_description_vi
-    failed: list[str] = []
+    raw_prompt = (prompt_override or shot.art_prompt_en or shot.visual_description_vi).strip()
+    art_prompt = _build_art_prompt(raw_prompt, visual_style, width, height)
+    failed_notes: list[str] = []
 
-    if visual_provider != "svg_2d":
-        if settings.gemini_api_key:
+    gemini_key = _str_key(getattr(settings, "gemini_api_key", ""))
+    openai_key = _str_key(getattr(settings, "openai_api_key", ""))
+    fal_key = _str_key(getattr(settings, "fal_key", ""))
+    gemini_model = _str_key(getattr(settings, "gemini_image_model", "")) or "gemini-3.1-flash-image"
+    openai_model = _str_key(getattr(settings, "openai_image_model", "")) or "gpt-image-1"
+
+    for provider in _resolve_provider_order(visual_provider):
+        if provider == "gemini" and gemini_key:
+            cd = _active_cooldown("gemini")
+            if cd:
+                failed_notes.append(cd.detail or "Gemini đang tạm bỏ qua do hết hạn mức")
+                continue
             try:
-                img_bytes = await _try_gemini_imagen(prompt, width, height, settings.gemini_api_key)
+                img_bytes, src_tag, note = await _try_gemini_native_image(
+                    art_prompt, width, height, gemini_key, gemini_model
+                )
                 if img_bytes:
-                    return _save_and_upscale_image(img_bytes, out_png, width, height), "gemini_imagen3", ""
-            except Exception:
-                pass
-            failed.append("Gemini Imagen")
+                    return _save_and_upscale_image(img_bytes, out_png, width, height), src_tag, _fallback_warning(failed_notes)
+                failed_notes.append(note or "Gemini Image")
+            except Exception as exc:
+                failed_notes.append(f"Gemini Image ({exc.__class__.__name__})")
 
-        if settings.fal_key:
+        elif provider == "openai" and openai_key:
+            cd = _active_cooldown("openai")
+            if cd:
+                failed_notes.append(cd.detail or "OpenAI đang tạm bỏ qua do hết credit")
+                continue
             try:
-                img_bytes = await _try_fal_flux(prompt, width, height, settings.fal_key)
+                img_bytes, src_tag, note = await _try_openai_image(
+                    art_prompt, width, height, openai_key, openai_model
+                )
                 if img_bytes:
-                    return _save_and_upscale_image(img_bytes, out_png, width, height), "fal_flux_schnell", _fallback_warning(failed)
-            except Exception:
-                pass
-            failed.append("fal.ai")
+                    return _save_and_upscale_image(img_bytes, out_png, width, height), src_tag, _fallback_warning(failed_notes)
+                failed_notes.append(note or "OpenAI Image")
+            except Exception as exc:
+                failed_notes.append(f"OpenAI Image ({exc.__class__.__name__})")
 
-    # Use vector illustration consistently when no image provider is configured.
+        elif provider == "fal" and fal_key:
+            try:
+                img_bytes = await _try_fal_flux(art_prompt, width, height, fal_key)
+                if img_bytes:
+                    return _save_and_upscale_image(img_bytes, out_png, width, height), "fal_flux_schnell", _fallback_warning(failed_notes)
+                failed_notes.append("fal.ai")
+            except Exception as exc:
+                failed_notes.append(f"fal.ai ({exc.__class__.__name__})")
+
+    # Fallback: Claude 2D Vector SVG illustration rasterized via Chrome Headless.
+    svg_shot = shot.model_copy(update={"art_prompt_en": raw_prompt}) if prompt_override else shot
     svg_code, procedural = await generate_svg_illustration_for_shot(
-        shot=shot,
+        shot=svg_shot,
         width=width,
         height=height,
         visual_style=visual_style,
@@ -169,7 +448,7 @@ async def generate_visual_for_shot(
     out_svg.parent.mkdir(parents=True, exist_ok=True)
     out_svg.write_text(svg_code, encoding="utf-8")
     _rasterize_svg_to_png(svg_code, out_png, width, height)
-    warning = _fallback_warning(failed)
+    warning = _fallback_warning(failed_notes)
     if procedural:
         warning = (warning + " " if warning else "") + "Không tạo được SVG bằng LLM; đang dùng hình minh họa dự phòng đơn giản."
     return out_png, "procedural_svg" if procedural else "claude_2d_vector", warning
@@ -178,4 +457,5 @@ async def generate_visual_for_shot(
 def _fallback_warning(failed: list[str]) -> str:
     if not failed:
         return ""
-    return "Không nhận được ảnh hợp lệ từ " + ", ".join(failed) + "; đã dùng nguồn dự phòng. Kiểm tra kết nối, khóa hoặc trạng thái dịch vụ."
+    deduped = list(dict.fromkeys(f for f in failed if f))
+    return "Đã chuyển sang nguồn dự phòng vì: " + " | ".join(deduped) + "."

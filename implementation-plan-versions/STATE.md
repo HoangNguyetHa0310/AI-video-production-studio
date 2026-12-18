@@ -22,6 +22,7 @@ Tiêu chí chất lượng bắt buộc:
 | **v1** | [implementation_plan_v1.md](./implementation_plan_v1.md) | **Đã triển khai** | `e3e5930` | Bỏ giới hạn cố định 8 cảnh; thêm `SubShot` căn theo `word_timestamps`; tạo `style_extractor.py` (giải phẫu video trong `video-template/` thành `StylePreset`); thêm `ExplainerCardShot.tsx`; nâng chuẩn âm thanh lên `-14 LUFS` + hỗ trợ `music_library/`; tạo `thumbnail_engine.py` (`1280×720`); thêm cổng kiểm duyệt nhịp & lặp cảnh trong `visual_review.py`. |
 | **v2** | [implementation_plan_v2.md](./implementation_plan_v2.md) | **Đã triển khai & đã render demo** | `9ea4c7c` | Xây dựng engine dữ liệu động `StarTrailRace.tsx` (dựng theo phong cách `video-mau1.mp4`: nền sao parallax, vệt sao băng đua tốc độ, HUD ngày tháng + `NO.1` + số lần đổi ngôi, shockwave vượt ngôi, mini-chart `NVIDIA -17%`, cảnh báo đỏ); thêm `DataRaceSpec` & preset `star_trail_race`; thêm `render_self_qa()` tự trích khung hình kiểm tra khung đen/đứng hình. Đã render thực tế 1080p (`output/star_trail_race_demo_16x9.mp4`, Self-QA đạt). |
 | **v3** | [implementation_plan_v3.md](./implementation_plan_v3.md) | **Đã triển khai (chờ nghiệm thu UI live)** | `11ab380` | Đại tu toàn bộ `frontend/` sang giao diện **Dark Studio 3 khung** (cảm hứng OpenCut/Linear): cột trái hiện `video-template/` có nút 1-click *Giải phẫu Style*, thẻ chọn `Style Preset`, chọn thời lượng `1p/2p/3p/5p/10p`, thanh tiến trình 5 chặng, **Timeline trực quan** nhảy nhanh tới từng cảnh, tab *Xuất bản YouTube* (Thumbnail + SEO) và tab *Kiểm duyệt & QA*. Đấu nối `style_preset_id` & `target_duration_sec` từ UI xuống `llm_director.py`. |
+| **v4** | [implementation_plan_v4.md](./implementation_plan_v4.md) | **Đã triển khai & kiểm chứng live Vision QA + Openverse** | *hiện tại* | Nâng cấp `visual_engine.py` sang **Gemini Native Image** (`gemini-3.1-flash-image` / `gemini-3-pro-image` / `gemini-2.5-flash-image`) + **OpenAI Images** (`gpt-image-1` / `gpt-image-1-mini`) kèm Circuit-Breaker khi 429 quota và tự chọn nguồn thông minh; đấu nối sinh/hiển thị ảnh riêng cho từng `SubShot` trong `pipeline.py` & `Cinematic2DShot.tsx`; thêm 3 local skills (`cinematic-video-director`, `motion-design-principles`, `remotion-best-practices`) + Narrator Persona trong `llm_director.py`; xây dựng `beat_analyzer.py` (Beat-Sync snap nhịp nhạc) & `openverse_client.py` (tìm/nhập nhạc CC0/CC-BY kèm `credits.txt`); nâng cấp **Vision Self-QA** (`gemini-3-flash-preview` chấm Contact Sheet 3×2) và nút **Xem 1 Frame (`remotion still`)**. |
 
 ---
 
@@ -44,15 +45,19 @@ Tiêu chí chất lượng bắt buộc:
    - *Quy tắc mới:* Chủ dự án bỏ sẵn file `.mp4` mẫu vào `video-template/`, hệ thống giải phẫu cục bộ bằng FFmpeg/Pillow.
 6. **Sai lầm #6 — Ôm đồm cài 20 repo cùng lúc hoặc xây game engine lắp ghép nhân vật:**
    - *Quy tắc mới:* Tập trung vào 3 lõi chính **Remotion + FFmpeg + FastAPI** (mở rộng có chọn lọc với `Three.js` / `HyperFrames` / `Fish Speech` khi cần), ưu tiên tạo ra video đạt chuẩn đăng YouTube nhanh nhất.
+7. **Sai lầm #7 — Gọi model tạo ảnh cũ đã ngừng hỗ trợ (`imagen-3.0`, `dall-e-3`) hoặc nhầm gói chat web với hạn mức API:**
+   - *Hậu quả:* `imagen-3.0-generate-002` và `dall-e-3` trả `404/400`; khóa Gemini Free Tier có `limit: 0` cho model ảnh và khóa OpenAI chưa nạp credit trả `429 insufficient_quota`, khiến pipeline âm thầm rơi về SVG thô mà không giải thích rõ.
+   - *Quy tắc mới:* Dùng **Gemini Native Image** (`gemini-3.1-flash-image` → `gemini-3-pro-image`) và **OpenAI `gpt-image-1` / `gpt-image-1-mini`**, có Circuit-Breaker khi gặp `429 quota` và hiển thị cảnh báo rõ nguyên nhân billing/credit trên giao diện; tận dụng `gemini-3-flash-preview` (chạy tốt ở Free Tier) cho Vision Self-QA.
 
 ---
 
 ## 4. Lưu ý kỹ thuật & Kiểm tra khi chuyển sang máy mới
 
 ### Kiểm tra nhanh sau khi `git clone` / `git pull`
-- **Unit tests (offline):** `.venv/bin/python -m unittest discover -s tests` (mốc hiện tại: **34/34 passed**).
+- **Unit tests (offline):** `.venv/bin/python -m unittest discover -s tests` (mốc hiện tại: **40/40 passed**).
 - **TypeScript:** `npx tsc --noEmit` (mốc hiện tại: **0 lỗi**).
 - **JavaScript UI:** `node --check frontend/app.js` (0 lỗi).
+- **Remotion Renderer tests:** `npm run test:renderer` (mốc hiện tại: **7/7 passed**).
 - **Render Remotion trên macOS:** Nếu Chrome headless mặc định của Remotion gặp lỗi `spawn -88`, truyền `--browser-executable="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`.
 
 ### Các tệp/thư mục cục bộ KHÔNG đẩy lên Git (nhớ chép tay khi đổi máy)
@@ -64,11 +69,11 @@ Tiêu chí chất lượng bắt buộc:
 
 ---
 
-## 5. Việc chưa kiểm chứng online & Đề xuất cho v4 tiếp theo
-- **Cần người dùng nghiệm thu trên máy:**
-  1. Chạy `./start.sh`, mở giao diện Dark Studio v3, bấm **Giải phẫu Style** thử với `video-mau1.mp4` và chạy 1 dự án đầy đủ từ đầu đến cuối với LLM + TTS + Remotion thật.
-  2. Bổ sung 3–5 bản nhạc sạch (YouTube Audio Library) vào `music_library/`.
-- **Hướng tối ưu cho `implementation_plan_v4.md` (khi có phản hồi từ bản nghiệm thu):**
-  - Đấu nối bước render thực tế cho từng `SubShot` (hiện `SubShot` đã có schema, bộ chia theo `word_timestamps`, kiểm duyệt và hiển thị trên UI; cần nối thêm cơ chế sinh ảnh/chuyển hình riêng cho từng `SubShot` trong `pipeline.py` & `Cinematic2DShot.tsx`).
+## 5. Việc chưa kiểm chứng online & Đề xuất cho v5 tiếp theo
+- **Cần chủ dự án kích hoạt để bật tạo ảnh raster chất lượng cao (không cần sửa code):**
+  1. Bật Pay-as-you-go billing cho `GEMINI_API_KEY` tại Google AI Studio (`aistudio.google.com/rate-limit`) **hoặc** nạp credit cho `OPENAI_API_KEY` tại OpenAI Platform (`platform.openai.com/settings/organization/billing`). Ngay khi 1 trong 2 có quota, chế độ `auto` sẽ tự động sinh ảnh 2D điện ảnh sắc nét thay cho SVG dự phòng.
+  2. Chạy `./start.sh`, thử nghiệm nút **Xem 1 Frame**, **Chạy Vision QA**, và nhập thử 2–3 bản nhạc CC-BY từ Openverse vào `music_library/` (qua `/api/openverse/audio` & `/api/openverse/import-audio`).
+- **Hướng tối ưu cho `implementation_plan_v5.md`:**
+  - Tăng cỡ chữ nhãn mô hình & khoảng cách chống chồng chữ trên `StarTrailRace.tsx` (theo đúng phát hiện từ Live Vision Self-QA `gemini-3-flash-preview`).
+  - Thêm giao diện trình duyệt tìm & nhập nhạc Openverse trực tiếp ngay trong cột trái Web Studio.
   - Bổ sung SFX tự động đồng bộ đúng mốc `micro_events` của `StarTrailRace` (tiếng ping/whoosh khi đổi ngôi, tiếng impact khi sụt giảm).
-  - Thêm nút **Xem trước nhanh 1 frame (`remotion still`)** ngay trên từng thẻ cảnh ở Web UI.

@@ -15,11 +15,13 @@ from pathlib import Path
 from typing import get_args
 
 from backend.config import CHROME_BIN, FFMPEG_BIN, PROJECTS_DIR, ROOT_DIR, find_executable, get_settings
-from backend.models import MotionGraphicSpec, Project, SceneContent, SceneTemplate, SeoMetadata, Shot, VisualBeat
-from backend.services.llm_director import build_storyboard_from_input
-from backend.services.sfx_engine import build_master_soundtrack, synthesize_sfx_for_shot
+from backend.models import MotionGraphicSpec, Project, SceneContent, SceneTemplate, SeoMetadata, Shot, SubShot, VisualBeat
+from backend.services.beat_analyzer import align_shot_cuts_to_music, analyze_audio_beats
+from backend.services.llm_director import build_storyboard_from_input, schedule_sub_shots
+from backend.services.sfx_engine import build_master_soundtrack, pick_licensed_music_track, synthesize_sfx_for_shot
+from backend.services.style_extractor import get_style_preset
 from backend.services.visual_engine import generate_visual_for_shot, limit_artwork_zoom
-from backend.services.visual_review import graphic_error, render_graphic, review_project
+from backend.services.visual_review import graphic_error, render_graphic, review_project, run_vision_self_qa
 from backend.services.voice_engine import export_srt_subtitles, synthesize_voiceover_for_shot
 
 
@@ -465,6 +467,32 @@ async def step2_generate_assets(project_id: str) -> Project:
             if shot.scene_template == "none":
                 _fit_beats_to_duration(shot)
 
+            # Align / generate timed SubShots for shots longer than preset max_cut_sec.
+            preset = get_style_preset(project.style_preset_id)
+            min_cut = preset.min_cut_sec if preset else 2.0
+            max_cut = preset.max_cut_sec if preset else 7.5
+            if shot.duration_sec > max_cut or len(shot.sub_shots) > 1:
+                scheduled = schedule_sub_shots(shot, min_cut_sec=min_cut, max_cut_sec=max_cut)
+                existing_by_id = {s.sub_shot_id: s for s in shot.sub_shots}
+                merged_subs: list[SubShot] = []
+                for item in scheduled:
+                    prev_sub = existing_by_id.get(item["sub_shot_id"])
+                    merged_subs.append(
+                        SubShot(
+                            sub_shot_id=item["sub_shot_id"],
+                            start_sec=item["start_sec"],
+                            end_sec=item["end_sec"],
+                            visual_focus=item["visual_focus"],
+                            art_prompt_en=item["art_prompt_en"],
+                            camera_motion=item["camera_motion"],
+                            shot_type=item["shot_type"],
+                            image_url=prev_sub.image_url if prev_sub else None,
+                            preview_url=prev_sub.preview_url if prev_sub else None,
+                            visual_source=prev_sub.visual_source if prev_sub else "",
+                        )
+                    )
+                shot.sub_shots = merged_subs
+
             # 2. Procedural Studio SFX stem
             sfx_path = assets_dir / f"shot_{slug}_sfx.wav"
             if not (shot.sfx_url and _local_asset(project, shot.sfx_url) and _local_asset(project, shot.sfx_url).exists()):
@@ -492,6 +520,39 @@ async def step2_generate_assets(project_id: str) -> Project:
                     shot.hero_video_url = None
                     shot.hero_enabled = False
                     shot.visual_source = source_name
+
+                # Generate distinct artwork for SubShots that specify unique visual prompts
+                # (up to 4 per shot, avoiding slow redundant calls when primary fell back to procedural SVG).
+                if len(shot.sub_shots) >= 2 and shot.visual_source != "procedural_svg":
+                    for sub_idx, sub in enumerate(shot.sub_shots[:4]):
+                        if sub_idx == 0:
+                            sub.image_url = shot.image_url
+                            sub.visual_source = shot.visual_source
+                            continue
+                        sub_prompt = (sub.art_prompt_en or "").strip()
+                        if not sub_prompt or sub_prompt == (shot.art_prompt_en or "").strip():
+                            sub.image_url = shot.image_url
+                            sub.visual_source = shot.visual_source
+                            continue
+                        existing_sub = _local_asset(project, sub.image_url)
+                        if existing_sub and existing_sub.exists():
+                            continue
+                        sub_slug = sub.sub_shot_id.replace(".", "_").replace(" ", "_")
+                        sub_png = assets_dir / f"subshot_{sub_slug}_{project.aspect_ratio.replace(':', 'x')}.png"
+                        try:
+                            _, sub_src, _ = await generate_visual_for_shot(
+                                shot=shot,
+                                out_png=sub_png,
+                                aspect_ratio=project.aspect_ratio,
+                                visual_style=project.visual_style,
+                                visual_provider=project.visual_provider,
+                                prompt_override=sub_prompt,
+                            )
+                            sub.image_url = f"/media/{project.id}/assets/{sub_png.name}"
+                            sub.visual_source = sub_src
+                        except Exception:
+                            sub.image_url = shot.image_url
+                            sub.visual_source = shot.visual_source
             elif shot.shot_type == "motion_graphic":
                 shot.visual_source = f"remotion_{shot.motion_graphic.template}"
             elif not shot.image_url:
@@ -649,12 +710,27 @@ async def _step3_render_video_unlocked(
         )
 
     master_wav = work_dir / "master_soundtrack.wav"
+    preset = get_style_preset(project.style_preset_id)
+    music_mood = preset.music_mood if preset else "dark_documentary"
+    licensed_track = pick_licensed_music_track(music_mood)
+    if licensed_track:
+        try:
+            beat_info = await asyncio.to_thread(analyze_audio_beats, licensed_track)
+            snapped = align_shot_cuts_to_music(project.shots, beat_info.get("beats_sec") or [])
+            project.quality_checks["music_track"] = licensed_track.name
+            project.quality_checks["music_bpm"] = str(beat_info.get("bpm") or 0)
+            project.quality_checks["beats_snapped"] = str(snapped)
+            project.quality_checks["beat_engine"] = str(beat_info.get("engine") or "scipy_onset")
+        except Exception:
+            pass
+
     await asyncio.to_thread(
         build_master_soundtrack,
         shot_timings,
         project.total_duration_sec,
         work_dir,
         master_wav,
+        music_mood,
     )
 
     project.progress_percent = 80
@@ -697,7 +773,17 @@ async def _step3_render_video_unlocked(
                 "motion_graphic": render_graphic(project, shot).model_dump(),
                 "limit_zoom": limit_zoom,
                 "beats": [beat.model_dump() for beat in shot.beats] if illustrated else [],
-                "sub_shots": [sub.model_dump() for sub in shot.sub_shots],
+                "sub_shots": [
+                    {
+                        **sub.model_dump(),
+                        "asset_rel_path": (
+                            f"{project.id}/assets/{Path(sub.image_url.split('?', 1)[0]).name}"
+                            if sub.image_url
+                            else rel_asset
+                        ),
+                    }
+                    for sub in shot.sub_shots
+                ],
             }
         )
 
@@ -775,6 +861,20 @@ async def _step3_render_video_unlocked(
     await asyncio.to_thread(_mux_final)
 
     project.quality_checks.update(inspect_render(final_mp4, target_ratio, project.total_duration_sec, exports_dir / "subtitles_en.srt", subs_on))
+
+    # 5. Automated Render Self-QA + Gemini Vision QA (contact sheet)
+    try:
+        qa_sheet = exports_dir / f"qa_contact_sheet_{ratio_slug}.jpg"
+        vqa = await run_vision_self_qa(final_mp4, qa_sheet, project=project)
+        if qa_sheet.exists():
+            project.outputs["qa_contact_sheet"] = f"/media/{project.id}/exports/{qa_sheet.name}"
+        project.quality_checks["self_qa_ok"] = bool(vqa.get("qa_ok", True))
+        project.quality_checks["vision_qa_score"] = str(vqa.get("vision_score", ""))
+        project.quality_checks["vision_qa_summary"] = str(vqa.get("vision_summary", ""))
+        if vqa.get("retry_shot_ids"):
+            project.quality_checks["vision_retry_shots"] = ", ".join(vqa["retry_shot_ids"])
+    except Exception:
+        pass
 
     ts_bust = int(dt.datetime.now().timestamp())
     project.outputs[target_ratio] = f"/media/{project.id}/exports/{final_mp4.name}?v={ts_bust}"
@@ -897,3 +997,108 @@ async def regenerate_shot_asset(
         "image": shot.image_url or "",
     }
     return save_project(project)
+
+
+async def render_shot_still_preview(
+    project_id: str,
+    shot_id: str,
+    frame_ratio: float = 0.5,
+) -> dict[str, str]:
+    """Render a fast single-frame preview PNG of one shot via `remotion still`."""
+    project = load_project(project_id)
+    shot = next((s for s in project.shots if s.shot_id == shot_id), None)
+    if not shot:
+        raise ValueError(f"Không tìm thấy cảnh {shot_id}")
+
+    pdir = project_dir(project_id)
+    assets_dir = pdir / "assets"
+    work_dir = pdir / "work"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    work_dir.mkdir(parents=True, exist_ok=True)
+
+    illustrated = shot.shot_type == "2d_cinematic" and shot.scene_template == "none"
+    rel_asset = None
+    if illustrated and shot.image_url:
+        img_name = Path(shot.image_url.split("?", 1)[0]).name
+        rel_asset = f"{project.id}/assets/{img_name}"
+
+    single_shot_props = {
+        "shot_id": shot.shot_id,
+        "timing_hint": shot.timing_hint,
+        "narration_vi": shot.narration_vi,
+        "narration_en": shot.narration_en,
+        "visual_description_vi": shot.visual_description_vi,
+        "shot_type": shot.shot_type,
+        "scene_template": shot.scene_template,
+        "scene_content": shot.scene_content.model_dump(),
+        "art_prompt_en": shot.art_prompt_en,
+        "atmosphere_vfx": shot.atmosphere_vfx,
+        "camera_motion": shot.camera_motion,
+        "duration_sec": max(2.0, shot.duration_sec),
+        "start_sec": 0.0,
+        "end_sec": max(2.0, shot.duration_sec),
+        "asset_rel_path": rel_asset,
+        "hero_rel_path": None,
+        "word_timestamps": [w.model_dump() for w in shot.word_timestamps],
+        "motion_graphic": render_graphic(project, shot).model_dump(),
+        "limit_zoom": False,
+        "beats": [b.model_dump() for b in shot.beats] if illustrated else [],
+        "sub_shots": [
+            {
+                **sub.model_dump(),
+                "asset_rel_path": (
+                    f"{project.id}/assets/{Path(sub.image_url.split('?', 1)[0]).name}"
+                    if sub.image_url
+                    else rel_asset
+                ),
+            }
+            for sub in shot.sub_shots
+        ],
+    }
+
+    props_payload = {
+        "projectId": project.id,
+        "title": project.title,
+        "subtitle_en": project.subtitle_en,
+        "aspectRatio": project.aspect_ratio,
+        "subtitlesEnabled": project.subtitles_enabled,
+        "totalDurationSec": max(2.0, shot.duration_sec),
+        "shots": [single_shot_props],
+    }
+    slug = shot.shot_id.replace(".", "_").replace(" ", "_")
+    props_file = work_dir / f"still_props_{slug}.json"
+    props_file.write_text(json.dumps(props_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    out_png = assets_dir / f"still_{slug}.png"
+    fps = 30
+    target_frame = max(0, min(int(shot.duration_sec * fps) - 1, int(shot.duration_sec * fps * max(0.05, min(0.95, frame_ratio)))))
+    remotion_bin = ROOT_DIR / "node_modules" / ".bin" / "remotion"
+    entry_ts = ROOT_DIR / "renderer" / "index.ts"
+    cfg_ts = ROOT_DIR / "remotion.config.ts"
+
+    def _run_still() -> None:
+        cmd = [
+            str(remotion_bin),
+            "still",
+            str(entry_ts),
+            "Documentary16x9",
+            str(out_png),
+            f"--frame={target_frame}",
+            f"--props={props_file}",
+            f"--config={cfg_ts}",
+            f"--browser-executable={CHROME_BIN}",
+        ]
+        if shot.scene_template == "cretaceous_coast":
+            cmd.append("--gl=swangle")
+        proc = subprocess.run(cmd, cwd=str(ROOT_DIR), capture_output=True, text=True, timeout=90)
+        if proc.returncode != 0 or not out_png.exists():
+            raise RuntimeError(f"Remotion still thất bại:\n{proc.stderr[-500:]}\n{proc.stdout[-300:]}")
+
+    async with _RENDER_LOCK:
+        await asyncio.to_thread(_run_still)
+
+    ts_bust = int(dt.datetime.now().timestamp())
+    preview_url = f"/media/{project.id}/assets/{out_png.name}?v={ts_bust}"
+    shot.preview_url = preview_url
+    save_project(project)
+    return {"shot_id": shot.shot_id, "preview_url": preview_url, "frame": str(target_frame)}

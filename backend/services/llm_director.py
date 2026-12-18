@@ -30,6 +30,21 @@ STYLE_BIBLE = {
     ),
 }
 
+NARRATOR_PERSONAS = {
+    "dark_documentary": (
+        "Investigative Documentary Narrator (Lemmino / Fern style): calm authority, suspenseful pauses, "
+        "concrete sensory details, short punchy sentences alternating with atmospheric builds."
+    ),
+    "tech_explainer": (
+        "Crisp Modern Explainer Narrator (Kurzgesagt / Vox style): clear curiosity, sharp contrasts, "
+        "accessible analogies, brisk rhythm that hooks within the first 5 seconds."
+    ),
+    "data_race": (
+        "High-Energy Tech & Data Race Commentator: urgent momentum, dramatic turning points on overtakes "
+        "and market shocks, concise high-impact phrasing timed to rapid visual beats."
+    ),
+}
+
 DIRECTOR_SYSTEM_PROMPT = """You are an elite Hollywood & YouTube Documentary Director (lead director of channels like Fern, Lemmino, Imperial, and National Geographic).
 Transform either:
   (A) a raw pasted multi-column storyboard script (even if columns/lines are glued together), OR
@@ -47,8 +62,11 @@ CRITICAL RULES:
    - Use "2d_cinematic" for scenes, action, people and environments. Leave motion_graphic.template="none".
    - Only use "motion_graphic" when a specific graphic explains this shot. Supply all displayed English content from the script or this shot's narration. Never invent labels, citations, dates, statistics or locations. Preserve supplied quotes, coordinates and colors exactly.
    - Choose "map_focus" for a location (headline and coordinates or decimal latitude + longitude), "timeline" for chronology (headline and 2–6 events with date and label), "network" for relationships (headline and 2–6 labels), "data_stat_card" for supported numbers (headline and stat_value), "quote_card" for a direct quote (quote_text and supplied attribution). If evidence is missing use an illustration.
-4. VISUAL CONSISTENCY (`art_prompt_en`):
-   - Every `"2d_cinematic"` shot MUST have a vivid 45–75 word English 2D illustration prompt describing subject, framing, lighting, palette, and style. Never include text/letters inside `art_prompt_en`.
+4. VISUAL CONSISTENCY & CINEMATOGRAPHY (`art_prompt_en`):
+   - Every `"2d_cinematic"` shot MUST have a vivid 50–80 word English 2D illustration prompt structured across 5 cinematic layers:
+     (1) Subject & concrete action, (2) Shot size & lens angle (alternate ELS/WS, MS, CU/ECU, Top-Down — never repeat the same shot size on consecutive shots),
+     (3) Three depth layers (foreground silhouette/element, midground focal subject, atmospheric background) so 2.5D parallax & camera moves feel alive,
+     (4) Directional lighting & color palette (chiaroscuro, rim light, volumetric fog), (5) Visual style. Never include text/letters inside `art_prompt_en`.
    - Before writing the shots, establish a consistent visual continuity internally: era, location, recurring people, clothing, identifying features, palette and lighting. Repeat the relevant concrete identifiers in each shot where they appear; do not invent unsupported historical facts. Distinguish different subjects.
    - Preserve supplied shot IDs, order, timings, camera directions and sound cues. Do not add or omit shots when parsing a script. Preserve source quotes and exact supplied colors for code-rendered graphics; do not invent quotations or replace specified colors with defaults.
 5. CAMERA MOTION (`camera_motion`) — pick from ONLY:
@@ -373,6 +391,13 @@ async def build_storyboard_from_input(
     if style_preset and style_preset.get("style_bible_suffix"):
         style_desc = f"{style_desc}. {style_preset['style_bible_suffix']}"
 
+    persona_key = "dark_documentary"
+    if style_preset and style_preset.get("visual_mode") == "data_race":
+        persona_key = "data_race"
+    elif (style_preset and style_preset.get("visual_mode") == "motion_graphic_ui") or visual_style == "kurzgesagt_vector":
+        persona_key = "tech_explainer"
+    persona_desc = NARRATOR_PERSONAS[persona_key]
+
     resolved_duration = infer_target_duration_sec(raw_input, target_duration_sec)
     min_shots, max_shots = recommended_shot_count(resolved_duration)
     min_cut = float((style_preset or {}).get("min_cut_sec", 2.0))
@@ -382,6 +407,7 @@ async def build_storyboard_from_input(
         user_msg = (
             f"TASK: Create a {min_shots}-to-{max_shots}-shot Cinematic Storyboard "
             f"(target runtime around {resolved_duration} seconds total) from this topic/idea.\n"
+            f"NARRATOR PERSONA: {persona_desc}\n"
             f"PACING RULE: Keep visual rhythm tight ({min_cut:.1f}s to {max_cut:.1f}s per visual beat). "
             "For any shot longer than 8 seconds, include a `sub_shots` array (`1.1a`, `1.1b`, ...) "
             "where each sub-shot changes visual subject/action as the narration progresses.\n"
@@ -392,6 +418,7 @@ async def build_storyboard_from_input(
     else:
         user_msg = (
             f"TASK: Parse the user's raw storyboard script below into the exact JSON schema. Preserve EVERY shot in sequence (`1.1`, `1.2`, etc.).\n"
+            f"NARRATOR PERSONA: {persona_desc}\n"
             f"Translate/adapt all narration into gripping International English Documentary narration (`narration_en`) while keeping original Vietnamese in `narration_vi`.\n"
             "Use vintage_journal_quote only for a journal with a supplied quote_text. "
             f"Use the appropriate motion graphic template for maps and journals. Preserve any supplied hex colors and quoted text exactly; use template defaults only when no color is specified.\n"
@@ -521,8 +548,12 @@ async def check_llm_status() -> dict[str, Any]:
         "online": False,
         "available_models": [],
         "gemini_configured": bool(settings.gemini_api_key),
+        "openai_configured": bool(settings.openai_api_key),
         "fal_configured": bool(settings.fal_key),
         "elevenlabs_configured": bool(settings.elevenlabs_api_key),
+        "gemini_image_model": settings.gemini_image_model,
+        "openai_image_model": settings.openai_image_model,
+        "gemini_vision_model": settings.gemini_vision_model,
     }
     if not settings.nhubcode_api_key:
         return result

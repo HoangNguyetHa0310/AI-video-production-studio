@@ -58,6 +58,10 @@ class Settings:
     nhubcode_api_key: str
     nhubcode_quota_url: str
     gemini_api_key: str
+    openai_api_key: str
+    gemini_image_model: str
+    openai_image_model: str
+    gemini_vision_model: str
     fal_key: str
     freesound_api_key: str
     elevenlabs_api_key: str
@@ -78,6 +82,10 @@ def get_settings() -> Settings:
         nhubcode_api_key=(vals.get("NHUBCODE_API_KEY") or os.getenv("NHUBCODE_API_KEY") or "").strip(),
         nhubcode_quota_url=(vals.get("NHUBCODE_QUOTA_URL") or os.getenv("NHUBCODE_QUOTA_URL") or "https://api.nhubcode.io.vn/check").strip(),
         gemini_api_key=(vals.get("GEMINI_API_KEY") or os.getenv("GEMINI_API_KEY") or "").strip(),
+        openai_api_key=(vals.get("OPENAI_API_KEY") or os.getenv("OPENAI_API_KEY") or "").strip(),
+        gemini_image_model=(vals.get("GEMINI_IMAGE_MODEL") or os.getenv("GEMINI_IMAGE_MODEL") or "gemini-3.1-flash-image").strip(),
+        openai_image_model=(vals.get("OPENAI_IMAGE_MODEL") or os.getenv("OPENAI_IMAGE_MODEL") or "gpt-image-1").strip(),
+        gemini_vision_model=(vals.get("GEMINI_VISION_MODEL") or os.getenv("GEMINI_VISION_MODEL") or "gemini-3-flash-preview").strip(),
         fal_key=(vals.get("FAL_KEY") or os.getenv("FAL_KEY") or "").strip(),
         freesound_api_key=(vals.get("FREESOUND_API_KEY") or os.getenv("FREESOUND_API_KEY") or "").strip(),
         elevenlabs_api_key=(vals.get("ELEVENLABS_API_KEY") or os.getenv("ELEVENLABS_API_KEY") or "").strip(),
@@ -98,6 +106,10 @@ def update_env_settings(updates: dict[str, str]) -> Settings:
         "NHUBCODE_API_KEY",
         "NHUBCODE_QUOTA_URL",
         "GEMINI_API_KEY",
+        "OPENAI_API_KEY",
+        "GEMINI_IMAGE_MODEL",
+        "OPENAI_IMAGE_MODEL",
+        "GEMINI_VISION_MODEL",
         "FAL_KEY",
         "FREESOUND_API_KEY",
         "ELEVENLABS_API_KEY",

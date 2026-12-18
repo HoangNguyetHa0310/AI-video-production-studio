@@ -52,6 +52,33 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
     shot.camera_motion === 'shake_push_in' ? impactShake(frame, durationInFrames) : FLAT_FRAMING,
   );
 
+  // 2.5 Resolve active SubShot artwork (if the shot has multi-image sub-shots)
+  const currentSec = frame / fps;
+  const subShots = (shot.sub_shots || []).filter((s) => Boolean(s.asset_rel_path));
+  let activeAsset = shot.asset_rel_path;
+  let prevAsset: string | undefined;
+  let crossFadeOpacity = 1;
+  if (subShots.length > 0) {
+    const activeIdx = Math.max(
+      0,
+      subShots.findIndex((s, i) =>
+        currentSec >= s.start_sec && (currentSec < s.end_sec || i === subShots.length - 1),
+      ),
+    );
+    const currentSub = subShots[activeIdx] || subShots[0];
+    activeAsset = currentSub.asset_rel_path || shot.asset_rel_path;
+    if (activeIdx > 0) {
+      const elapsedInSub = Math.max(0, currentSec - currentSub.start_sec);
+      if (elapsedInSub < 0.22) {
+        prevAsset = subShots[activeIdx - 1].asset_rel_path || shot.asset_rel_path;
+        crossFadeOpacity = interpolate(elapsedInSub, [0, 0.22], [0, 1], {
+          extrapolateLeft: 'clamp',
+          extrapolateRight: 'clamp',
+        });
+      }
+    }
+  }
+
   // 3. Explosion Flash Overlay if explosion_fire
   let blastFlash = 0;
   if (shot.atmosphere_vfx === 'explosion_fire') {
@@ -73,13 +100,26 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
           transformOrigin: '50% 50%',
         }}
       >
-        {shot.asset_rel_path ? (
+        {prevAsset && prevAsset !== activeAsset && (
           <Img
-            src={staticFile(shot.asset_rel_path)}
+            src={staticFile(prevAsset)}
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+            }}
+          />
+        )}
+        {activeAsset ? (
+          <Img
+            src={staticFile(activeAsset)}
             style={{
               width: '100%',
               height: '100%',
               objectFit: 'cover',
+              opacity: crossFadeOpacity,
             }}
           />
         ) : (

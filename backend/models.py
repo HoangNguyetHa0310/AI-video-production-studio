@@ -219,7 +219,7 @@ class Project(BaseModel):
     style_preset_id: str = ""
     target_duration_sec: Optional[int] = None
     thumbnail_url: Optional[str] = None
-    visual_provider: Literal["auto", "ai_image", "svg_2d"] = "auto"
+    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d"] = "auto"
     subtitles_enabled: bool = True
     status: Literal[
         "created",
@@ -256,7 +256,7 @@ class CreateProjectRequest(BaseModel):
     visual_style: str = "dark_historical_2d"
     style_preset_id: str = ""
     target_duration_sec: Optional[int] = Field(default=None, ge=30, le=1800)
-    visual_provider: Literal["auto", "ai_image", "svg_2d"] = "auto"
+    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d"] = "auto"
     subtitles_enabled: bool = True
     auto_run_full_pipeline: bool = True
 

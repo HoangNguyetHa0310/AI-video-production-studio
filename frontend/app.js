@@ -499,11 +499,28 @@ function renderQaChecklist(project) {
   if (qc.visual_sources) {
     rows.push(`<div class="qa-row"><span>Nguồn hình ảnh</span><span>${escapeHtml(qc.visual_sources)}</span></div>`);
   }
+  if (qc.music_bpm && Number(qc.music_bpm) > 0) {
+    rows.push(`<div class="qa-row"><span>Nhịp nhạc (Beat-Sync)</span><span class="qa-badge ok">${escapeHtml(qc.music_bpm)} BPM · ${escapeHtml(qc.beats_snapped || '0')} điểm cắt</span></div>`);
+  }
+  if (qc.vision_qa_score) {
+    const scoreNum = Number(qc.vision_qa_score);
+    rows.push(`<div class="qa-row"><span>Vision Self-QA</span><span class="qa-badge ${scoreNum >= 75 ? 'ok' : 'warn'}">${escapeHtml(qc.vision_qa_score)}/100</span></div>`);
+  }
+  if (qc.vision_qa_summary) {
+    rows.push(`<p class="shot-meta">${escapeHtml(qc.vision_qa_summary)}</p>`);
+  }
+  if (qc.vision_retry_shots) {
+    rows.push(`<div class="qa-row"><span>Cảnh đề xuất sửa lại</span><span class="qa-badge warn">${escapeHtml(qc.vision_retry_shots)}</span></div>`);
+  }
   if (qc.review_shots) {
     rows.push(`<div class="qa-row"><span>Cảnh có lưu ý</span><span class="qa-badge warn">${escapeHtml(qc.review_shots)}</span></div>`);
   }
   if (qc.duration_warning) {
     rows.push(`<p class="shot-warning">${escapeHtml(qc.duration_warning)}</p>`);
+  }
+  const sheetUrl = mediaPath(project.outputs?.qa_contact_sheet);
+  if (sheetUrl) {
+    rows.push(`<div class="thumb-preview-box" style="margin-top:8px"><div class="publish-heading"><h3>Contact Sheet QA</h3></div><img src="${escapeHtml(sheetUrl)}" alt="Contact sheet kiểm duyệt khung hình" loading="lazy"></div>`);
   }
   box.innerHTML = rows.join('') || '<p class="library-empty">Báo cáo kiểm duyệt sẽ xuất hiện sau khi tạo tài nguyên và render.</p>';
 }
@@ -651,7 +668,7 @@ function renderShots(project) {
     const templatePreview = templatePreviews[template];
     const beats = !motion && !templatePreview ? shot.beats || [] : [];
     const subShots = shot.sub_shots || [];
-    const image = mediaPath(shot.image_url);
+    const image = mediaPath(shot.preview_url || shot.image_url);
     const voice = mediaPath(shot.voice_url);
     const notes = new Set(shot.review_notes || []);
     if (shot.visual_warning && !templatePreview) notes.add(shot.visual_warning);
@@ -699,6 +716,7 @@ function renderShots(project) {
             ${locked ? '' : `<button id="shot-review-${id}" type="button" class="button button-small" data-action="review" aria-pressed="${approved}">${approved ? 'Bỏ duyệt' : 'Duyệt cảnh'}</button>`}
             <button id="shot-lock-${id}" type="button" class="button button-small" data-action="lock">${locked ? 'Mở khóa' : 'Khóa cảnh'}</button>
             ${!motion && !locked && !templatePreview ? `<button id="shot-visual-${id}" type="button" class="button button-small" data-action="visual">Tạo lại ảnh</button>` : ''}
+            <button id="shot-still-${id}" type="button" class="button button-small" data-action="still">Xem 1 Frame</button>
             ${!locked && image && !motion && !templatePreview && (state.hasFal || hero)
               ? `<button type="button" class="button button-small" data-action="hero">${shot.hero_enabled ? 'Tắt clip điểm nhấn' : hero ? 'Dùng lại clip' : 'Tạo clip 5 giây · Có phí'}</button>` : ''}
             ${locked ? '' : `<button id="shot-audio-${id}" type="button" class="button button-small" data-action="audio">Thu âm lại</button>`}
@@ -718,6 +736,7 @@ function syncProjectButtons() {
   el('render16x9Btn').disabled = inactive || !state.project?.shots.length;
   el('render9x16Btn').disabled = el('render16x9Btn').disabled;
   if (el('generateThumbBtn')) el('generateThumbBtn').disabled = inactive || !state.project;
+  if (el('runVisionQaBtn')) el('runVisionQaBtn').disabled = inactive || !state.project;
   el('resumeProjectBtn').disabled = inactive;
   for (const control of el('shotsGrid').querySelectorAll('button, select[name="template"]')) {
     control.disabled = inactive || control.hasAttribute('data-locked');
@@ -793,6 +812,11 @@ function handleShot(button) {
       await api(`${path}/hero-video`, { method: 'POST', body: { enabled, confirm_cost } });
       return enabled ? 'Đã bật clip cho đầu cảnh. Xuất lại để cập nhật phim.' : 'Đã chuyển lại ảnh minh họa.';
     }
+    if (action === 'still') {
+      toast(`Đang trích 1 khung hình thật cho cảnh ${shotId}…`);
+      await api(`${path}/preview-still`, { method: 'POST' });
+      return `Đã cập nhật ảnh xem trước 1 frame cho cảnh ${shotId}.`;
+    }
     if (action === 'audio' && state.shotDrafts.has(shotDraftKey(projectId, shotId))) {
       return 'Hãy lưu lời bình đã chỉnh sửa trước khi thu âm lại.';
     }
@@ -805,8 +829,9 @@ async function checkConnection() {
   try {
     const { llm, voices } = await api('/api/health');
     state.hasFal = Boolean(llm?.fal_configured);
-    setText('sourceNotice', 'Chưa có khóa tạo ảnh. Studio sẽ dùng vector 2D / Data Race bằng code cho các cảnh mới.');
-    el('sourceNotice').hidden = state.hasFal || Boolean(llm?.gemini_configured);
+    const hasRasterProvider = state.hasFal || Boolean(llm?.gemini_configured) || Boolean(llm?.openai_configured);
+    setText('sourceNotice', 'Chưa có khóa tạo ảnh (Gemini/OpenAI/fal). Studio sẽ dùng vector 2D / Data Race bằng code cho các cảnh mới.');
+    el('sourceNotice').hidden = hasRasterProvider;
     if (state.project) renderProject(state.project);
     el('llmStatusPill').dataset.state = llm?.online ? 'online' : 'offline';
     setText('llmStatusText', llm?.online ? 'AI sẵn sàng' : llm?.configured ? 'AI chưa kết nối' : 'Chưa cấu hình AI');
@@ -833,7 +858,12 @@ async function openSettings() {
     const settings = await api('/api/settings');
     el('cfgBaseUrl').value = settings.NHUBCODE_BASE_URL || '';
     el('cfgModel').value = settings.NHUBCODE_MODEL || '';
-    for (const [id, hasKey] of [['cfgGeminiKey', settings.has_gemini_key], ['cfgFalKey', settings.has_fal_key]]) {
+    for (const [id, hasKey] of [
+      ['cfgGeminiKey', settings.has_gemini_key],
+      ['cfgOpenAiKey', settings.has_openai_key],
+      ['cfgFalKey', settings.has_fal_key],
+    ]) {
+      if (!el(id)) continue;
       el(id).value = '';
       el(id).placeholder = hasKey ? 'Để trống để dùng khóa hiện tại' : 'Nhập khóa API';
     }
@@ -857,6 +887,7 @@ async function saveSettings(event) {
         NHUBCODE_BASE_URL: el('cfgBaseUrl').value.trim(),
         NHUBCODE_MODEL: el('cfgModel').value.trim(),
         GEMINI_API_KEY: el('cfgGeminiKey').value.trim() || '***KEEP***',
+        OPENAI_API_KEY: el('cfgOpenAiKey')?.value.trim() || '***KEEP***',
         FAL_KEY: el('cfgFalKey').value.trim() || '***KEEP***',
       },
     });
@@ -948,6 +979,11 @@ function init() {
   el('generateThumbBtn')?.addEventListener('click', () => projectAction(async (path) => {
     await api(`${path}/thumbnail`, { method: 'POST' });
     return 'Đã tạo ảnh bìa YouTube 1280×720.';
+  }));
+  el('runVisionQaBtn')?.addEventListener('click', () => projectAction(async (path) => {
+    const res = await api(`${path}/vision-qa`, { method: 'POST' });
+    const score = res?.report?.vision_score ?? '?';
+    return `Đã hoàn tất Vision Self-QA (${score}/100).`;
   }));
 
   for (const ratio of ['16:9', '9:16']) {

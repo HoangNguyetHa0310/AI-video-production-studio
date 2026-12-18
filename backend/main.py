@@ -14,6 +14,11 @@ from backend.config import DOCS_DIR, FRONTEND_DIR, PROJECTS_DIR, VIDEO_TEMPLATE_
 from backend.services.hero_video import generate_hero_video
 from backend.models import CreateProjectRequest, HeroVideoRequest, RenderRequest, ReviewShotRequest, StylePreset, UpdateShotRequest
 from backend.services.llm_director import check_llm_status
+from backend.services.openverse_client import (
+    import_openverse_audio_to_library,
+    search_openverse_audio,
+    search_openverse_images,
+)
 from backend.services.style_extractor import (
     delete_style_preset,
     extract_style_preset_from_video,
@@ -23,11 +28,14 @@ from backend.services.style_extractor import (
     save_style_preset,
 )
 from backend.services.thumbnail_engine import generate_youtube_thumbnail
+from backend.services.visual_engine import get_provider_health_snapshot, reset_provider_health
+from backend.services.visual_review import run_vision_self_qa
 from backend.services.pipeline import (
     create_project_record,
     list_all_projects,
     load_project,
     regenerate_shot_asset,
+    render_shot_still_preview,
     run_full_production_pipeline,
     save_project,
     step1_parse_storyboard,
@@ -152,10 +160,15 @@ async def api_get_settings() -> dict:
         "NHUBCODE_BASE_URL": s.nhubcode_base_url,
         "NHUBCODE_MODEL": s.nhubcode_model,
         "NHUBCODE_QUOTA_URL": s.nhubcode_quota_url,
+        "GEMINI_IMAGE_MODEL": s.gemini_image_model,
+        "OPENAI_IMAGE_MODEL": s.openai_image_model,
+        "GEMINI_VISION_MODEL": s.gemini_vision_model,
         "has_nhubcode_key": bool(s.nhubcode_api_key),
         "has_gemini_key": bool(s.gemini_api_key),
+        "has_openai_key": bool(s.openai_api_key),
         "has_fal_key": bool(s.fal_key),
         "has_elevenlabs_key": bool(s.elevenlabs_api_key),
+        "providers": get_provider_health_snapshot(),
     }
 
 
@@ -164,7 +177,51 @@ async def api_save_settings(payload: dict[str, str]) -> dict:
     if not get_settings().allow_runtime_settings:
         raise HTTPException(status_code=403, detail="Đã tắt cập nhật cấu hình runtime trên server.")
     update_env_settings(payload)
+    reset_provider_health()
     return await api_get_settings()
+
+
+@app.get("/api/providers/status")
+async def api_providers_status() -> dict:
+    return get_provider_health_snapshot()
+
+
+@app.get("/api/openverse/audio")
+async def api_openverse_audio(q: str = "", limit: int = 8) -> dict:
+    if not q.strip():
+        raise HTTPException(status_code=400, detail="Vui lòng nhập từ khóa tìm nhạc/SFX.")
+    try:
+        items = await search_openverse_audio(q, limit=limit)
+        return {"query": q, "results": items}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/api/openverse/images")
+async def api_openverse_images(q: str = "", limit: int = 8) -> dict:
+    if not q.strip():
+        raise HTTPException(status_code=400, detail="Vui lòng nhập từ khóa tìm ảnh mở.")
+    try:
+        items = await search_openverse_images(q, limit=limit)
+        return {"query": q, "results": items}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/openverse/import-audio")
+async def api_openverse_import_audio(payload: dict) -> dict:
+    try:
+        return await import_openverse_audio_to_library(
+            url=str(payload.get("url") or ""),
+            title=str(payload.get("title") or "openverse_track"),
+            mood=str(payload.get("mood") or "dark_documentary"),
+            attribution=str(payload.get("attribution") or ""),
+            filetype=str(payload.get("filetype") or "mp3"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @app.get("/api/projects")
@@ -367,6 +424,40 @@ async def api_regenerate_shot(project_id: str, shot_id: str, target: str = "visu
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     finally:
         _active_projects.discard(project_id)
+
+
+@app.post("/api/projects/{project_id}/shots/{shot_id}/preview-still")
+async def api_preview_shot_still(project_id: str, shot_id: str, frame_ratio: float = 0.5) -> dict:
+    reserve_project(project_id)
+    try:
+        return await render_shot_still_preview(project_id=project_id, shot_id=shot_id, frame_ratio=frame_ratio)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    finally:
+        _active_projects.discard(project_id)
+
+
+@app.post("/api/projects/{project_id}/vision-qa")
+async def api_run_vision_qa(project_id: str) -> dict:
+    project = load_project(project_id)
+    ratio_slug = project.aspect_ratio.replace(":", "x")
+    pdir = PROJECTS_DIR / project.id
+    video_path = pdir / "exports" / f"video_{ratio_slug}.mp4"
+    if not video_path.exists():
+        raise HTTPException(status_code=404, detail="Chưa có video đã xuất để chạy Vision Self-QA.")
+    qa_sheet = pdir / "exports" / f"qa_contact_sheet_{ratio_slug}.jpg"
+    report = await run_vision_self_qa(video_path, qa_sheet, project=project)
+    if qa_sheet.exists():
+        project.outputs["qa_contact_sheet"] = f"/media/{project.id}/exports/{qa_sheet.name}"
+    project.quality_checks["self_qa_ok"] = bool(report.get("qa_ok", True))
+    project.quality_checks["vision_qa_score"] = str(report.get("vision_score", ""))
+    project.quality_checks["vision_qa_summary"] = str(report.get("vision_summary", ""))
+    if report.get("retry_shot_ids"):
+        project.quality_checks["vision_retry_shots"] = ", ".join(report["retry_shot_ids"])
+    save_project(project)
+    return {"report": report, "contact_sheet_url": project.outputs.get("qa_contact_sheet", ""), "project": project.model_dump()}
 
 
 @app.get("/api/style-presets")
