@@ -3,7 +3,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import os
+import re
 import secrets
+import shutil
 from pathlib import Path
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -305,13 +307,27 @@ async def api_resume_project(project_id: str, background_tasks: BackgroundTasks)
 async def api_render_project(project_id: str, req: RenderRequest, background_tasks: BackgroundTasks) -> dict:
     proj = load_project(project_id)
     reserve_project(project_id)
+    if req.aspect_ratio in ("16:9", "9:16"):
+        proj.aspect_ratio = req.aspect_ratio
     proj.status = "rendering"
     proj.progress_percent = 70
-    proj.progress_message = f"Đang khởi động kết xuất video {req.aspect_ratio or proj.aspect_ratio}..."
+    proj.progress_message = f"Đang khởi động kết xuất video {proj.aspect_ratio}..."
     save_project(proj)
 
-    background_tasks.add_task(run_reserved, project_id, step3_render_video, aspect_ratio=req.aspect_ratio, subtitles_enabled=req.subtitles_enabled)
+    background_tasks.add_task(run_reserved, project_id, step3_render_video, aspect_ratio=proj.aspect_ratio, subtitles_enabled=req.subtitles_enabled)
     return proj.model_dump()
+
+
+@app.delete("/api/projects/{project_id}")
+async def api_delete_project(project_id: str) -> dict:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{3,80}", project_id):
+        raise HTTPException(status_code=400, detail="Mã dự án không hợp lệ.")
+    ensure_not_busy(project_id)
+    pdir = PROJECTS_DIR / project_id
+    if not pdir.exists():
+        raise HTTPException(status_code=404, detail="Không tìm thấy dự án để xóa.")
+    shutil.rmtree(pdir)
+    return {"deleted": project_id}
 
 
 @app.put("/api/projects/{project_id}/shots/{shot_id}")
@@ -466,6 +482,27 @@ async def api_run_vision_qa(project_id: str) -> dict:
 async def api_list_style_presets() -> dict:
     return {
         "presets": [p.model_dump() for p in list_style_presets()],
+        "template_videos": list_template_videos(),
+    }
+
+
+@app.post("/api/templates/upload")
+async def api_upload_template_video(file: UploadFile = File(...)) -> dict:
+    orig_name = Path(file.filename or "template.mp4").name
+    ext = Path(orig_name).suffix.lower()
+    if ext not in (".mp4", ".mov", ".webm", ".mkv"):
+        raise HTTPException(status_code=400, detail="Chỉ hỗ trợ video định dạng .mp4, .mov, .webm, .mkv.")
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", Path(orig_name).stem).strip("-.") or "video-mau"
+    safe_name = f"{stem}{ext}"
+    VIDEO_TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
+    dest = VIDEO_TEMPLATE_DIR / safe_name
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Tệp video tải lên bị rỗng.")
+    dest.write_bytes(data)
+    return {
+        "filename": safe_name,
+        "size_mb": round(len(data) / (1024 * 1024), 2),
         "template_videos": list_template_videos(),
     }
 

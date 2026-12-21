@@ -345,13 +345,34 @@ function renderProjectLibrary() {
     return;
   }
   el('projectList').innerHTML = projects.map((project) => `
-    <a class="project-item" href="${projectLink(project.id)}" ${project.id === state.projectId ? 'aria-current="page"' : ''}>
-      <span class="project-item-title">${escapeHtml(project.title)}</span>
-      <span class="project-item-meta">
-        <span class="status-chip" data-status="${escapeHtml(project.status)}"></span>
-        ${escapeHtml(project.aspect_ratio)} · ${escapeHtml(statusLabels[project.status] || project.status)}
-      </span>
-    </a>`).join('');
+    <div class="project-row">
+      <a class="project-item project-link" href="${projectLink(project.id)}" ${project.id === state.projectId ? 'aria-current="page"' : ''}>
+        <span class="project-item-title">${escapeHtml(project.title)}</span>
+        <span class="project-item-meta">
+          <span class="status-chip" data-status="${escapeHtml(project.status)}"></span>
+          ${escapeHtml(project.aspect_ratio)} · ${escapeHtml(statusLabels[project.status] || project.status)}
+        </span>
+      </a>
+      <button type="button" class="project-delete-btn" data-delete-project="${escapeHtml(project.id)}" title="Xóa dự án này" aria-label="Xóa dự án ${escapeHtml(project.title)}">
+        ${icon('trash')}
+      </button>
+    </div>`).join('');
+}
+
+async function deleteProject(projectId) {
+  const proj = state.projects.find((p) => p.id === projectId);
+  const label = proj?.title || projectId;
+  if (!window.confirm(`Xóa vĩnh viễn dự án "${label}"?`)) return;
+  try {
+    await api(projectPath(projectId), { method: 'DELETE' });
+    toast(`Đã xóa dự án "${label}".`);
+    if (state.projectId === projectId) {
+      location.hash = '';
+    }
+    await refreshProjects();
+  } catch (error) {
+    toast(error.message || 'Không thể xóa dự án.', true);
+  }
 }
 
 async function refreshProjects() {
@@ -613,7 +634,8 @@ function renderPlayer(outputs, busy) {
   toolbar.hidden = ratios.length < 2;
   const url = mediaPath(outputs[state.previewRatio]);
   const player = el('videoContainer');
-  const key = url || String(busy);
+  player.classList.toggle('is-vertical', state.previewRatio === '9:16');
+  const key = `${state.previewRatio}|${url || String(busy)}`;
   if (player.dataset.view !== key) {
     player.dataset.view = key;
     player.innerHTML = url
@@ -1020,9 +1042,47 @@ function init() {
 
   for (const ratio of ['16:9', '9:16']) {
     el(`render${ratio.replace(':', 'x')}Btn`).addEventListener('click', () => projectAction(async (path) => {
+      state.previewRatio = ratio;
       await api(`${path}/render`, { method: 'POST', body: { aspect_ratio: ratio } });
+      return `Đang xuất video khung hình ${ratio}...`;
     }));
   }
+
+  el('projectList')?.addEventListener('click', (event) => {
+    const btn = event.target.closest('button[data-delete-project]');
+    if (!btn) return;
+    event.preventDefault();
+    event.stopPropagation();
+    deleteProject(btn.dataset.deleteProject);
+  });
+
+  el('uploadTemplateBtn')?.addEventListener('click', () => {
+    el('templateUploadInput')?.click();
+  });
+
+  el('templateUploadInput')?.addEventListener('change', async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const btn = el('uploadTemplateBtn');
+    const prevHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.textContent = 'Đang tải…';
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await fetch('/api/templates/upload', { method: 'POST', body: form });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `Tải lên thất bại (${res.status})`);
+      toast(`Đã tải lên video mẫu ${data.filename} (${data.size_mb} MB). Bấm "Giải phẫu Style" để tạo mẫu.`);
+      await loadStylePresets();
+    } catch (error) {
+      toast(error.message || 'Lỗi tải video mẫu.', true);
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = prevHtml;
+      event.target.value = '';
+    }
+  });
   el('languageSelect')?.addEventListener('change', (e) => {
     populateVoicesForLanguage(e.target.value);
   });
