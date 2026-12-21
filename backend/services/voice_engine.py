@@ -9,7 +9,7 @@ from pathlib import Path
 import edge_tts
 
 from backend.models import Shot, WordTimestamp
-from backend.config import FFPROBE_BIN, RENDERER_DIR
+from backend.config import FFMPEG_BIN, FFPROBE_BIN, RENDERER_DIR
 
 SUPPORTED_LANGUAGES = [
     {"code": "vi", "label": "Tiếng Việt (Vietnamese)", "default_voice": "vi-VN-NamMinhNeural"},
@@ -23,6 +23,14 @@ def _is_vieneu_available() -> bool:
 
 AVAILABLE_VOICES = [
     {
+        "id": "vieneu:default",
+        "label": "VieNeu-TTS (VI · Local 0 USD, 48kHz, không lỗi 1006)",
+        "language": "vi",
+        "provider": "vieneu",
+        "rate": "+0%",
+        "pitch": "+0Hz",
+    },
+    {
         "id": "vi-VN-NamMinhNeural",
         "label": "Nam Minh (VI · Edge-TTS) — Giọng Nam Trầm Ấm",
         "language": "vi",
@@ -35,14 +43,6 @@ AVAILABLE_VOICES = [
         "label": "Hoài My (VI · Edge-TTS) — Giọng Nữ Tự Nhiên",
         "language": "vi",
         "provider": "edge",
-        "rate": "+0%",
-        "pitch": "+0Hz",
-    },
-    {
-        "id": "vieneu:default",
-        "label": "VieNeu-TTS (VI · Local 0 USD, 48kHz, không lỗi 1006)",
-        "language": "vi",
-        "provider": "vieneu",
         "rate": "+0%",
         "pitch": "+0Hz",
     },
@@ -188,18 +188,25 @@ def _normalize_tts_text(text: str) -> str:
     return " ".join(cleaned.split())
 
 
+_VIENEU_INSTANCE = None
+
+
+def _get_vieneu_tts():
+    global _VIENEU_INSTANCE
+    if _VIENEU_INSTANCE is None:
+        from vieneu import Vieneu  # type: ignore[import-not-found]
+        _VIENEU_INSTANCE = Vieneu()
+    return _VIENEU_INSTANCE
+
+
 def _synthesize_with_vieneu(text: str, out_audio_path: Path, voice_id: str = "vieneu:default") -> tuple[float, list[WordTimestamp]]:
     """Synthesize Vietnamese speech locally via pnnbao97/VieNeu-TTS (48 kHz, zero rate limits)."""
-    from vieneu import Vieneu  # type: ignore[import-not-found]
-
-    tts = Vieneu()
+    tts = _get_vieneu_tts()
     wav_path = out_audio_path.with_suffix(".vieneu.wav")
     audio = tts.infer(text=text)
     tts.save(audio, str(wav_path))
-    # Convert WAV to MP3 so the rest of the pipeline stays unified.
-    ffmpeg_bin = os.getenv("FFMPEG_BIN", "ffmpeg")
     subprocess.run(
-        [ffmpeg_bin, "-y", "-i", str(wav_path), "-q:a", "2", str(out_audio_path)],
+        [FFMPEG_BIN, "-y", "-i", str(wav_path), "-q:a", "2", str(out_audio_path)],
         check=True,
         capture_output=True,
         timeout=60,
@@ -284,6 +291,15 @@ async def synthesize_voiceover_for_shot(
                 last_exc = exc
                 if attempt < max_attempts - 1:
                     await asyncio.sleep(min(8.0, 1.5 + attempt * 0.8))
+
+    # Final safety net: if Microsoft edge-tts dropped a Vietnamese shot (e.g. close code 1006),
+    # seamlessly fall back to local VieNeu-TTS when installed so the pipeline finishes with 0 errors.
+    if voice_cfg.get("language") == "vi" and _is_vieneu_available():
+        try:
+            print(f"[voice_engine] edge-tts lỗi 3 lần ({last_exc}), tự chuyển sang VieNeu-TTS local.")
+            return await asyncio.to_thread(_synthesize_with_vieneu, tts_text, out_audio_path, "vieneu:default")
+        except Exception as fallback_exc:
+            last_exc = fallback_exc
 
     raise RuntimeError(
         f"Đã tự động thử lại {max_attempts} lần nhưng edge-tts vẫn lỗi ({last_exc}). "
