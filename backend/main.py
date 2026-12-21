@@ -42,7 +42,7 @@ from backend.services.pipeline import (
     step2_generate_assets,
     step3_render_video,
 )
-from backend.services.voice_engine import AVAILABLE_VOICES
+from backend.services.voice_engine import SUPPORTED_LANGUAGES, get_available_voices
 from backend.services.reference_analyzer import analyze_reference_video
 
 app = FastAPI(
@@ -142,7 +142,8 @@ async def api_health() -> dict:
     return {
         "ok": True,
         "llm": llm_info,
-        "voices": AVAILABLE_VOICES,
+        "voices": get_available_voices(),
+        "languages": SUPPORTED_LANGUAGES,
     }
 
 
@@ -247,6 +248,7 @@ async def api_create_project(req: CreateProjectRequest, background_tasks: Backgr
         reference_brief=req.reference_brief,
         input_mode=req.input_mode,
         aspect_ratio=req.aspect_ratio,
+        language=req.language,
         voice_id=req.voice_id,
         visual_style=req.visual_style,
         style_preset_id=req.style_preset_id,

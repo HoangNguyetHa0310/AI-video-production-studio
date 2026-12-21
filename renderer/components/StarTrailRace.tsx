@@ -112,9 +112,9 @@ export const StarTrailRace: React.FC<{
   const localT = prevKf === nextKf ? 1 : smoothstep((timeSec - prevKf.at_sec) / span);
   const sinceKfSec = Math.max(0, timeSec - prevKf.at_sec);
 
-  // Interpolate entity scores & compute ranked coordinates
+  // Interpolate entity scores, velocity & FRACTIONAL RANK coordinates (D3-ChartRace pattern)
   const activeEntities = useMemo(() => {
-    const items: Array<{ entity: DataRaceEntity; score: number; laneIndex: number }> = [];
+    const items: Array<{ entity: DataRaceEntity; score: number; velocity: number; laneIndex: number }> = [];
     race.entities.forEach((entity, idx) => {
       const s0 = prevKf.scores[entity.id];
       const s1 = nextKf.scores[entity.id];
@@ -122,32 +122,60 @@ export const StarTrailRace: React.FC<{
       const startScore = s0 ?? Math.max(10, (s1 ?? 20) - 25);
       const endScore = s1 ?? startScore;
       const score = startScore + (endScore - startScore) * localT;
-      items.push({ entity, score, laneIndex: idx });
+      const velocity = (endScore - startScore) / span;
+      items.push({ entity, score, velocity, laneIndex: idx });
     });
     return items.sort((a, b) => a.score - b.score);
-  }, [race.entities, prevKf, nextKf, localT]);
+  }, [race.entities, prevKf, nextKf, localT, span]);
 
   const leaderEntity =
     race.entities.find((e) => e.id === prevKf.leader_id) ??
     activeEntities[activeEntities.length - 1]?.entity ??
     race.entities[0];
 
-  const stars = useMemo(() => Array.from({ length: 110 }, (_, i) => seededStar(i + 1)), []);
+  const stars = useMemo(() => Array.from({ length: 120 }, (_, i) => seededStar(i + 1)), []);
 
-  // Coordinate mapping for diagonal meteor race (bottom-left -> upper-right)
-  const laneCount = Math.max(1, race.entities.length);
-  const mapPoint = (score: number, laneIndex: number) => {
+  // Intro / Outro converging '?' burst (like 00:00 and 01:56 of video-mau1.mp4)
+  const { durationInFrames } = useVideoConfig();
+  const totalDurSec = durationInFrames / fps;
+  const introBlend =
+    race.mode === 'intro' || prevKf.event_type === 'intro'
+      ? interpolate(timeSec, [0, 2.2, 3.2], [1, 1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+      : 0;
+  const outroBlend =
+    race.mode === 'outro' || prevKf.event_type === 'outro'
+      ? interpolate(timeSec, [Math.max(0, totalDurSec - 3.6), Math.max(0.1, totalDurSec - 2.4)], [0, 1], {
+          extrapolateLeft: 'clamp',
+          extrapolateRight: 'clamp',
+        })
+      : 0;
+  const convergeBlend = Math.max(introBlend, outroBlend);
+
+  // Coordinate mapping using fractional rank so overtaking trails curve & cross smoothly
+  const activeCount = Math.max(1, activeEntities.length);
+  const rankMap = useMemo(() => {
+    const m = new Map<string, number>();
+    activeEntities.forEach((item, rankIdx) => {
+      m.set(item.entity.id, rankIdx);
+    });
+    return m;
+  }, [activeEntities]);
+
+  const mapPoint = (score: number, entityId: string, laneIndex: number) => {
     const norm = Math.max(0, Math.min(1, score / 100));
-    const laneOffset = (laneIndex - (laneCount - 1) / 2) / Math.max(1, laneCount);
+    const fracRank = rankMap.get(entityId) ?? laneIndex;
+    const rankSpread = (fracRank - (activeCount - 1) / 2) / Math.max(1, activeCount);
+    // Slight sinusoidal weave tied to entity & time so overtaking paths feel organic
+    const weave = Math.sin(timeSec * 0.9 + laneIndex * 1.7) * 14;
     const xBase = isVertical
-      ? width * (0.16 + norm * 0.58) + laneOffset * width * 0.54
-      : width * (0.22 + norm * 0.54) + laneOffset * width * 0.44;
+      ? width * (0.15 + norm * 0.56) + rankSpread * width * 0.34
+      : width * (0.20 + norm * 0.56) + rankSpread * width * 0.28 + weave;
     const yBase = isVertical
-      ? height * (0.76 - norm * 0.44) + laneOffset * height * 0.14
-      : height * (0.78 - norm * 0.52) + laneOffset * height * 0.2;
+      ? height * (0.76 - norm * 0.44) - rankSpread * height * 0.16
+      : height * (0.77 - norm * 0.52) - rankSpread * height * 0.18 + Math.cos(timeSec * 0.7 + laneIndex) * 8;
     return {
-      x: Math.max(width * 0.14, Math.min(width * 0.82, xBase)),
-      y: Math.max(height * 0.18, Math.min(height * 0.76, yBase)),
+      x: Math.max(width * 0.13, Math.min(width * 0.81, xBase)),
+      y: Math.max(height * 0.17, Math.min(height * 0.77, yBase)),
     };
   };
 
@@ -160,6 +188,17 @@ export const StarTrailRace: React.FC<{
     prevKf.event_type === 'red_alert'
       ? 0.28 + 0.22 * Math.sin(timeSec * Math.PI * 3.5)
       : 0;
+
+  // Dynamic subtle camera zoom on overtake events for cinematic energy
+  const camZoom =
+    prevKf.event_type === 'overtake'
+      ? interpolate(sinceKfSec, [0, 0.35, 1.8], [1.0, 1.045, 1.0], {
+          extrapolateLeft: 'clamp',
+          extrapolateRight: 'clamp',
+        })
+      : 1.0;
+  const camShiftX = Math.sin(timeSec * 0.28) * 10;
+  const camShiftY = Math.cos(timeSec * 0.22) * 6;
 
   // Stock-drop mini-chart overlay
   const showStockDrop = prevKf.event_type === 'stock_drop';
@@ -174,7 +213,16 @@ export const StarTrailRace: React.FC<{
       }}
     >
       {/* 1. Deep-space starfield & diagonal meteor trajectories */}
-      <svg width={width} height={height} style={{ position: 'absolute', inset: 0 }}>
+      <svg
+        width={width}
+        height={height}
+        style={{
+          position: 'absolute',
+          inset: 0,
+          transform: `translate(${camShiftX}px, ${camShiftY}px) scale(${camZoom})`,
+          transformOrigin: '55% 45%',
+        }}
+      >
         <defs>
           <filter id="starGlow" x="-50%" y="-50%" width="200%" height="200%">
             <feGaussianBlur stdDeviation="5" result="blur" />
@@ -208,119 +256,179 @@ export const StarTrailRace: React.FC<{
           return <circle key={idx} cx={sx} cy={sy} r={star.r} fill="#CBD5E1" opacity={twinkle} />;
         })}
 
-        {/* Meteor trails + glowing star heads */}
-        {activeEntities.map(({ entity, score, laneIndex }) => {
-          const head = mapPoint(score, laneIndex);
-          const isLeader = entity.id === leaderEntity?.id;
-          const tailLen = isLeader ? (isVertical ? 760 : 900) : (isVertical ? 540 : 650);
-          const tailX = head.x - tailLen * 0.52;
-          const tailY = head.y + tailLen * 0.85;
+        {/* Meteor trails + curved Bezier trajectories (with Y-axis label collision avoidance) */}
+        {(() => {
+          const positioned = activeEntities.map(({ entity, score, velocity, laneIndex }) => ({
+            entity,
+            score,
+            velocity,
+            laneIndex,
+            head: mapPoint(score, entity.id, laneIndex),
+            isLeader: entity.id === leaderEntity?.id,
+          }));
+          // Compute de-conflicted label Y coordinates sorted top-to-bottom.
+          const minGap = isVertical ? 68 : 64;
+          const byY = [...positioned].sort((a, b) => a.head.y - b.head.y);
+          const labelYMap = new Map<string, number>();
+          let lastY = -Infinity;
+          for (const item of byY) {
+            const desiredY = item.head.y - 6;
+            const resolvedY = desiredY - lastY < minGap ? lastY + minGap : desiredY;
+            labelYMap.set(item.entity.id, Math.min(height * 0.78, resolvedY));
+            lastY = labelYMap.get(item.entity.id) ?? resolvedY;
+          }
 
-          return (
-            <g key={entity.id}>
-              {/* Outer soft glow beam */}
-              <line
-                x1={tailX}
-                y1={tailY}
-                x2={head.x}
-                y2={head.y}
-                stroke={entity.color}
-                strokeWidth={isLeader ? 11 : 6}
-                strokeLinecap="round"
-                opacity={isLeader ? 0.28 : 0.16}
-                filter="url(#starGlow)"
-              />
-              {/* Crisp laser trail */}
-              <line
-                x1={tailX}
-                y1={tailY}
-                x2={head.x}
-                y2={head.y}
-                stroke={`url(#trail-${entity.id})`}
-                strokeWidth={isLeader ? 4.2 : 2.6}
-                strokeLinecap="round"
-              />
+          return positioned.map(({ entity, head, velocity, laneIndex, isLeader }) => {
+            const surgeBoost = Math.max(0.75, Math.min(1.5, 1 + velocity * 0.045));
+            const tailLen = (isLeader ? (isVertical ? 780 : 940) : (isVertical ? 540 : 680)) * surgeBoost;
+            const tailX = head.x - tailLen * 0.54;
+            const tailY = head.y + tailLen * 0.82;
+            const bend = (laneIndex % 2 === 0 ? 1 : -1) * (42 + Math.abs(velocity) * 2.5);
+            const ctrlX = (tailX + head.x) / 2 + bend;
+            const ctrlY = (tailY + head.y) / 2 - bend * 0.45;
+            const pathD = `M ${tailX} ${tailY} Q ${ctrlX} ${ctrlY} ${head.x} ${head.y}`;
+            const labelY = labelYMap.get(entity.id) ?? head.y - 6;
 
-              {/* Shockwave halo ring on overtake */}
-              {isLeader && showShockwave ? (
-                <ellipse
-                  cx={head.x}
-                  cy={head.y}
-                  rx={interpolate(shockProgress, [0, 1], [18, isVertical ? 190 : 230])}
-                  ry={interpolate(shockProgress, [0, 1], [10, isVertical ? 95 : 115])}
+            return (
+              <g key={entity.id} opacity={1 - convergeBlend * 0.85}>
+                {/* Outer soft glow beam */}
+                <path
+                  d={pathD}
                   fill="none"
                   stroke={entity.color}
-                  strokeWidth={interpolate(shockProgress, [0, 1], [4, 1])}
-                  opacity={interpolate(shockProgress, [0, 1], [0.9, 0])}
-                  transform={`rotate(-18 ${head.x} ${head.y})`}
+                  strokeWidth={isLeader ? 12 : 6.5}
+                  strokeLinecap="round"
+                  opacity={isLeader ? 0.3 : 0.17}
+                  filter="url(#starGlow)"
                 />
-              ) : null}
+                {/* Crisp laser Bezier trail */}
+                <path
+                  d={pathD}
+                  fill="none"
+                  stroke={`url(#trail-${entity.id})`}
+                  strokeWidth={isLeader ? 4.4 : 2.8}
+                  strokeLinecap="round"
+                />
 
-              {/* Star core + 4-point flare for leader */}
-              <circle
-                cx={head.x}
-                cy={head.y}
-                r={isLeader ? 9 : 5.5}
-                fill="#FFFFFF"
-                filter="url(#starGlow)"
-              />
-              {isLeader ? (
-                <g opacity={0.95}>
-                  <line
-                    x1={head.x - 38}
-                    y1={head.y}
-                    x2={head.x + 38}
-                    y2={head.y}
-                    stroke="#FFFFFF"
-                    strokeWidth={2}
+                {/* Shockwave halo ring on overtake */}
+                {isLeader && showShockwave ? (
+                  <ellipse
+                    cx={head.x}
+                    cy={head.y}
+                    rx={interpolate(shockProgress, [0, 1], [18, isVertical ? 190 : 230])}
+                    ry={interpolate(shockProgress, [0, 1], [10, isVertical ? 95 : 115])}
+                    fill="none"
+                    stroke={entity.color}
+                    strokeWidth={interpolate(shockProgress, [0, 1], [4, 1])}
+                    opacity={interpolate(shockProgress, [0, 1], [0.9, 0])}
+                    transform={`rotate(-18 ${head.x} ${head.y})`}
                   />
-                  <line
-                    x1={head.x}
-                    y1={head.y - 38}
-                    x2={head.x}
-                    y2={head.y + 38}
-                    stroke="#FFFFFF"
-                    strokeWidth={2}
-                  />
-                </g>
-              ) : null}
+                ) : null}
 
-              {/* Entity floating badge */}
-              <g transform={`translate(${head.x + 16}, ${head.y - 6})`}>
+                {/* Star core + 4-point flare for leader */}
+                <circle
+                  cx={head.x}
+                  cy={head.y}
+                  r={isLeader ? 9 : 5.5}
+                  fill="#FFFFFF"
+                  filter="url(#starGlow)"
+                />
                 {isLeader ? (
+                  <g opacity={0.95}>
+                    <line
+                      x1={head.x - 38}
+                      y1={head.y}
+                      x2={head.x + 38}
+                      y2={head.y}
+                      stroke="#FFFFFF"
+                      strokeWidth={2}
+                    />
+                    <line
+                      x1={head.x}
+                      y1={head.y - 38}
+                      x2={head.x}
+                      y2={head.y + 38}
+                      stroke="#FFFFFF"
+                      strokeWidth={2}
+                    />
+                  </g>
+                ) : null}
+
+                {/* Subtle leader line when label is pushed vertically to avoid overlap */}
+                {Math.abs(labelY - (head.y - 6)) > 8 ? (
+                  <line
+                    x1={head.x + 10}
+                    y1={head.y}
+                    x2={head.x + 18}
+                    y2={labelY}
+                    stroke={entity.color}
+                    strokeWidth={1.2}
+                    opacity={0.5}
+                  />
+                ) : null}
+
+                {/* Entity floating badge */}
+                <g transform={`translate(${head.x + 20}, ${labelY})`}>
+                  {isLeader ? (
+                    <text
+                      x={0}
+                      y={-26}
+                      fill="#FDE047"
+                      fontSize={isVertical ? 20 : 18}
+                      fontWeight={800}
+                      letterSpacing="0.08em"
+                    >
+                      NO.1
+                    </text>
+                  ) : null}
                   <text
                     x={0}
-                    y={-22}
-                    fill="#FDE047"
-                    fontSize={isVertical ? 18 : 16}
-                    fontWeight={800}
-                    letterSpacing="0.08em"
+                    y={0}
+                    fill="#F8FAFC"
+                    fontSize={isLeader ? (isVertical ? 34 : 32) : (isVertical ? 26 : 24)}
+                    fontWeight={isLeader ? 800 : 700}
                   >
-                    NO.1
+                    {entity.name}
                   </text>
-                ) : null}
-                <text
-                  x={0}
-                  y={0}
-                  fill="#F8FAFC"
-                  fontSize={isLeader ? (isVertical ? 30 : 28) : (isVertical ? 22 : 20)}
-                  fontWeight={isLeader ? 800 : 700}
-                >
-                  {entity.name}
-                </text>
-                <text
-                  x={0}
-                  y={22}
-                  fill={entity.color}
-                  fontSize={isVertical ? 18 : 16}
-                  fontWeight={600}
-                >
-                  {entity.org}
-                </text>
+                  <text
+                    x={0}
+                    y={24}
+                    fill={entity.color}
+                    fontSize={isVertical ? 20 : 18}
+                    fontWeight={600}
+                  >
+                    {entity.org}
+                  </text>
+                </g>
               </g>
+            );
+          });
+        })()}
+
+        {/* Converging '?' Meteor Burst for Intro / Outro (mirrors video-mau1.mp4 00:00 & 01:56) */}
+        {convergeBlend > 0.02 ? (
+          <g opacity={convergeBlend}>
+            {race.entities.slice(0, 7).map((entity, idx) => {
+              const spread = (idx - 3) * (isVertical ? 65 : 95);
+              const targetX = width * 0.42;
+              const targetY = height * 0.44;
+              const d = `M -60 ${targetY + spread * 0.9} C ${width * 0.18} ${targetY + spread * 0.4 + Math.sin(timeSec * 2 + idx) * 24}, ${width * 0.28} ${targetY + spread * 0.15}, ${targetX} ${targetY}`;
+              return (
+                <g key={`conv-${entity.id}`}>
+                  <path d={d} fill="none" stroke={entity.color} strokeWidth={7} opacity={0.25} filter="url(#starGlow)" />
+                  <path d={d} fill="none" stroke={entity.color} strokeWidth={3} strokeLinecap="round" />
+                  <circle cx={targetX} cy={targetY} r={5} fill="#FFFFFF" filter="url(#starGlow)" />
+                </g>
+              );
+            })}
+            <g transform={`translate(${width * 0.64}, ${height * 0.41})`}>
+              <line x1={-120} y1={0} x2={120} y2={0} stroke="#FFFFFF" strokeWidth={2.5} opacity={0.9} filter="url(#starGlow)" />
+              <line x1={0} y1={-120} x2={0} y2={120} stroke="#FFFFFF" strokeWidth={2.5} opacity={0.9} filter="url(#starGlow)" />
+              <circle cx={0} cy={0} r={18} fill="#FFFFFF" filter="url(#starGlow)" />
+              <text x={42} y={-24} fill="#F8FAFC" fontSize={isVertical ? 64 : 76} fontWeight={900}>?</text>
             </g>
-          );
-        })}
+          </g>
+        ) : null}
 
         {/* Optional Stock-Drop Mini-Chart Micro-Event (placed in open lower-left quadrant) */}
         {showStockDrop ? (

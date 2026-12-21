@@ -22,7 +22,45 @@ from backend.services.sfx_engine import build_master_soundtrack, pick_licensed_m
 from backend.services.style_extractor import get_style_preset
 from backend.services.visual_engine import generate_visual_for_shot, limit_artwork_zoom
 from backend.services.visual_review import graphic_error, render_graphic, review_project, run_vision_self_qa
-from backend.services.voice_engine import export_srt_subtitles, synthesize_voiceover_for_shot
+from backend.services.voice_engine import export_srt_subtitles, get_spoken_narration, synthesize_voiceover_for_shot
+
+
+def _project_language(project: Project) -> str:
+    lang = (getattr(project, "language", "") or "").lower().split("-")[0]
+    if lang:
+        return lang
+    return "vi" if (project.voice_id or "").lower().startswith(("vi-", "vieneu:")) else "en"
+
+
+def _normalize_data_race_continuity(shots: list[Shot], language: str) -> None:
+    """Ensure continuous lead-change counting, localized HUD labels, and intro/outro modes across star_trail_race shots."""
+    race_shots = [s for s in shots if s.shot_type == "motion_graphic" and s.motion_graphic.template == "star_trail_race" and s.motion_graphic.data_race]
+    if not race_shots:
+        return
+    is_vi = language == "vi"
+    running_changes = 0
+    prev_leader = ""
+    for i, shot in enumerate(race_shots):
+        spec = shot.motion_graphic.data_race
+        assert spec is not None
+        if not spec.metric_label or spec.metric_label == "NO.1 · LEADERBOARD":
+            spec.metric_label = "NO.1 · BẢNG XẾP HẠNG" if is_vi else "NO.1 · LEADERBOARD"
+        if not spec.change_label or spec.change_label == "Lead changes":
+            spec.change_label = "Đổi ngôi" if is_vi else "Lead changes"
+        if i == 0 and spec.mode == "race":
+            spec.mode = "intro"
+        elif len(race_shots) >= 3 and i == len(race_shots) - 1 and spec.mode == "race":
+            spec.mode = "outro"
+        for kf in spec.keyframes:
+            if prev_leader and kf.leader_id and kf.leader_id != prev_leader:
+                running_changes += 1
+                if kf.event_type == "none":
+                    kf.event_type = "overtake"
+            elif kf.lead_changes > running_changes:
+                running_changes = kf.lead_changes
+            kf.lead_changes = running_changes
+            if kf.leader_id:
+                prev_leader = kf.leader_id
 
 
 _SAVE_LOCK = asyncio.Lock()
@@ -107,6 +145,7 @@ def create_project_record(
     reference_brief: str = "",
     input_mode: str = "script",
     aspect_ratio: str = "16:9",
+    language: str = "en",
     voice_id: str = "en-US-ChristopherNeural",
     visual_style: str = "dark_historical_2d",
     visual_provider: str = "auto",
@@ -123,6 +162,7 @@ def create_project_record(
         raw_input=raw_input,
         reference_brief=reference_brief,
         aspect_ratio=aspect_ratio,  # type: ignore[arg-type]
+        language=(language or "en").lower().split("-")[0],
         voice_id=voice_id,
         visual_style=visual_style,
         style_preset_id=style_preset_id,
@@ -324,6 +364,7 @@ async def step1_parse_storyboard(project_id: str) -> Project:
     from backend.services.style_extractor import get_style_preset
 
     preset_obj = get_style_preset(project.style_preset_id)
+    effective_lang = _project_language(project)
     parsed = await build_storyboard_from_input(
         raw_input=project.raw_input,
         input_mode=project.input_mode,
@@ -331,6 +372,8 @@ async def step1_parse_storyboard(project_id: str) -> Project:
         reference_brief=project.reference_brief,
         target_duration_sec=project.target_duration_sec,
         style_preset=preset_obj.model_dump() if preset_obj else None,
+        voice_id=project.voice_id,
+        language=effective_lang,
     )
     validate_storyboard(parsed, project.raw_input, project.input_mode)
 
@@ -412,6 +455,7 @@ async def step1_parse_storyboard(project_id: str) -> Project:
         hashtags=[str(h) for h in (seo_raw.get("hashtags") or [])],
     )
     project.shots = shots
+    _normalize_data_race_continuity(project.shots, effective_lang)
     _configure_illustrations(project)
     _recompute_timeline_and_chapters(project)
     project.status = "ready_to_generate"
@@ -455,7 +499,7 @@ async def step2_generate_assets(project_id: str) -> Project:
                 vo_dur = shot.duration_sec - 0.95
             else:
                 vo_dur, words = await synthesize_voiceover_for_shot(
-                    text=shot.narration_en,
+                    text=get_spoken_narration(shot, _project_language(project)),
                     voice_id=project.voice_id,
                     out_audio_path=vo_path,
                 )
@@ -589,7 +633,7 @@ async def step2_generate_assets(project_id: str) -> Project:
 
     # Export SRT Subtitles
     srt_path = exports_dir / "subtitles_en.srt"
-    await asyncio.to_thread(export_srt_subtitles, project.shots, srt_path, project.aspect_ratio)
+    await asyncio.to_thread(export_srt_subtitles, project.shots, srt_path, project.aspect_ratio, _project_language(project))
     project.outputs["srt"] = f"/media/{project.id}/exports/{srt_path.name}"
 
     # Save Thumbnail from first 2D shot
@@ -690,7 +734,7 @@ async def _step3_render_video_unlocked(
         if shot.shot_type == "2d_cinematic" and shot.scene_template == "none":
             _fit_beats_to_duration(shot)
     if any(shot.word_timestamps for shot in project.shots):
-        await asyncio.to_thread(export_srt_subtitles, project.shots, exports_dir / "subtitles_en.srt", target_ratio)
+        await asyncio.to_thread(export_srt_subtitles, project.shots, exports_dir / "subtitles_en.srt", target_ratio, _project_language(project))
         project.outputs["srt"] = f"/media/{project.id}/exports/subtitles_en.srt"
     project.quality_checks = review_project(project, assets_dir, target_ratio)
     save_project(project)
@@ -751,12 +795,13 @@ async def _step3_render_video_unlocked(
             clip = (assets_dir / img_name).with_suffix(".hero.mp4")
             if shot.hero_enabled and shot.hero_video_url and clip.name == Path(shot.hero_video_url).name and clip.is_file():
                 hero_path = f"{project.id}/assets/{clip.name}"
+        effective_lang = _project_language(project)
         remotion_shots.append(
             {
                 "shot_id": shot.shot_id,
                 "timing_hint": shot.timing_hint,
                 "narration_vi": shot.narration_vi,
-                "narration_en": shot.narration_en,
+                "narration_en": get_spoken_narration(shot, effective_lang),
                 "visual_description_vi": shot.visual_description_vi,
                 "shot_type": shot.shot_type,
                 "scene_template": shot.scene_template,
@@ -966,7 +1011,7 @@ async def regenerate_shot_asset(
     if target in ("audio", "all"):
         vo_path = assets_dir / f"shot_{slug}_voice_{nonce}.mp3"
         vo_dur, words = await synthesize_voiceover_for_shot(
-            text=shot.narration_en,
+            text=get_spoken_narration(shot, _project_language(project)),
             voice_id=project.voice_id,
             out_audio_path=vo_path,
         )
@@ -986,7 +1031,7 @@ async def regenerate_shot_asset(
         if shot.scene_template == "none":
             _fit_beats_to_duration(shot)
         _recompute_timeline_and_chapters(project)
-        await asyncio.to_thread(export_srt_subtitles, project.shots, pdir / "exports" / "subtitles_en.srt", project.aspect_ratio)
+        await asyncio.to_thread(export_srt_subtitles, project.shots, pdir / "exports" / "subtitles_en.srt", project.aspect_ratio, _project_language(project))
 
     shot.status = "ready"
     shot.review_status = "review"

@@ -69,9 +69,9 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
     activeAsset = currentSub.asset_rel_path || shot.asset_rel_path;
     if (activeIdx > 0) {
       const elapsedInSub = Math.max(0, currentSec - currentSub.start_sec);
-      if (elapsedInSub < 0.22) {
+      if (elapsedInSub < 0.35) {
         prevAsset = subShots[activeIdx - 1].asset_rel_path || shot.asset_rel_path;
-        crossFadeOpacity = interpolate(elapsedInSub, [0, 0.22], [0, 1], {
+        crossFadeOpacity = interpolate(elapsedInSub, [0, 0.35], [0, 1], {
           extrapolateLeft: 'clamp',
           extrapolateRight: 'clamp',
         });
@@ -136,6 +136,15 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
           }} />
         )}
       </AbsoluteFill>
+
+      {/* Subtle Cinematic Light Sweep Sheen */}
+      <AbsoluteFill
+        style={{
+          pointerEvents: 'none',
+          background: `linear-gradient(115deg, transparent ${interpolate(progress, [0, 1], [-30, 85])}%, rgba(255,255,255,0.06) ${interpolate(progress, [0, 1], [-10, 105])}%, transparent ${interpolate(progress, [0, 1], [10, 125])}%)`,
+          mixBlendMode: 'screen',
+        }}
+      />
 
       {/* Atmospheric Particle & Lighting VFX Overlays */}
       {shot.atmosphere_vfx === 'explosion_fire' && (

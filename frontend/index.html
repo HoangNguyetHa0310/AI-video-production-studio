@@ -162,6 +162,7 @@
             <fieldset class="duration-picker">
               <legend>Thời lượng mục tiêu</legend>
               <div class="duration-pills">
+                <label><input type="radio" name="targetDuration" value="30"><span>30s (Test)</span></label>
                 <label><input type="radio" name="targetDuration" value="60"><span>1 phút</span></label>
                 <label><input type="radio" name="targetDuration" value="120" checked><span>2 phút</span></label>
                 <label><input type="radio" name="targetDuration" value="180"><span>3 phút</span></label>
@@ -178,7 +179,14 @@
               </div>
             </fieldset>
 
-            <label class="field" for="voiceSelect">Giọng đọc tiếng Anh
+            <label class="field" for="languageSelect">Ngôn ngữ video
+              <select id="languageSelect" name="language">
+                <option value="vi">Tiếng Việt (Vietnamese)</option>
+                <option value="en" selected>English (US/UK)</option>
+              </select>
+            </label>
+
+            <label class="field" for="voiceSelect">Giọng đọc
               <select id="voiceSelect" name="voice"><option value="en-US-ChristopherNeural">Christopher (Mỹ)</option></select>
             </label>
 
@@ -204,7 +212,7 @@
               </label>
             </details>
 
-            <label class="check-row subtitles-option"><input type="checkbox" id="subtitlesCheck" name="subtitles" checked><span><strong>Phụ đề tiếng Anh</strong><small>Hiện sáng theo từng từ (word-level)</small></span></label>
+            <label class="check-row subtitles-option"><input type="checkbox" id="subtitlesCheck" name="subtitles" checked><span><strong>Phụ đề tự động</strong><small>Khớp ngôn ngữ video, sáng theo từng từ</small></span></label>
 
             <button id="startProductionBtn" type="submit" class="button button-primary produce-button">
               <svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Sản xuất video</span>
@@ -245,7 +253,10 @@
           <progress id="projectProgress" max="100" value="0" aria-label="Tiến độ sản xuất"></progress>
           <div class="progress-foot">
             <p id="progressMessageText" role="status"></p>
-            <button id="resumeProjectBtn" type="button" class="button button-small button-soft" hidden>Tiếp tục sản xuất</button>
+            <div style="display:flex;gap:8px;align-items:center;flex-shrink:0;">
+              <button id="retryFailedBtn" type="button" class="button button-small button-primary" hidden>↻ Thử lại</button>
+              <button id="resumeProjectBtn" type="button" class="button button-small button-soft" hidden>Tiếp tục sản xuất</button>
+            </div>
           </div>
         </section>
 

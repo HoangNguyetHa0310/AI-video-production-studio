@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import shutil
 import subprocess
 import time
 from dataclasses import dataclass
@@ -73,11 +74,12 @@ def get_provider_health_snapshot() -> dict[str, Any]:
         }
 
     return {
-        "auto_order": ["gemini", "openai", "fal", "claude_2d_vector"],
+        "auto_order": ["gemini", "openai", "fal", "mflux", "claude_2d_vector"],
         "providers": {
             "gemini": _entry("gemini", bool(s.gemini_api_key), s.gemini_image_model),
             "openai": _entry("openai", bool(s.openai_api_key), s.openai_image_model),
             "fal": _entry("fal", bool(s.fal_key), "fal-ai/flux/schnell"),
+            "mflux": _entry("mflux", _is_mflux_available(), "flux.1-schnell (4-bit MLX)"),
             "claude_2d_vector": _entry("claude_2d_vector", bool(s.nhubcode_api_key), s.nhubcode_model),
         },
         "vision_qa": {
@@ -356,15 +358,50 @@ def _str_key(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+def _is_mflux_available() -> bool:
+    return shutil.which("mflux-generate") is not None
+
+
+def _try_mflux_local(prompt: str, width: int, height: int, out_png: Path, seed: int = 0) -> bytes | None:
+    """Runs local FLUX.1-schnell 4-bit via Apple MLX (`mflux-generate`) in an isolated subprocess."""
+    bin_path = shutil.which("mflux-generate")
+    if not bin_path:
+        return None
+    # Keep generation resolution lightweight for 16GB Apple Silicon; upscaled cleanly afterward.
+    gen_w, gen_h = (720, 1280) if height > width else (1280, 720)
+    tmp_out = out_png.with_suffix(".mflux.png")
+    cmd = [
+        bin_path,
+        "--model", "schnell",
+        "--quantize", "4",
+        "--steps", "4",
+        "--width", str(gen_w),
+        "--height", str(gen_h),
+        "--prompt", prompt,
+        "--output", str(tmp_out),
+    ]
+    if seed > 0:
+        cmd.extend(["--seed", str(seed)])
+    try:
+        subprocess.run(cmd, check=True, capture_output=True, timeout=240)
+        if tmp_out.exists() and tmp_out.stat().st_size > 1000:
+            return tmp_out.read_bytes()
+    finally:
+        tmp_out.unlink(missing_ok=True)
+    return None
+
+
 def _resolve_provider_order(visual_provider: str) -> list[str]:
     if visual_provider == "svg_2d":
         return []
+    if visual_provider == "mflux":
+        return ["mflux", "gemini", "openai", "fal"]
     if visual_provider == "openai":
-        return ["openai", "gemini", "fal"]
+        return ["openai", "gemini", "fal", "mflux"]
     if visual_provider == "gemini":
-        return ["gemini", "openai", "fal"]
-    # "auto" or "ai_image": Gemini Native Image first (fast & cinematic), then OpenAI gpt-image-1, then fal.ai.
-    return ["gemini", "openai", "fal"]
+        return ["gemini", "openai", "fal", "mflux"]
+    # "auto" or "ai_image": cloud APIs first, then local 0 USD mflux MLX if installed.
+    return ["gemini", "openai", "fal", "mflux"]
 
 
 async def generate_visual_for_shot(
@@ -435,6 +472,15 @@ async def generate_visual_for_shot(
                 failed_notes.append("fal.ai")
             except Exception as exc:
                 failed_notes.append(f"fal.ai ({exc.__class__.__name__})")
+
+        elif provider == "mflux" and _is_mflux_available():
+            try:
+                img_bytes = _try_mflux_local(art_prompt, width, height, out_png, seed=variation_nonce)
+                if img_bytes:
+                    return _save_and_upscale_image(img_bytes, out_png, width, height), "mflux_local_4bit", _fallback_warning(failed_notes)
+                failed_notes.append("mflux local")
+            except Exception as exc:
+                failed_notes.append(f"mflux local ({exc.__class__.__name__})")
 
     # Fallback: Claude 2D Vector SVG illustration rasterized via Chrome Headless.
     svg_shot = shot.model_copy(update={"art_prompt_en": raw_prompt}) if prompt_override else shot

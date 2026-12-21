@@ -93,9 +93,12 @@ def review_project(project: Project, assets: Path, ratio: str) -> dict[str, str 
             for claim in claims:
                 if claim and f" {_normalized(claim)} " not in source:
                     notes.append(f"Đối chiếu với lời bình hoặc kịch bản: {claim}")
+            _hud_allow = {"no.1", "no1", "leader", "leaderboard", "code", "red", "score", "index", "dẫn", "đầu", "bảng", "xếp", "hạng"}
             for label in [spec.headline, spec.subheadline, spec.telemetry_label, spec.attribution]:
                 words = _normalized(label).split()
-                terms = {word for word in words if len(word) > 3}
+                if words and all(w in _hud_allow for w in words):
+                    continue
+                terms = {word for word in words if len(word) > 3 and word not in _hud_allow}
                 numbers = {word for word in words if word.isdecimal()}
                 if (terms and not terms.intersection(source.split())) or not numbers.issubset(source.split()):
                     notes.append(f"Kiểm tra nhãn chưa khớp lời bình: {label}")

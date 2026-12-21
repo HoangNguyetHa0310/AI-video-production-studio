@@ -306,6 +306,7 @@ async function startProduction(event) {
         reference_brief: state.referenceBrief,
         input_mode: form.elements.inputMode.value,
         aspect_ratio: form.elements.aspectRatio.value,
+        language: el('languageSelect')?.value || 'en',
         voice_id: el('voiceSelect').value,
         visual_style: el('styleSelect').value,
         style_preset_id: state.selectedPresetId || '',
@@ -412,6 +413,9 @@ async function refreshProject(id, version) {
     if (busyStatuses.has(project.status)) {
       state.pollTimer = setTimeout(() => refreshProject(id, version), 2500);
     } else if (previousStatus && previousStatus !== project.status) {
+      if (project.status === 'error') {
+        toast(project.progress_message || 'Có lỗi xảy ra khi xử lý video.', 'error');
+      }
       void refreshProjects();
     }
   } catch (error) {
@@ -553,7 +557,11 @@ function renderProject(project) {
     ? `Cần kiểm tra lại ${failures.map(([, label]) => label).join(', ')}.`
     : '';
   setText('progressMessageText', [project.progress_message, qualityMessage].filter(Boolean).join(' '));
+  el('retryFailedBtn').hidden = project.status !== 'error';
   el('resumeProjectBtn').hidden = !['error', 'ready_to_generate', 'assets_ready'].includes(project.status);
+  el('resumeProjectBtn').textContent = 'Tiếp tục sản xuất';
+  el('resumeProjectBtn').classList.add('button-soft');
+  el('resumeProjectBtn').classList.remove('button-primary');
 
   renderPlayer(project.outputs || {}, busy);
   renderTimeline(project);
@@ -737,6 +745,7 @@ function syncProjectButtons() {
   el('render9x16Btn').disabled = el('render16x9Btn').disabled;
   if (el('generateThumbBtn')) el('generateThumbBtn').disabled = inactive || !state.project;
   if (el('runVisionQaBtn')) el('runVisionQaBtn').disabled = inactive || !state.project;
+  el('retryFailedBtn').disabled = inactive;
   el('resumeProjectBtn').disabled = inactive;
   for (const control of el('shotsGrid').querySelectorAll('button, select[name="template"]')) {
     control.disabled = inactive || control.hasAttribute('data-locked');
@@ -825,9 +834,28 @@ function handleShot(button) {
   });
 }
 
+function populateVoicesForLanguage(lang) {
+  const allVoices = state.allVoices || [];
+  if (!allVoices.length) return;
+  const select = el('voiceSelect');
+  const prevValue = select.value;
+  const filtered = allVoices.filter((v) => !v.language || v.language === lang);
+  const list = filtered.length ? filtered : allVoices;
+  select.replaceChildren(...list.map((voice) => {
+    const base = voice.label.split(' — ')[0];
+    const suffix = voice.available === false ? ' (cần cài)' : '';
+    return new Option(`${base}${suffix}`, voice.id);
+  }));
+  if (list.some((v) => v.id === prevValue)) {
+    select.value = prevValue;
+  } else if (list.length) {
+    select.value = list[0].id;
+  }
+}
+
 async function checkConnection() {
   try {
-    const { llm, voices } = await api('/api/health');
+    const { llm, voices, languages } = await api('/api/health');
     state.hasFal = Boolean(llm?.fal_configured);
     const hasRasterProvider = state.hasFal || Boolean(llm?.gemini_configured) || Boolean(llm?.openai_configured);
     setText('sourceNotice', 'Chưa có khóa tạo ảnh (Gemini/OpenAI/fal). Studio sẽ dùng vector 2D / Data Race bằng code cho các cảnh mới.');
@@ -836,11 +864,15 @@ async function checkConnection() {
     el('llmStatusPill').dataset.state = llm?.online ? 'online' : 'offline';
     setText('llmStatusText', llm?.online ? 'AI sẵn sàng' : llm?.configured ? 'AI chưa kết nối' : 'Chưa cấu hình AI');
     if (llm?.quota_check_url?.startsWith('https://')) el('quotaLink').href = llm.quota_check_url;
+    if (languages?.length && el('languageSelect')) {
+      const langSel = el('languageSelect');
+      const curLang = langSel.value;
+      langSel.replaceChildren(...languages.map((l) => new Option(l.label, l.code)));
+      if (languages.some((l) => l.code === curLang)) langSel.value = curLang;
+    }
     if (voices?.length) {
-      const select = el('voiceSelect');
-      const value = select.value;
-      select.replaceChildren(...voices.map((voice) => new Option(voice.label.split(' — ')[0], voice.id)));
-      if (voices.some((voice) => voice.id === value)) select.value = value;
+      state.allVoices = voices;
+      populateVoicesForLanguage(el('languageSelect')?.value || 'en');
     }
   } catch {
     el('llmStatusPill').dataset.state = 'offline';
@@ -991,8 +1023,16 @@ function init() {
       await api(`${path}/render`, { method: 'POST', body: { aspect_ratio: ratio } });
     }));
   }
+  el('languageSelect')?.addEventListener('change', (e) => {
+    populateVoicesForLanguage(e.target.value);
+  });
+  el('retryFailedBtn').addEventListener('click', () => projectAction(async (path) => {
+    await api(`${path}/resume`, { method: 'POST' });
+    return 'Đang thử lại các cảnh lỗi...';
+  }));
   el('resumeProjectBtn').addEventListener('click', () => projectAction(async (path) => {
     await api(`${path}/resume`, { method: 'POST' });
+    return 'Đang tiếp tục sản xuất...';
   }));
 
   el('shotsGrid').addEventListener('input', (event) => {

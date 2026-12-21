@@ -292,6 +292,8 @@ def infer_target_duration_sec(raw_input: str, explicit_sec: int | None = None) -
 
 def recommended_shot_count(target_duration_sec: int) -> tuple[int, int]:
     """Return recommended (min_shots, max_shots) for a target runtime."""
+    if target_duration_sec <= 40:
+        return (2, 4)
     if target_duration_sec <= 75:
         return (4, 6)
     if target_duration_sec <= 210:
@@ -379,6 +381,45 @@ def schedule_sub_shots(
     return result
 
 
+LANGUAGE_RULES: dict[str, dict[str, str]] = {
+    "vi": {
+        "name": "Vietnamese (Tiếng Việt)",
+        "system_header": (
+            "for a cinematic Vietnamese 2D Animated Documentary video. "
+            "Write `title`, `subtitle_en`, `narration_vi`, `narration_en` (the spoken field), "
+            "and ALL displayed motion_graphic labels in natural, gripping Vietnamese documentary style. "
+            "NEVER translate Vietnamese narration into English. Keep `art_prompt_en` in English."
+        ),
+        "narration_rule": (
+            "Natural, cinematic Vietnamese documentary narration. "
+            "Populate BOTH `narration_vi` and `narration_en` with the exact Vietnamese spoken narration so TTS and subtitles match."
+        ),
+    },
+    "en": {
+        "name": "English (US/UK)",
+        "system_header": "for an International English 2D Animated Documentary video.",
+        "narration_rule": (
+            "Gripping, atmospheric, broadcast-grade American Documentary English (Lemmino / Fern tone). "
+            "Keep `narration_vi` as accurate Vietnamese so the creator can review easily."
+        ),
+    },
+}
+
+
+def build_director_system_prompt(language: str = "en") -> str:
+    lang_key = (language or "en").lower().split("-")[0]
+    cfg = LANGUAGE_RULES.get(lang_key, LANGUAGE_RULES["en"])
+    return (
+        DIRECTOR_SYSTEM_PROMPT
+        .replace("for an International English 2D Animated Documentary video.", cfg["system_header"])
+        .replace(
+            "- Gripping, atmospheric, broadcast-grade American Documentary English (Lemmino / Fern tone).\n"
+            "   - Keep `narration_vi` as accurate Vietnamese so the creator can review easily.",
+            f"- {cfg['narration_rule']}",
+        )
+    )
+
+
 async def build_storyboard_from_input(
     raw_input: str,
     input_mode: str = "script",
@@ -386,7 +427,12 @@ async def build_storyboard_from_input(
     reference_brief: str = "",
     target_duration_sec: int | None = None,
     style_preset: dict[str, Any] | None = None,
+    voice_id: str = "",
+    language: str = "",
 ) -> dict[str, Any]:
+    resolved_lang = (language or "").lower().split("-")[0]
+    if not resolved_lang:
+        resolved_lang = "vi" if voice_id.lower().startswith("vi-") else "en"
     style_desc = STYLE_BIBLE.get(visual_style, STYLE_BIBLE["dark_historical_2d"])
     if style_preset and style_preset.get("style_bible_suffix"):
         style_desc = f"{style_desc}. {style_preset['style_bible_suffix']}"
@@ -441,18 +487,40 @@ async def build_storyboard_from_input(
 
     if style_preset and style_preset.get("visual_mode") == "data_race":
         user_msg += (
-            "\n\nDATA-DRIVEN STAR-TRAIL RACE MODE ACTIVE:\n"
-            "Instead of abstract SVG illustrations, use `shot_type: \"motion_graphic\"` with "
-            "`motion_graphic.template: \"star_trail_race\"` and populate `motion_graphic.data_race` with "
-            "real entities (id, name, org, hex color) and chronological keyframes (at_sec, date_label, "
-            "period_label, scores 0-100, leader_id, lead_changes, event_type in [none, overtake, stock_drop, red_alert], "
-            "event_label) synchronized with the narration."
+            "\n\nDATA-DRIVEN STAR-TRAIL RACE MODE ACTIVE (LOCKED 100%):\n"
+            "EVERY SINGLE SHOT in this video MUST use `shot_type: \"motion_graphic\"` with "
+            "`motion_graphic.template: \"star_trail_race\"` (DO NOT emit `timeline`, `2d_cinematic`, or SVG faces!). "
+            "Populate `motion_graphic.data_race` with real entities (id, name, org, hex color) and chronological "
+            "keyframes (at_sec, date_label, period_label, scores 0-100, leader_id, lead_changes, "
+            "event_type in [intro, none, overtake, stock_drop, red_alert, outro], event_label) synchronized with the narration.\n"
+            "STRICT QUALITY RULES FOR `data_race`:\n"
+            "- NEVER duplicate the organization name as the entity name (bad: name='OpenAI', org='OpenAI'; good: name='GPT-4o', org='OpenAI').\n"
+            "- Use specific chronological `date_label` values like '26.03.2025' or '05.2024', never bare years alone.\n"
+            "- Ensure REAL lead changes across keyframes so `leader_id` switches between competing entities multiple times with `event_type: \"overtake\"`.\n"
+            "- Shot 1 should open with `mode: \"intro\"` (or `event_type: \"intro\"`) and the final shot should close with `mode: \"outro\"`.\n"
+            "- Keep `lead_changes` monotonically increasing across shots (do NOT reset to 0 on every shot).\n"
+            "- Prefer concise, punchy pacing (6–12 keyframes per race shot)."
         )
     elif style_preset and style_preset.get("visual_mode") == "motion_graphic_ui":
         user_msg += (
             "\n\nCLEAN EXPLAINER UI MODE ACTIVE:\n"
             "Prefer `shot_type: \"motion_graphic\"` with `motion_graphic.template: \"explainer_card\"` "
             "(headline, subheadline, telemetry_label, labels[]) using the preset palette."
+        )
+
+    if resolved_lang == "vi":
+        user_msg += (
+            "\n\nOUTPUT LANGUAGE — VIETNAMESE (TIẾNG VIỆT):\n"
+            "Write `title`, `subtitle_en`, `narration_vi`, `narration_en` (the spoken narration), "
+            "and ALL displayed `motion_graphic` labels (`metric_label`, `change_label`, `period_label`, `event_label`) "
+            "in natural, gripping Vietnamese documentary style. Do NOT translate the narration into English.\n"
+            "Keep `art_prompt_en` in English so image generation models understand it accurately."
+        )
+    else:
+        user_msg += (
+            "\n\nOUTPUT LANGUAGE — ENGLISH (US/UK):\n"
+            "Write `title`, `subtitle_en`, `narration_en` (the spoken narration), and displayed `motion_graphic` labels in English. "
+            "Keep `narration_vi` as an accurate Vietnamese translation for review."
         )
 
     if reference_brief.strip():
@@ -466,7 +534,7 @@ async def build_storyboard_from_input(
         )
 
     raw_reply = await call_claude_llm(
-        system_prompt=DIRECTOR_SYSTEM_PROMPT,
+        system_prompt=build_director_system_prompt(resolved_lang),
         user_prompt=user_msg,
         max_tokens=16000,
         temperature=0.3,

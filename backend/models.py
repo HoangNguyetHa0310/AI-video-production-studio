@@ -36,7 +36,7 @@ class DataRaceKeyframe(BaseModel):
     scores: dict[str, float] = Field(default_factory=dict)
     leader_id: str = ""
     lead_changes: int = Field(default=0, ge=0)
-    event_type: Literal["none", "overtake", "stock_drop", "red_alert"] = "none"
+    event_type: Literal["none", "overtake", "stock_drop", "red_alert", "intro", "outro"] = "none"
     event_label: str = ""
 
 
@@ -45,6 +45,7 @@ class DataRaceSpec(BaseModel):
     subtitle: str = ""
     metric_label: str = "NO.1 · LEADERBOARD"
     change_label: str = "Lead changes"
+    mode: Literal["race", "intro", "outro"] = "race"
     entities: list[DataRaceEntity] = Field(default_factory=list, max_length=16)
     keyframes: list[DataRaceKeyframe] = Field(default_factory=list, max_length=60)
 
@@ -214,6 +215,7 @@ class Project(BaseModel):
     # copied frames, audio, or a transcript from the reference.
     reference_brief: str = ""
     aspect_ratio: Literal["16:9", "9:16"] = "16:9"
+    language: str = "en"
     voice_id: str = "en-US-ChristopherNeural"
     visual_style: str = "dark_historical_2d"
     style_preset_id: str = ""
@@ -252,6 +254,7 @@ class CreateProjectRequest(BaseModel):
     reference_brief: str = Field(default="", max_length=12000)
     input_mode: Literal["script", "idea"] = "script"
     aspect_ratio: Literal["16:9", "9:16"] = "16:9"
+    language: str = "en"
     voice_id: str = "en-US-ChristopherNeural"
     visual_style: str = "dark_historical_2d"
     style_preset_id: str = ""

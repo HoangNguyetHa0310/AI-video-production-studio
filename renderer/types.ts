@@ -38,7 +38,7 @@ export interface DataRaceKeyframe {
   scores: Record<string, number>;
   leader_id: string;
   lead_changes: number;
-  event_type?: 'none' | 'overtake' | 'stock_drop' | 'red_alert';
+  event_type?: 'none' | 'overtake' | 'stock_drop' | 'red_alert' | 'intro' | 'outro';
   event_label?: string;
 }
 
@@ -47,6 +47,7 @@ export interface DataRaceSpec {
   subtitle: string;
   metric_label?: string;
   change_label?: string;
+  mode?: 'race' | 'intro' | 'outro';
   entities: DataRaceEntity[];
   keyframes: DataRaceKeyframe[];
 }
