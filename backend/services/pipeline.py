@@ -33,7 +33,7 @@ def _project_language(project: Project) -> str:
 
 
 def _normalize_data_race_continuity(shots: list[Shot], language: str) -> None:
-    """Ensure continuous lead-change counting, localized HUD labels, and intro/outro modes across star_trail_race shots."""
+    """Ensure continuous lead-change counting, local keyframe timing, localized HUD labels, and intro/outro modes."""
     race_shots = [s for s in shots if s.shot_type == "motion_graphic" and s.motion_graphic.template == "star_trail_race" and s.motion_graphic.data_race]
     if not race_shots:
         return
@@ -51,6 +51,22 @@ def _normalize_data_race_continuity(shots: list[Shot], language: str) -> None:
             spec.mode = "intro"
         elif len(race_shots) >= 3 and i == len(race_shots) - 1 and spec.mode == "race":
             spec.mode = "outro"
+        # Remap global LLM keyframe timestamps (e.g. 15.0..21.5s) onto LOCAL [0, shot_dur * 0.88]
+        # so keyframes always sync smoothly to the spoken shot instead of freezing on kf[0].
+        kfs = spec.keyframes
+        if len(kfs) >= 2 and shot.duration_sec > 1.5:
+            times = [float(kf.at_sec) for kf in kfs]
+            min_t, max_t = min(times), max(times)
+            target_span = max(1.0, float(shot.duration_sec) * 0.88)
+            if min_t > 0.5 or max_t > shot.duration_sec or (max_t - min_t) < target_span * 0.5:
+                src_span = max(0.001, max_t - min_t)
+                for idx_kf, kf in enumerate(kfs):
+                    if max_t > min_t:
+                        kf.at_sec = round(((float(kf.at_sec) - min_t) / src_span) * target_span, 2)
+                    else:
+                        kf.at_sec = round((idx_kf / max(1, len(kfs) - 1)) * target_span, 2)
+        elif len(kfs) == 1:
+            kfs[0].at_sec = 0.0
         for kf in spec.keyframes:
             if prev_leader and kf.leader_id and kf.leader_id != prev_leader:
                 running_changes += 1
@@ -632,6 +648,7 @@ async def step2_generate_assets(project_id: str) -> Project:
         return save_project(project)
 
     _recompute_timeline_and_chapters(project)
+    _normalize_data_race_continuity(project.shots, _project_language(project))
 
     # Export SRT Subtitles
     srt_path = exports_dir / "subtitles_en.srt"
@@ -785,6 +802,7 @@ async def _step3_render_video_unlocked(
 
     # 2. Build Remotion JSON Props
     remotion_shots = []
+    _normalize_data_race_continuity(project.shots, _project_language(project))
     for shot in project.shots:
         illustrated = shot.shot_type == "2d_cinematic" and shot.scene_template == "none"
         rel_asset = None

@@ -84,6 +84,33 @@ class V5PlanTests(unittest.TestCase):
         self.assertEqual(vieneu["provider"], "vieneu")
         self.assertIn("available", vieneu)
 
+    def test_data_race_global_keyframe_timestamps_remapped_to_local(self) -> None:
+        entities = [
+            DataRaceEntity(id="claude", name="Claude 3.5", org="Anthropic", color="#F97316"),
+            DataRaceEntity(id="gemini", name="Gemini 2.5 Pro", org="Google", color="#3B82F6"),
+        ]
+        shot = Shot(
+            shot_id="1.3",
+            duration_sec=17.0,
+            shot_type="motion_graphic",
+            motion_graphic=MotionGraphicSpec(
+                template="star_trail_race",
+                data_race=DataRaceSpec(
+                    entities=entities,
+                    keyframes=[
+                        DataRaceKeyframe(at_sec=15.0, leader_id="claude"),
+                        DataRaceKeyframe(at_sec=19.5, leader_id="gemini"),
+                        DataRaceKeyframe(at_sec=21.5, leader_id="gemini"),
+                    ],
+                ),
+            ),
+        )
+        _normalize_data_race_continuity([shot], "vi")
+        kfs = shot.motion_graphic.data_race.keyframes
+        self.assertEqual(kfs[0].at_sec, 0.0)
+        self.assertGreater(kfs[1].at_sec, 5.0)
+        self.assertLessEqual(kfs[2].at_sec, 17.0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -89,15 +89,31 @@ export const StarTrailRace: React.FC<{
   aspectRatio?: '16:9' | '9:16';
 }> = ({ spec, aspectRatio = '16:9' }) => {
   const frame = useCurrentFrame();
-  const { fps, width, height } = useVideoConfig();
+  const { fps, width, height, durationInFrames } = useVideoConfig();
   const timeSec = frame / fps;
+  const totalDurSec = Math.max(0.5, durationInFrames / fps);
   const isVertical = aspectRatio === '9:16' || height > width;
 
   const race = spec && spec.entities?.length && spec.keyframes?.length ? spec : DEMO_AI_RACE_SPEC;
-  const keyframes = useMemo(
-    () => [...race.keyframes].sort((a, b) => a.at_sec - b.at_sec),
-    [race.keyframes]
-  );
+  // Normalize keyframes onto LOCAL [0, totalDurSec * 0.88] if LLM emitted global timestamps
+  // (prevents freezing on kf[0] when shots run inside their own Remotion <Sequence>).
+  const keyframes = useMemo(() => {
+    const sorted = [...race.keyframes].sort((a, b) => a.at_sec - b.at_sec);
+    if (sorted.length < 2) {
+      return sorted.map((kf) => ({ ...kf, at_sec: 0 }));
+    }
+    const minT = sorted[0].at_sec;
+    const maxT = sorted[sorted.length - 1].at_sec;
+    const targetSpan = Math.max(1, totalDurSec * 0.88);
+    if (minT > 0.5 || maxT > totalDurSec || maxT - minT < targetSpan * 0.45) {
+      const srcSpan = Math.max(0.001, maxT - minT);
+      return sorted.map((kf, idx) => ({
+        ...kf,
+        at_sec: maxT > minT ? ((kf.at_sec - minT) / srcSpan) * targetSpan : (idx / (sorted.length - 1)) * targetSpan,
+      }));
+    }
+    return sorted;
+  }, [race.keyframes, totalDurSec]);
 
   // Locate surrounding keyframes for smooth interpolation
   let prevKf: DataRaceKeyframe = keyframes[0];
@@ -135,21 +151,20 @@ export const StarTrailRace: React.FC<{
 
   const stars = useMemo(() => Array.from({ length: 120 }, (_, i) => seededStar(i + 1)), []);
 
-  // Intro / Outro converging '?' burst (like 00:00 and 01:56 of video-mau1.mp4)
-  const { durationInFrames } = useVideoConfig();
-  const totalDurSec = durationInFrames / fps;
+  // Intro / Outro converging '?' burst (unified focal point, zero double-exposure)
   const introBlend =
     race.mode === 'intro' || prevKf.event_type === 'intro'
-      ? interpolate(timeSec, [0, 2.2, 3.2], [1, 1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+      ? interpolate(timeSec, [0, 2.0, 2.9], [1, 1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
       : 0;
   const outroBlend =
     race.mode === 'outro' || prevKf.event_type === 'outro'
-      ? interpolate(timeSec, [Math.max(0, totalDurSec - 3.6), Math.max(0.1, totalDurSec - 2.4)], [0, 1], {
+      ? interpolate(timeSec, [Math.max(0, totalDurSec - 3.6), Math.max(0.1, totalDurSec - 2.6)], [0, 1], {
           extrapolateLeft: 'clamp',
           extrapolateRight: 'clamp',
         })
       : 0;
   const convergeBlend = Math.max(introBlend, outroBlend);
+  const raceLayerOpacity = Math.max(0, 1 - convergeBlend * 1.35);
 
   // Coordinate mapping using fractional rank so overtaking trails curve & cross smoothly
   const activeCount = Math.max(1, activeEntities.length);
@@ -290,7 +305,7 @@ export const StarTrailRace: React.FC<{
             const labelY = labelYMap.get(entity.id) ?? head.y - 6;
 
             return (
-              <g key={entity.id} opacity={1 - convergeBlend * 0.85}>
+              <g key={entity.id} opacity={raceLayerOpacity}>
                 {/* Outer soft glow beam */}
                 <path
                   d={pathD}
@@ -310,46 +325,87 @@ export const StarTrailRace: React.FC<{
                   strokeLinecap="round"
                 />
 
-                {/* Shockwave halo ring on overtake */}
+                {/* Dual Expanding Shockwave + Radial Soaring Burst on overtake */}
                 {isLeader && showShockwave ? (
-                  <ellipse
-                    cx={head.x}
-                    cy={head.y}
-                    rx={interpolate(shockProgress, [0, 1], [18, isVertical ? 190 : 230])}
-                    ry={interpolate(shockProgress, [0, 1], [10, isVertical ? 95 : 115])}
-                    fill="none"
-                    stroke={entity.color}
-                    strokeWidth={interpolate(shockProgress, [0, 1], [4, 1])}
-                    opacity={interpolate(shockProgress, [0, 1], [0.9, 0])}
-                    transform={`rotate(-18 ${head.x} ${head.y})`}
-                  />
+                  <g>
+                    <ellipse
+                      cx={head.x}
+                      cy={head.y}
+                      rx={interpolate(shockProgress, [0, 1], [18, isVertical ? 220 : 280])}
+                      ry={interpolate(shockProgress, [0, 1], [10, isVertical ? 110 : 140])}
+                      fill="none"
+                      stroke={entity.color}
+                      strokeWidth={interpolate(shockProgress, [0, 1], [5, 0.8])}
+                      opacity={interpolate(shockProgress, [0, 1], [0.95, 0])}
+                      transform={`rotate(-18 ${head.x} ${head.y})`}
+                    />
+                    <ellipse
+                      cx={head.x}
+                      cy={head.y}
+                      rx={interpolate(shockProgress, [0, 1], [8, isVertical ? 140 : 175])}
+                      ry={interpolate(shockProgress, [0, 1], [5, isVertical ? 70 : 88])}
+                      fill="none"
+                      stroke="#FFFFFF"
+                      strokeWidth={interpolate(shockProgress, [0, 1], [3, 0.5])}
+                      opacity={interpolate(shockProgress, [0, 1], [0.85, 0])}
+                      transform={`rotate(-18 ${head.x} ${head.y})`}
+                    />
+                    {/* 14 radial glowing spark rays bursting outward */}
+                    {Array.from({ length: 14 }).map((_, pIdx) => {
+                      const angle = (pIdx / 14) * Math.PI * 2 + 0.2;
+                      const dist = interpolate(shockProgress, [0, 1], [10, isVertical ? 130 : 165]) * (0.65 + (pIdx % 3) * 0.22);
+                      const px = head.x + Math.cos(angle) * dist;
+                      const py = head.y + Math.sin(angle) * dist;
+                      return (
+                        <circle
+                          key={pIdx}
+                          cx={px}
+                          cy={py}
+                          r={interpolate(shockProgress, [0, 1], [4.5, 1.2])}
+                          fill={pIdx % 2 === 0 ? '#FFFFFF' : entity.color}
+                          opacity={interpolate(shockProgress, [0, 1], [0.95, 0])}
+                          filter="url(#starGlow)"
+                        />
+                      );
+                    })}
+                  </g>
                 ) : null}
 
-                {/* Star core + 4-point flare for leader */}
+                {/* Ambient halo aura + Star core + 4-point flare for leader */}
+                {isLeader ? (
+                  <circle
+                    cx={head.x}
+                    cy={head.y}
+                    r={46 + Math.sin(timeSec * 4.2) * 8}
+                    fill={entity.color}
+                    opacity={0.14 + (showShockwave ? (1 - shockProgress) * 0.22 : 0)}
+                    filter="url(#starGlow)"
+                  />
+                ) : null}
                 <circle
                   cx={head.x}
                   cy={head.y}
-                  r={isLeader ? 9 : 5.5}
+                  r={isLeader ? 10 + (showShockwave ? (1 - shockProgress) * 5 : 0) : 5.5}
                   fill="#FFFFFF"
                   filter="url(#starGlow)"
                 />
                 {isLeader ? (
                   <g opacity={0.95}>
                     <line
-                      x1={head.x - 38}
+                      x1={head.x - (48 + (showShockwave ? (1 - shockProgress) * 32 : 0))}
                       y1={head.y}
-                      x2={head.x + 38}
+                      x2={head.x + (48 + (showShockwave ? (1 - shockProgress) * 32 : 0))}
                       y2={head.y}
                       stroke="#FFFFFF"
-                      strokeWidth={2}
+                      strokeWidth={2.4}
                     />
                     <line
                       x1={head.x}
-                      y1={head.y - 38}
+                      y1={head.y - (48 + (showShockwave ? (1 - shockProgress) * 32 : 0))}
                       x2={head.x}
-                      y2={head.y + 38}
+                      y2={head.y + (48 + (showShockwave ? (1 - shockProgress) * 32 : 0))}
                       stroke="#FFFFFF"
-                      strokeWidth={2}
+                      strokeWidth={2.4}
                     />
                   </g>
                 ) : null}
@@ -405,28 +461,38 @@ export const StarTrailRace: React.FC<{
           });
         })()}
 
-        {/* Converging '?' Meteor Burst for Intro / Outro (mirrors video-mau1.mp4 00:00 & 01:56) */}
+        {/* Converging '?' Meteor Burst for Intro / Outro (all trails converge directly into the star flare) */}
         {convergeBlend > 0.02 ? (
           <g opacity={convergeBlend}>
-            {race.entities.slice(0, 7).map((entity, idx) => {
-              const spread = (idx - 3) * (isVertical ? 65 : 95);
-              const targetX = width * 0.42;
-              const targetY = height * 0.44;
-              const d = `M -60 ${targetY + spread * 0.9} C ${width * 0.18} ${targetY + spread * 0.4 + Math.sin(timeSec * 2 + idx) * 24}, ${width * 0.28} ${targetY + spread * 0.15}, ${targetX} ${targetY}`;
+            {(() => {
+              const starX = width * 0.62;
+              const starY = height * 0.43;
+              const pulse = 1 + Math.sin(timeSec * 3.8) * 0.09;
               return (
-                <g key={`conv-${entity.id}`}>
-                  <path d={d} fill="none" stroke={entity.color} strokeWidth={7} opacity={0.25} filter="url(#starGlow)" />
-                  <path d={d} fill="none" stroke={entity.color} strokeWidth={3} strokeLinecap="round" />
-                  <circle cx={targetX} cy={targetY} r={5} fill="#FFFFFF" filter="url(#starGlow)" />
-                </g>
+                <>
+                  {race.entities.slice(0, 7).map((entity, idx) => {
+                    const spread = (idx - 3) * (isVertical ? 72 : 105);
+                    const d = `M -80 ${starY + spread * 0.95} C ${width * 0.22} ${starY + spread * 0.55 + Math.sin(timeSec * 2 + idx) * 26}, ${width * 0.44} ${starY + spread * 0.14}, ${starX} ${starY}`;
+                    return (
+                      <g key={`conv-${entity.id}`}>
+                        <path d={d} fill="none" stroke={entity.color} strokeWidth={10} opacity={0.28} filter="url(#starGlow)" />
+                        <path d={d} fill="none" stroke={entity.color} strokeWidth={3.5} strokeLinecap="round" />
+                      </g>
+                    );
+                  })}
+                  <g transform={`translate(${starX}, ${starY})`}>
+                    <circle cx={0} cy={0} r={92 * pulse} fill="#38BDF8" opacity={0.12} filter="url(#starGlow)" />
+                    <ellipse cx={0} cy={0} rx={125 * pulse} ry={58 * pulse} fill="none" stroke="#93C5FD" strokeWidth={1.6} opacity={0.45} transform="rotate(-14)" />
+                    <line x1={-135 * pulse} y1={0} x2={135 * pulse} y2={0} stroke="#FFFFFF" strokeWidth={3} opacity={0.95} filter="url(#starGlow)" />
+                    <line x1={0} y1={-135 * pulse} x2={0} y2={135 * pulse} stroke="#FFFFFF" strokeWidth={3} opacity={0.95} filter="url(#starGlow)" />
+                    <line x1={-55 * pulse} y1={-55 * pulse} x2={55 * pulse} y2={55 * pulse} stroke="#FFFFFF" strokeWidth={1.4} opacity={0.65} />
+                    <line x1={55 * pulse} y1={-55 * pulse} x2={-55 * pulse} y2={55 * pulse} stroke="#FFFFFF" strokeWidth={1.4} opacity={0.65} />
+                    <circle cx={0} cy={0} r={20 * pulse} fill="#FFFFFF" filter="url(#starGlow)" />
+                    <text x={38} y={-28} fill="#F8FAFC" fontSize={isVertical ? 72 : 84} fontWeight={900} filter="url(#starGlow)">?</text>
+                  </g>
+                </>
               );
-            })}
-            <g transform={`translate(${width * 0.64}, ${height * 0.41})`}>
-              <line x1={-120} y1={0} x2={120} y2={0} stroke="#FFFFFF" strokeWidth={2.5} opacity={0.9} filter="url(#starGlow)" />
-              <line x1={0} y1={-120} x2={0} y2={120} stroke="#FFFFFF" strokeWidth={2.5} opacity={0.9} filter="url(#starGlow)" />
-              <circle cx={0} cy={0} r={18} fill="#FFFFFF" filter="url(#starGlow)" />
-              <text x={42} y={-24} fill="#F8FAFC" fontSize={isVertical ? 64 : 76} fontWeight={900}>?</text>
-            </g>
+            })()}
           </g>
         ) : null}
 
