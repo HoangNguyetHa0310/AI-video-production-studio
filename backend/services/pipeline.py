@@ -355,16 +355,17 @@ def _configure_illustrations(project: Project) -> None:
 
 async def step1_parse_storyboard(project_id: str) -> Project:
     project = load_project(project_id)
+    effective_lang = _project_language(project)
+    lang_label = "Tiếng Việt" if effective_lang == "vi" else "Tiếng Anh"
     project.status = "parsing"
     project.progress_percent = 8
-    project.progress_message = "Đạo diễn AI (Claude Sonnet 5.5) đang bóc tách phân cảnh & chuyển thể Tiếng Anh..."
+    project.progress_message = f"Đạo diễn AI (Claude Sonnet 5.5) đang bóc tách phân cảnh ({lang_label})..."
     _set_stage(project, "parse", project.progress_message)
     save_project(project)
 
     from backend.services.style_extractor import get_style_preset
 
     preset_obj = get_style_preset(project.style_preset_id)
-    effective_lang = _project_language(project)
     parsed = await build_storyboard_from_input(
         raw_input=project.raw_input,
         input_mode=project.input_mode,
@@ -475,7 +476,8 @@ async def step2_generate_assets(project_id: str) -> Project:
 
     project.status = "generating_assets"
     project.progress_percent = 24
-    project.progress_message = "Đang thu âm giọng đọc Tiếng Anh, hiệu ứng SFX và vẽ tranh 2D cho từng cảnh..."
+    lang_label = "Tiếng Việt" if _project_language(project) == "vi" else "Tiếng Anh"
+    project.progress_message = f"Đang thu âm giọng đọc {lang_label}, hiệu ứng SFX và tạo hình cho từng cảnh..."
     _set_stage(project, "assets", project.progress_message)
     save_project(project)
 
