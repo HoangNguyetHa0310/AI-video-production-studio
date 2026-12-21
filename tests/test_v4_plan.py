@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -231,6 +232,8 @@ class TestV4VisionQAAndSkills(unittest.TestCase):
         self.assertIn("data_race", NARRATOR_PERSONAS)
 
     def test_contact_sheet_and_vision_self_qa_mocked(self) -> None:
+        if not shutil.which(FFMPEG_BIN):
+            self.skipTest("ffmpeg is not installed")
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
             video_path = tmp_dir / "sample.mp4"
