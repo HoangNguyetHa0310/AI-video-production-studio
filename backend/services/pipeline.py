@@ -65,6 +65,31 @@ def _normalize_data_race_continuity(shots: list[Shot], language: str) -> None:
                         kf.at_sec = round(((float(kf.at_sec) - min_t) / src_span) * target_span, 2)
                     else:
                         kf.at_sec = round((idx_kf / max(1, len(kfs) - 1)) * target_span, 2)
+            # Snap overtake / milestone keyframes to actual spoken word_timestamps when available
+            if shot.word_timestamps:
+                entity_names = {e.id: e.name.lower() for e in spec.entities}
+                last_snapped = 0.0
+                for idx_kf, kf in enumerate(kfs):
+                    if idx_kf == 0:
+                        last_snapped = float(kf.at_sec)
+                        continue
+                    # Extract key tokens from date_label (e.g. "27.03.2025" -> "27", "2025") and leader name
+                    date_nums = [str(int(d)) for d in re.findall(r"\d+", kf.date_label or "") if len(d) >= 2]
+                    leader_tokens = [
+                        tok for tok in re.findall(r"[a-z0-9]+", entity_names.get(kf.leader_id, ""))
+                        if len(tok) >= 3
+                    ]
+                    match_tokens = set(date_nums + leader_tokens)
+                    if not match_tokens:
+                        continue
+                    for wt in shot.word_timestamps:
+                        w_norm = re.sub(r"[^\w]+", "", wt.word.lower())
+                        w_num = str(int(w_norm)) if w_norm.isdecimal() else w_norm
+                        if w_num in match_tokens and wt.start >= last_snapped + 0.35:
+                            snapped = min(float(shot.duration_sec) * 0.92, max(last_snapped + 0.4, float(wt.start) - 0.15))
+                            kf.at_sec = round(snapped, 2)
+                            last_snapped = kf.at_sec
+                            break
         elif len(kfs) == 1:
             kfs[0].at_sec = 0.0
         for kf in spec.keyframes:
@@ -558,12 +583,19 @@ async def step2_generate_assets(project_id: str) -> Project:
             # 2. Procedural Studio SFX stem
             sfx_path = assets_dir / f"shot_{slug}_sfx.wav"
             if not (shot.sfx_url and _local_asset(project, shot.sfx_url) and _local_asset(project, shot.sfx_url).exists()):
+                race_spec = getattr(getattr(shot, "scene_content", None), "data_race", None)
+                race_kfs = (
+                    [kf.model_dump() for kf in race_spec.keyframes]
+                    if race_spec and race_spec.keyframes
+                    else None
+                )
                 await asyncio.to_thread(
                     synthesize_sfx_for_shot,
                     shot.sfx_tags,
                     shot.duration_sec,
                     sfx_path,
                     idx * 53 + 17,
+                    race_kfs,
                 )
                 shot.sfx_url = f"/media/{project.id}/assets/{sfx_path.name}"
 
@@ -1040,12 +1072,19 @@ async def regenerate_shot_asset(
         shot.word_timestamps = words
 
         sfx_path = assets_dir / f"shot_{slug}_sfx_{nonce}.wav"
+        race_spec = getattr(getattr(shot, "scene_content", None), "data_race", None)
+        race_kfs = (
+            [kf.model_dump() for kf in race_spec.keyframes]
+            if race_spec and race_spec.keyframes
+            else None
+        )
         await asyncio.to_thread(
             synthesize_sfx_for_shot,
             shot.sfx_tags,
             shot.duration_sec,
             sfx_path,
             nonce,
+            race_kfs,
         )
         shot.sfx_url = f"/media/{project.id}/assets/{sfx_path.name}"
         if shot.scene_template == "none":

@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
 import { DataRaceEntity, DataRaceKeyframe, DataRaceSpec } from '../types';
+import { StarTrailBackdrop3D } from './StarTrailBackdrop3D';
 
 export const DEMO_AI_RACE_SPEC: DataRaceSpec = {
   title: '4 YEARS OF AI COMPETITION',
@@ -69,6 +70,41 @@ export const DEMO_AI_RACE_SPEC: DataRaceSpec = {
 function smoothstep(t: number): number {
   const c = Math.max(0, Math.min(1, t));
   return c * c * (3 - 2 * c);
+}
+
+function easeOutCubic(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return 1 - Math.pow(1 - c, 3);
+}
+
+function parseDateLabel(label: string): { ms: number; hasDay: boolean; hasMonth: boolean } | null {
+  const s = (label || '').trim();
+  const dmy = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+  if (dmy) {
+    return { ms: Date.UTC(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1])), hasDay: true, hasMonth: true };
+  }
+  const my = s.match(/^(\d{1,2})[./-](\d{4})$/);
+  if (my) {
+    return { ms: Date.UTC(Number(my[2]), Number(my[1]) - 1, 1), hasDay: false, hasMonth: true };
+  }
+  const y = s.match(/^(\d{4})$/);
+  if (y) {
+    return { ms: Date.UTC(Number(y[1]), 0, 1), hasDay: false, hasMonth: false };
+  }
+  return null;
+}
+
+function interpolateDateLabel(prevLabel: string, nextLabel: string, t: number): string {
+  const p = parseDateLabel(prevLabel);
+  const n = parseDateLabel(nextLabel);
+  if (!p || !n || p.ms === n.ms) return prevLabel;
+  const cur = new Date(p.ms + (n.ms - p.ms) * Math.max(0, Math.min(1, t)));
+  const dd = String(cur.getUTCDate()).padStart(2, '0');
+  const mm = String(cur.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = String(cur.getUTCFullYear());
+  if (p.hasDay || n.hasDay) return `${dd}.${mm}.${yyyy}`;
+  if (p.hasMonth || n.hasMonth) return `${mm}.${yyyy}`;
+  return yyyy;
 }
 
 function seededStar(index: number) {
@@ -166,37 +202,46 @@ export const StarTrailRace: React.FC<{
   const convergeBlend = Math.max(introBlend, outroBlend);
   const raceLayerOpacity = Math.max(0, 1 - convergeBlend * 1.35);
 
-  // Coordinate mapping using fractional rank so overtaking trails curve & cross smoothly
+  // Continuous soft-rank (sigmoid) so overtaking trails glide & cross smoothly with zero discrete snapping
   const activeCount = Math.max(1, activeEntities.length);
-  const rankMap = useMemo(() => {
+  const softRankMap = useMemo(() => {
     const m = new Map<string, number>();
-    activeEntities.forEach((item, rankIdx) => {
-      m.set(item.entity.id, rankIdx);
-    });
+    for (const item of activeEntities) {
+      let softRank = 0;
+      for (const other of activeEntities) {
+        if (other.entity.id === item.entity.id) continue;
+        softRank += 1 / (1 + Math.exp(-(item.score - other.score) / 3.5));
+      }
+      m.set(item.entity.id, softRank);
+    }
     return m;
   }, [activeEntities]);
 
   const mapPoint = (score: number, entityId: string, laneIndex: number) => {
     const norm = Math.max(0, Math.min(1, score / 100));
-    const fracRank = rankMap.get(entityId) ?? laneIndex;
-    const rankSpread = (fracRank - (activeCount - 1) / 2) / Math.max(1, activeCount);
-    // Slight sinusoidal weave tied to entity & time so overtaking paths feel organic
-    const weave = Math.sin(timeSec * 0.9 + laneIndex * 1.7) * 14;
+    const softRank = softRankMap.get(entityId) ?? laneIndex;
+    const rankSpread = (softRank - (activeCount - 1) / 2) / Math.max(1, activeCount);
+    // Gentle organic drift
+    const weave = Math.sin(timeSec * 0.75 + laneIndex * 1.7) * 10;
     const xBase = isVertical
-      ? width * (0.15 + norm * 0.56) + rankSpread * width * 0.34
-      : width * (0.20 + norm * 0.56) + rankSpread * width * 0.28 + weave;
+      ? width * (0.14 + norm * 0.58) + rankSpread * width * 0.34
+      : width * (0.18 + norm * 0.56) + rankSpread * width * 0.32 + weave;
     const yBase = isVertical
       ? height * (0.76 - norm * 0.44) - rankSpread * height * 0.16
-      : height * (0.77 - norm * 0.52) - rankSpread * height * 0.18 + Math.cos(timeSec * 0.7 + laneIndex) * 8;
+      : height * (0.78 - norm * 0.54) - rankSpread * height * 0.20 + Math.cos(timeSec * 0.6 + laneIndex) * 6;
     return {
-      x: Math.max(width * 0.13, Math.min(width * 0.81, xBase)),
-      y: Math.max(height * 0.17, Math.min(height * 0.77, yBase)),
+      x: Math.max(width * 0.12, Math.min(width * 0.79, xBase)),
+      y: Math.max(height * 0.16, Math.min(height * 0.78, yBase)),
     };
   };
 
-  // Shockwave animation on overtake
-  const shockProgress = prevKf.event_type === 'overtake' ? Math.min(1, sinceKfSec / 1.4) : 1;
-  const showShockwave = prevKf.event_type === 'overtake' && shockProgress < 1;
+  // Continuous date ticker (matches video-mau1.mp4 smooth day-by-day progression)
+  const displayDate = interpolateDateLabel(prevKf.date_label, nextKf.date_label, localT);
+
+  // Shockwave animation on overtake (eased cubic-out)
+  const rawShock = prevKf.event_type === 'overtake' ? Math.min(1, sinceKfSec / 1.5) : 1;
+  const shockProgress = easeOutCubic(rawShock);
+  const showShockwave = prevKf.event_type === 'overtake' && rawShock < 1;
 
   // Red alert pulse
   const redAlertOpacity =
@@ -204,16 +249,14 @@ export const StarTrailRace: React.FC<{
       ? 0.28 + 0.22 * Math.sin(timeSec * Math.PI * 3.5)
       : 0;
 
-  // Dynamic subtle camera zoom on overtake events for cinematic energy
-  const camZoom =
-    prevKf.event_type === 'overtake'
-      ? interpolate(sinceKfSec, [0, 0.35, 1.8], [1.0, 1.045, 1.0], {
-          extrapolateLeft: 'clamp',
-          extrapolateRight: 'clamp',
-        })
-      : 1.0;
-  const camShiftX = Math.sin(timeSec * 0.28) * 10;
-  const camShiftY = Math.cos(timeSec * 0.22) * 6;
+  // Smooth eased follow-cam zoom & subtle drift (no harsh linear snap)
+  const overtakeZoomPulse =
+    prevKf.event_type === 'overtake' && sinceKfSec < 2.2
+      ? Math.sin(Math.pow(sinceKfSec / 2.2, 0.65) * Math.PI) * 0.055
+      : 0;
+  const camZoom = 1.0 + Math.sin(timeSec * 0.35) * 0.012 + overtakeZoomPulse;
+  const camShiftX = Math.sin(timeSec * 0.24) * 12;
+  const camShiftY = Math.cos(timeSec * 0.19) * 8;
 
   // Stock-drop mini-chart overlay
   const showStockDrop = prevKf.event_type === 'stock_drop';
@@ -227,6 +270,17 @@ export const StarTrailRace: React.FC<{
         overflow: 'hidden',
       }}
     >
+      {/* 0. 3D WebGL Deep-Space Starfield, Perspective Grid & 3D Shockwave (Three.js) */}
+      <StarTrailBackdrop3D
+        width={width}
+        height={height}
+        timeSec={timeSec}
+        accentColor={leaderEntity?.color || '#38BDF8'}
+        eventType={prevKf.event_type}
+        shockProgress={shockProgress}
+        showShockwave={showShockwave}
+      />
+
       {/* 1. Deep-space starfield & diagonal meteor trajectories */}
       <svg
         width={width}
@@ -282,7 +336,7 @@ export const StarTrailRace: React.FC<{
             isLeader: entity.id === leaderEntity?.id,
           }));
           // Compute de-conflicted label Y coordinates sorted top-to-bottom.
-          const minGap = isVertical ? 68 : 64;
+          const minGap = isVertical ? 76 : 74;
           const byY = [...positioned].sort((a, b) => a.head.y - b.head.y);
           const labelYMap = new Map<string, number>();
           let lastY = -Infinity;
@@ -325,49 +379,31 @@ export const StarTrailRace: React.FC<{
                   strokeLinecap="round"
                 />
 
-                {/* Dual Expanding Shockwave + Radial Soaring Burst on overtake */}
+                {/* Crisp Minimalist Perspective Shockwave on overtake (matching video-mau1.mp4) */}
                 {isLeader && showShockwave ? (
                   <g>
                     <ellipse
                       cx={head.x}
                       cy={head.y}
-                      rx={interpolate(shockProgress, [0, 1], [18, isVertical ? 220 : 280])}
-                      ry={interpolate(shockProgress, [0, 1], [10, isVertical ? 110 : 140])}
+                      rx={interpolate(shockProgress, [0, 1], [16, isVertical ? 200 : 250])}
+                      ry={interpolate(shockProgress, [0, 1], [8, isVertical ? 96 : 118])}
                       fill="none"
                       stroke={entity.color}
-                      strokeWidth={interpolate(shockProgress, [0, 1], [5, 0.8])}
-                      opacity={interpolate(shockProgress, [0, 1], [0.95, 0])}
+                      strokeWidth={interpolate(shockProgress, [0, 1], [2.8, 0.5])}
+                      opacity={interpolate(shockProgress, [0, 1], [0.85, 0])}
                       transform={`rotate(-18 ${head.x} ${head.y})`}
                     />
                     <ellipse
                       cx={head.x}
                       cy={head.y}
-                      rx={interpolate(shockProgress, [0, 1], [8, isVertical ? 140 : 175])}
-                      ry={interpolate(shockProgress, [0, 1], [5, isVertical ? 70 : 88])}
+                      rx={interpolate(shockProgress, [0, 1], [8, isVertical ? 125 : 155])}
+                      ry={interpolate(shockProgress, [0, 1], [4, isVertical ? 60 : 74])}
                       fill="none"
                       stroke="#FFFFFF"
-                      strokeWidth={interpolate(shockProgress, [0, 1], [3, 0.5])}
-                      opacity={interpolate(shockProgress, [0, 1], [0.85, 0])}
+                      strokeWidth={interpolate(shockProgress, [0, 1], [1.8, 0.3])}
+                      opacity={interpolate(shockProgress, [0, 1], [0.7, 0])}
                       transform={`rotate(-18 ${head.x} ${head.y})`}
                     />
-                    {/* 14 radial glowing spark rays bursting outward */}
-                    {Array.from({ length: 14 }).map((_, pIdx) => {
-                      const angle = (pIdx / 14) * Math.PI * 2 + 0.2;
-                      const dist = interpolate(shockProgress, [0, 1], [10, isVertical ? 130 : 165]) * (0.65 + (pIdx % 3) * 0.22);
-                      const px = head.x + Math.cos(angle) * dist;
-                      const py = head.y + Math.sin(angle) * dist;
-                      return (
-                        <circle
-                          key={pIdx}
-                          cx={px}
-                          cy={py}
-                          r={interpolate(shockProgress, [0, 1], [4.5, 1.2])}
-                          fill={pIdx % 2 === 0 ? '#FFFFFF' : entity.color}
-                          opacity={interpolate(shockProgress, [0, 1], [0.95, 0])}
-                          filter="url(#starGlow)"
-                        />
-                      );
-                    })}
                   </g>
                 ) : null}
 
@@ -565,7 +601,7 @@ export const StarTrailRace: React.FC<{
             letterSpacing: '0.02em',
           }}
         >
-          {prevKf.date_label}
+          {displayDate}
         </div>
         <div
           style={{

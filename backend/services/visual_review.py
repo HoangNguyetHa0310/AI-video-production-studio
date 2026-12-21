@@ -93,14 +93,21 @@ def review_project(project: Project, assets: Path, ratio: str) -> dict[str, str 
             for claim in claims:
                 if claim and f" {_normalized(claim)} " not in source:
                     notes.append(f"Đối chiếu với lời bình hoặc kịch bản: {claim}")
-            _hud_allow = {"no.1", "no1", "leader", "leaderboard", "code", "red", "score", "index", "dẫn", "đầu", "bảng", "xếp", "hạng"}
+            _hud_allow = {
+                "no.1", "no1", "leader", "leaderboard", "code", "red", "score", "index",
+                "dẫn", "đầu", "bảng", "xếp", "hạng", "ai", "đang", "sẽ", "nào", "đứng",
+                "vươn", "lên", "số", "một", "đổi", "ngôi", "cuộc", "đua", "who", "leads",
+                "next", "top", "race",
+            }
+            source_words = set(source.split())
+            source_numbers = {str(int(w)) for w in source_words if w.isdecimal()}
             for label in [spec.headline, spec.subheadline, spec.telemetry_label, spec.attribution]:
                 words = _normalized(label).split()
                 if words and all(w in _hud_allow for w in words):
                     continue
-                terms = {word for word in words if len(word) > 3 and word not in _hud_allow}
-                numbers = {word for word in words if word.isdecimal()}
-                if (terms and not terms.intersection(source.split())) or not numbers.issubset(source.split()):
+                terms = {word for word in words if len(word) > 3 and word not in _hud_allow and not word.isdecimal()}
+                numbers = {str(int(word)) for word in words if word.isdecimal()}
+                if (terms and not terms.intersection(source_words)) or not numbers.issubset(source_numbers):
                     notes.append(f"Kiểm tra nhãn chưa khớp lời bình: {label}")
             continue
         if shot.scene_template != "none":
