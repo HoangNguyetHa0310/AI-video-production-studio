@@ -29,6 +29,14 @@ Tiêu chí chất lượng bắt buộc:
 | **v6** | [Kế hoạch và khảo sát](./implementation_plan_v6.md) | **Đã triển khai phần chính, còn kiểm chứng thực tế** | `9d89ee8` | Đồng bộ giọng, mốc đua và SFX. Giữ cảnh con, nhận diện mẫu, sửa lời theo ngôn ngữ, duyệt trực tiếp và quét toàn phim. |
 | **v7** | [Đạo diễn cục bộ](./implementation_plan_v7.md) | **Đã triển khai và thử trên Mac** | `6785497` | Mặc định Ollama Qwen3 4B cho kịch bản, rút gọn lời và SVG. NHUBCODE chỉ hoạt động khi chọn rõ. Tách bảng sáu cột theo nhóm bốn cảnh và báo tiến độ khi nhận dữ liệu. |
 | **v8** | [Tránh khởi động trùng](./implementation_plan_v8.md) | **Đã kiểm tra trên Mac** | `89e2afe` | Kiểm tra cổng trước khi chạy Uvicorn. Khi Studio đang chạy, in đường dẫn rồi thoát thành công. Với dịch vụ khác, báo cổng bận và giữ nguyên tiến trình cũ. |
+| **v9** | [Duyệt và chỉnh video trong Studio](./implementation_plan_v9.md) | **Đã kiểm tra trên Chrome** | `0938f98` | Tích hợp SweetAlert2, Toastify JS và Inter cục bộ. Danh sách cảnh, tua MP4 và bản nháp, tìm dự án, thanh bên thu gọn, nhóm lệnh xuất và bố cục di động. |
+
+### Kiểm chứng v9 ngày 22/12/2026
+
+- Trên cây Git sạch, chạy `npm ci`, `npm run build:preview`, TypeScript, 10/10 kiểm thử renderer và 69/69 kiểm thử Python với môi trường Python của máy. Đã kiểm tra cú pháp JS và diff. Khi cập nhật từ v8, nhớ cài gói npm và biên dịch lại cả giao diện trước khi mở trang.
+- Hai luồng Playwright trên dự án tạm xác nhận khóa cảnh đủ tài nguyên, kiểm tra dữ liệu nhập, tìm không dấu, tên dự án có ký tự đặc biệt, tiêu điểm mặc định ở Hủy, Esc, đổi mẫu và thanh bên di động. Mô phỏng HTTP 409 khi xác nhận xóa để kiểm tra thông báo lỗi. Không xóa dự án thật hay thử dịch vụ tính phí.
+- Đọc dự án USS trên trình duyệt. Tua MP4 đến 22,76 giây và bản nháp đến cảnh 1.4. Không tràn ngang ở các cỡ thử 340–1440 px. Tệp ảnh kiểm tra nằm tại `output/review-v9/` ngoài Git. Chưa kiểm tra Safari hoặc điện thoại thật.
+- Bài học khi đổi giao diện. CSS đặt display cho nút từng làm lộ nút thử lại khi đang dựng. Giữ quy tắc ẩn nhất quán. Khi thay nguồn hình, tài nguyên chờ cập nhật nên nút khóa phải tạm vô hiệu hóa cho đến khi cảnh sẵn sàng.
 
 ### Kiểm chứng v8 ngày 22/12/2026
 
