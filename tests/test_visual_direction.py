@@ -39,11 +39,12 @@ class DirectionTests(unittest.IsolatedAsyncioTestCase):
             "speed": 1.4, "labels": ["Power", "traffic"]}).model_dump()]}
         with patch.object(pipeline, "load_project", return_value=project), \
              patch.object(pipeline, "save_project", return_value=project), \
+             patch("backend.services.visual_engine._is_mflux_available", return_value=False), \
              patch.object(pipeline, "get_settings") as settings, \
              patch.object(pipeline, "build_storyboard_from_input", return_value=board):
             settings.return_value.gemini_api_key = settings.return_value.fal_key = ""
             await pipeline.step1_parse_storyboard("demo")
-        self.assertEqual(project.visual_provider, "svg_2d")
+        self.assertEqual(project.visual_provider, "auto")  # Preserve preference across retries.
         self.assertIn("vector", project.visual_notice)
         self.assertEqual(project.shots[0].scene_content.speed, 1.4)
         self.assertEqual(project.shots[0].scene_template, "signal_network")

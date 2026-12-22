@@ -97,7 +97,13 @@ def _write_stereo_wav(path: Path, left: np.ndarray, right: np.ndarray) -> None:
         wf.writeframes(interleaved.tobytes())
 
 
-def synthesize_sfx_for_shot(sfx_tags: list[str], duration_sec: float, out_path: Path, seed: int = 42) -> Path:
+def synthesize_sfx_for_shot(
+    sfx_tags: list[str],
+    duration_sec: float,
+    out_path: Path,
+    seed: int = 42,
+    race_keyframes: list[dict] | None = None,
+) -> Path:
     rng = np.random.default_rng(seed)
     n = max(SAMPLE_RATE, int(duration_sec * SAMPLE_RATE))
     t = np.linspace(0.0, duration_sec, n, endpoint=False, dtype=np.float32)
@@ -305,6 +311,59 @@ def synthesize_sfx_for_shot(sfx_tags: list[str], duration_sec: float, out_path: 
             ) * env_h
             left[idx : idx + hlen] += horn
             right[idx : idx + hlen] += horn * 0.95
+
+    # 10. StarTrailRace Micro-Event SFX (overtake whoosh/chime, stock_drop boom, shockwave)
+    def _mix_overtake_whoosh(at_sec: float) -> None:
+        idx = max(0, min(n - 1, int(at_sec * SAMPLE_RATE)))
+        wlen = min(n - idx, int(1.1 * SAMPLE_RATE))
+        if wlen > 400:
+            tw = np.linspace(0.0, wlen / SAMPLE_RATE, wlen, endpoint=False, dtype=np.float32)
+            env_w = np.exp(-tw * 3.8)
+            chime = (
+                np.sin(2 * math.pi * 880.0 * tw) * 0.20
+                + np.sin(2 * math.pi * 1320.0 * tw) * 0.12
+            ) * env_w
+            whoosh = _butter_filter(
+                rng.standard_normal(wlen).astype(np.float32), (600.0, 3800.0), "bandpass", 2
+            ) * np.sin(math.pi * tw / (wlen / SAMPLE_RATE)) * 0.22
+            pan_l = np.linspace(0.95, 0.35, wlen, dtype=np.float32)
+            pan_r = np.linspace(0.35, 0.95, wlen, dtype=np.float32)
+            left[idx : idx + wlen] += (whoosh * pan_l + chime)
+            right[idx : idx + wlen] += (whoosh * pan_r + chime * 0.95)
+
+    def _mix_stock_drop_boom(at_sec: float) -> None:
+        idx = max(0, min(n - 1, int(at_sec * SAMPLE_RATE)))
+        blen = min(n - idx, int(1.5 * SAMPLE_RATE))
+        if blen > 400:
+            tb = np.linspace(0.0, blen / SAMPLE_RATE, blen, endpoint=False, dtype=np.float32)
+            env_b = np.exp(-tb * 2.5)
+            freq_b = 115.0 * np.exp(-tb * 1.6) + 38.0
+            boom = np.sin(2 * math.pi * freq_b * tb) * env_b * 0.38
+            left[idx : idx + blen] += boom
+            right[idx : idx + blen] += boom
+
+    if "overtake_whoosh" in tags and not race_keyframes:
+        _mix_overtake_whoosh(duration_sec * 0.45)
+    if tags & {"stock_drop_boom", "shockwave_surge"} and not race_keyframes:
+        _mix_stock_drop_boom(duration_sec * 0.35)
+    if "star_intro_riser" in tags:
+        rlen = min(n, int(min(1.8, duration_sec * 0.4) * SAMPLE_RATE))
+        idx = max(0, n - rlen)
+        if rlen > 400:
+            tr = np.linspace(0.0, rlen / SAMPLE_RATE, rlen, endpoint=False, dtype=np.float32)
+            u = tr / max(0.01, rlen / SAMPLE_RATE)
+            riser = np.sin(2 * math.pi * (160.0 + 760.0 * u * u) * tr) * (u * 0.20)
+            left[idx : idx + rlen] += riser
+            right[idx : idx + rlen] += riser
+
+    # These are final local seconds shared with Remotion. Never stretch them again.
+    for kf in race_keyframes or []:
+        at_s = float(kf["at_sec"])
+        ev = kf.get("event_type")
+        if ev == "overtake":
+            _mix_overtake_whoosh(at_s)
+        elif ev in ("stock_drop", "red_alert"):
+            _mix_stock_drop_boom(at_s)
 
     env_master = _envelope(n, attack_s=0.25, release_s=0.35)
     _write_stereo_wav(out_path, left * env_master, right * env_master)

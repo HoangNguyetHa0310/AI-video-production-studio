@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import base64
+import sys
+import os
+import json
 import shutil
 import subprocess
 import time
@@ -79,7 +83,7 @@ def get_provider_health_snapshot() -> dict[str, Any]:
             "gemini": _entry("gemini", bool(s.gemini_api_key), s.gemini_image_model),
             "openai": _entry("openai", bool(s.openai_api_key), s.openai_image_model),
             "fal": _entry("fal", bool(s.fal_key), "fal-ai/flux/schnell"),
-            "mflux": _entry("mflux", _is_mflux_available(), "flux.1-schnell (4-bit MLX)"),
+            "mflux": _mflux_health(),
             "claude_2d_vector": _entry("claude_2d_vector", bool(s.nhubcode_api_key), s.nhubcode_model),
         },
         "vision_qa": {
@@ -358,13 +362,46 @@ def _str_key(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+_MFLUX_LOCK = asyncio.Semaphore(1)
+_mflux_generated = False
+
+
+def _mflux_bin() -> str | None:
+    local = Path(sys.executable).with_name("mflux-generate")
+    return str(local) if local.is_file() and os.access(local, os.X_OK) else shutil.which("mflux-generate")
+
+
 def _is_mflux_available() -> bool:
-    return shutil.which("mflux-generate") is not None
+    return bool(_mflux_bin())
+
+
+def _mflux_health() -> dict[str, Any]:
+    cache = Path(os.getenv("HF_HUB_CACHE", str(Path(os.getenv("HF_HOME", "~/.cache/huggingface")) / "hub"))).expanduser()
+    cached = False
+    for folder in cache.glob("models--*--*schnell*/snapshots/*"):
+        indices = list(folder.glob("*/model.safetensors.index.json"))
+        try:
+            weights = [index.parent / part for index in indices
+                       for part in set(json.loads(index.read_text())["weight_map"].values())]
+            if len(indices) >= 4 and weights and all(path.is_file() for path in weights):
+                cached = True
+                break
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return {"configured": _is_mflux_available(), "model": "FLUX.1-schnell · 4 bit",
+            "status": "generated" if _mflux_generated else "cli_only" if _is_mflux_available() else "unconfigured",
+            "weights_detected": cached, "generated": _mflux_generated}
+
+
+def illustration_available(settings: Any) -> bool:
+    return any(_str_key(getattr(settings, field, "")) for field in
+               ("gemini_api_key", "openai_api_key", "fal_key")) or (_is_mflux_available() and _mflux_health()["weights_detected"])
+
 
 
 def _try_mflux_local(prompt: str, width: int, height: int, out_png: Path, seed: int = 0) -> bytes | None:
     """Runs local FLUX.1-schnell 4-bit via Apple MLX (`mflux-generate`) in an isolated subprocess."""
-    bin_path = shutil.which("mflux-generate")
+    bin_path = _mflux_bin()
     if not bin_path:
         return None
     # Keep generation resolution lightweight for 16GB Apple Silicon; upscaled cleanly afterward.
@@ -383,7 +420,8 @@ def _try_mflux_local(prompt: str, width: int, height: int, out_png: Path, seed: 
     if seed > 0:
         cmd.extend(["--seed", str(seed)])
     try:
-        subprocess.run(cmd, check=True, capture_output=True, timeout=240)
+        subprocess.run(cmd, check=True, capture_output=True, timeout=240,
+                       env={**os.environ, "HF_HUB_OFFLINE": "1"})
         if tmp_out.exists() and tmp_out.stat().st_size > 1000:
             return tmp_out.read_bytes()
     finally:
@@ -395,7 +433,7 @@ def _resolve_provider_order(visual_provider: str) -> list[str]:
     if visual_provider == "svg_2d":
         return []
     if visual_provider == "mflux":
-        return ["mflux", "gemini", "openai", "fal"]
+        return ["mflux"]
     if visual_provider == "openai":
         return ["openai", "gemini", "fal", "mflux"]
     if visual_provider == "gemini":
@@ -474,13 +512,24 @@ async def generate_visual_for_shot(
                 failed_notes.append(f"fal.ai ({exc.__class__.__name__})")
 
         elif provider == "mflux" and _is_mflux_available():
+            if not _mflux_health()["weights_detected"]:
+                failed_notes.append("MFLUX chưa có đủ trọng số trong bộ nhớ đệm")
+                continue
             try:
-                img_bytes = _try_mflux_local(art_prompt, width, height, out_png, seed=variation_nonce)
+                global _mflux_generated
+                async with _MFLUX_LOCK:
+                    img_bytes = await asyncio.to_thread(_try_mflux_local, art_prompt, width, height, out_png, variation_nonce)
                 if img_bytes:
-                    return _save_and_upscale_image(img_bytes, out_png, width, height), "mflux_local_4bit", _fallback_warning(failed_notes)
+                    path = await asyncio.to_thread(_save_and_upscale_image, img_bytes, out_png, width, height)
+                    _mflux_generated = True
+                    return path, "mflux_local_4bit", _fallback_warning(failed_notes)
                 failed_notes.append("mflux local")
             except Exception as exc:
                 failed_notes.append(f"mflux local ({exc.__class__.__name__})")
+
+    if visual_provider == "mflux":
+        reason = " · ".join(failed_notes) or "Không thấy CLI mflux-generate"
+        raise RuntimeError(f"Chỉ dùng MFLUX cho ảnh. {reason}. Kiểm tra model và bộ nhớ máy.")
 
     # Fallback: Claude 2D Vector SVG illustration rasterized via Chrome Headless.
     svg_shot = shot.model_copy(update={"art_prompt_en": raw_prompt}) if prompt_override else shot
@@ -493,7 +542,7 @@ async def generate_visual_for_shot(
     out_svg = out_png.with_suffix(".svg")
     out_svg.parent.mkdir(parents=True, exist_ok=True)
     out_svg.write_text(svg_code, encoding="utf-8")
-    _rasterize_svg_to_png(svg_code, out_png, width, height)
+    await asyncio.to_thread(_rasterize_svg_to_png, svg_code, out_png, width, height)
     warning = _fallback_warning(failed_notes)
     if procedural:
         warning = (warning + " " if warning else "") + "Không tạo được SVG bằng LLM; đang dùng hình minh họa dự phòng đơn giản."

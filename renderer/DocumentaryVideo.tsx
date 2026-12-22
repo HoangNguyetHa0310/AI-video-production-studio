@@ -15,11 +15,12 @@ import { ParallaxWalk } from './components/ParallaxWalk';
 
 const ShotContainer: React.FC<{
   shot: ShotProps;
+  style?: DocumentaryCompositionProps['style'];
   aspectRatio: '16:9' | '9:16';
   subtitlesEnabled: boolean;
   isFirst: boolean;
   isLast: boolean;
-}> = ({ shot, aspectRatio, subtitlesEnabled, isFirst, isLast }) => {
+}> = ({ shot, style, aspectRatio, subtitlesEnabled, isFirst, isLast }) => {
   const frame = useCurrentFrame();
   const { durationInFrames } = useVideoConfig();
 
@@ -50,9 +51,11 @@ const ShotContainer: React.FC<{
         case 'data_stat_card':
           return <DataInfographicShot spec={shot.motion_graphic} aspectRatio={aspectRatio} />;
         case 'explainer_card':
-          return <ExplainerCardShot spec={shot.motion_graphic} aspectRatio={aspectRatio} />;
+          return <ExplainerCardShot style={style} spec={shot.motion_graphic} aspectRatio={aspectRatio} />;
         case 'star_trail_race':
-          return <StarTrailRace spec={shot.motion_graphic.data_race} aspectRatio={aspectRatio} />;
+          return shot.motion_graphic.data_race?.keyframes.length && shot.motion_graphic.data_race.entities.length
+            ? <StarTrailRace style={style} spec={shot.motion_graphic.data_race} aspectRatio={aspectRatio} />
+            : null;
         default:
           return <Cinematic2DShot shot={shot} aspectRatio={aspectRatio} />;
       }
@@ -86,26 +89,28 @@ const ShotContainer: React.FC<{
 
 export const DocumentaryVideo: React.FC<DocumentaryCompositionProps> = ({
   shots,
+  style,
   aspectRatio,
   subtitlesEnabled,
 }) => {
   const { fps } = useVideoConfig();
   const overlapFrames = 10;
 
-  let cursorFrame = 0;
+  let cursorSec = 0;
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#030712' }}>
       {shots.map((shot, idx) => {
-        const baseFrames = Math.max(30, Math.round(shot.duration_sec * fps));
-        const seqFrom = cursorFrame;
+        const seqFrom = Math.round(cursorSec * fps);
+        cursorSec += shot.duration_sec;
+        const baseFrames = Math.max(1, Math.round(cursorSec * fps) - seqFrom);
         const seqDuration = idx < shots.length - 1 ? baseFrames + overlapFrames : baseFrames;
-        cursorFrame += baseFrames;
 
         return (
           <Sequence key={shot.shot_id + '-' + idx} from={seqFrom} durationInFrames={seqDuration}>
             <ShotContainer
               shot={shot}
+              style={style}
               aspectRatio={aspectRatio}
               subtitlesEnabled={subtitlesEnabled}
               isFirst={idx === 0}

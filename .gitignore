@@ -24,3 +24,6 @@ projects/
 .DS_Store
 .idea/
 .vscode/
+
+# Remotion Player build
+frontend/preview.bundle.js

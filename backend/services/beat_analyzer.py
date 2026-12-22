@@ -179,6 +179,8 @@ def align_shot_cuts_to_music(
 
     snapped_count = 0
     for shot in shots:
+        if getattr(shot, "review_status", "") == "locked":
+            continue
         shot_start = float(getattr(shot, "start_sec", 0.0) or 0.0)
         duration = float(getattr(shot, "duration_sec", 0.0) or 0.0)
         if duration <= 2.5:
@@ -211,8 +213,8 @@ def align_shot_cuts_to_music(
                 snapped_local = round(snapped_global - shot_start, 2)
                 if (
                     snapped_local != round(boundary, 2)
-                    and (snapped_local - float(cur.start_sec)) >= 1.2
-                    and (float(nxt.end_sec) - snapped_local) >= 1.2
+                    and 1.2 <= snapped_local - float(cur.start_sec) <= 8
+                    and 1.2 <= float(nxt.end_sec) - snapped_local <= 8
                 ):
                     cur.end_sec = snapped_local
                     nxt.start_sec = snapped_local

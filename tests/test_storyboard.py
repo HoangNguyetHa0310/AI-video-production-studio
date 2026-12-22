@@ -37,6 +37,7 @@ class StoryboardTests(unittest.IsolatedAsyncioTestCase):
     async def test_no_image_key_keeps_full_prompt_and_uses_only_vector(self):
         shot = Shot(shot_id="1.1", art_prompt_en="subject " * 30 + "distinctive amber palette")
         with TemporaryDirectory() as folder, patch.object(visual_engine, "get_settings") as settings, \
+             patch.object(visual_engine, "_is_mflux_available", return_value=False), \
              patch.object(visual_engine, "_rasterize_svg_to_png"), \
              patch.object(visual_engine.httpx, "AsyncClient") as client, \
              patch.object(visual_engine, "generate_svg_illustration_for_shot", return_value=("<svg/>", False)) as draw:

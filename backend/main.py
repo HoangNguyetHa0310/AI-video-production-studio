@@ -24,15 +24,14 @@ from backend.services.openverse_client import (
 from backend.services.style_extractor import (
     delete_style_preset,
     extract_style_preset_from_video,
-    get_style_preset,
     list_style_presets,
     list_template_videos,
     save_style_preset,
 )
-from backend.services.thumbnail_engine import generate_youtube_thumbnail
 from backend.services.visual_engine import get_provider_health_snapshot, reset_provider_health
-from backend.services.visual_review import run_vision_self_qa
+from backend.services.visual_review import apply_qa, run_vision_self_qa
 from backend.services.pipeline import (
+    composition_props, invalidate_outputs, make_thumbnail, _project_language,
     create_project_record,
     list_all_projects,
     load_project,
@@ -44,8 +43,8 @@ from backend.services.pipeline import (
     step2_generate_assets,
     step3_render_video,
 )
-from backend.services.voice_engine import SUPPORTED_LANGUAGES, get_available_voices
-from backend.services.reference_analyzer import analyze_reference_video
+from backend.services.voice_engine import SUPPORTED_LANGUAGES, get_available_voices, get_spoken_narration
+from backend.services.reference_analyzer import analyze_reference_video, _probe_video
 
 app = FastAPI(
     title="CineBoard AI — Storyboard Documentary Studio",
@@ -146,6 +145,7 @@ async def api_health() -> dict:
         "llm": llm_info,
         "voices": get_available_voices(),
         "languages": SUPPORTED_LANGUAGES,
+        "mflux": get_provider_health_snapshot()["providers"]["mflux"],
     }
 
 
@@ -303,9 +303,19 @@ async def api_resume_project(project_id: str, background_tasks: BackgroundTasks)
     return proj.model_dump()
 
 
+@app.get("/api/projects/{project_id}/preview")
+async def api_preview(project_id: str) -> dict:
+    project = load_project(project_id)
+    if not project.shots:
+        raise HTTPException(status_code=409, detail="Chưa có phân cảnh.")
+    return composition_props(project)
+
+
 @app.post("/api/projects/{project_id}/render")
 async def api_render_project(project_id: str, req: RenderRequest, background_tasks: BackgroundTasks) -> dict:
     proj = load_project(project_id)
+    if any(s.asset_manifest.get("pending") for s in proj.shots):
+        raise HTTPException(status_code=409, detail="Hãy cập nhật các cảnh đã sửa trước khi xuất.")
     reserve_project(project_id)
     if req.aspect_ratio in ("16:9", "9:16"):
         proj.aspect_ratio = req.aspect_ratio
@@ -338,9 +348,14 @@ async def api_update_shot(project_id: str, shot_id: str, req: UpdateShotRequest)
     if not shot:
         raise HTTPException(status_code=404, detail=f"Không tìm thấy cảnh {shot_id}")
 
+    if shot.review_status == "locked":
+        raise HTTPException(status_code=409, detail="Mở khóa cảnh trước khi chỉnh sửa.")
+    language = _project_language(proj)
+    original = shot.model_copy(deep=True)
+    active = req.narration_vi if language == "vi" else req.narration_en
+    if active is not None and not active.strip():
+        raise HTTPException(status_code=400, detail="Lời bình không thể để trống.")
     if req.scene_template is not None or req.scene_content is not None:
-        if shot.review_status == "locked":
-            raise HTTPException(status_code=409, detail="Mở khóa cảnh trước khi đổi hình ảnh.")
         if (req.scene_template or shot.scene_template) != "none" and (req.shot_type or shot.shot_type) != "2d_cinematic":
             raise HTTPException(status_code=400, detail="Mẫu dựng sẵn chỉ dành cho cảnh minh họa (2d_cinematic).")
         if req.scene_template is not None:
@@ -353,7 +368,6 @@ async def api_update_shot(project_id: str, shot_id: str, req: UpdateShotRequest)
         if shot.scene_template == "signal_network" and (len(labels) < 2 or not all(t.strip() for t in labels)):
             raise HTTPException(status_code=400, detail="Cần từ hai đến sáu nhãn mạng lưới.")
         # The illustration is kept so switching back to "none" is instant.
-        shot.review_status = "review"
     if req.narration_en is not None:
         shot.narration_en = req.narration_en
     if req.narration_vi is not None:
@@ -365,11 +379,38 @@ async def api_update_shot(project_id: str, shot_id: str, req: UpdateShotRequest)
         if req.shot_type == "motion_graphic":
             shot.scene_template = "none"
     if req.camera_motion is not None:
-        shot.camera_motion = req.camera_motion  # type: ignore[assignment]
+        shot.camera_motion = req.camera_motion
     if req.atmosphere_vfx is not None:
-        shot.atmosphere_vfx = req.atmosphere_vfx  # type: ignore[assignment]
+        shot.atmosphere_vfx = req.atmosphere_vfx
     if req.sfx_tags is not None:
         shot.sfx_tags = req.sfx_tags
+
+    if shot == original:
+        return proj.model_dump()
+    if get_spoken_narration(shot, language) != get_spoken_narration(original, language):
+        shot.voice_url = shot.sfx_url = None
+        shot.word_timestamps.clear()
+        shot.asset_manifest.pop("voice", None)
+    if shot.sfx_tags != original.sfx_tags:
+        shot.sfx_url = None
+    if shot.art_prompt_en != original.art_prompt_en:
+        shot.image_url = shot.hero_video_url = None
+        shot.hero_enabled = False
+        shot.asset_manifest.pop("image", None)
+        for sub in shot.sub_shots:
+            if not sub.art_prompt_en or sub.art_prompt_en == original.art_prompt_en:
+                sub.art_prompt_en = shot.art_prompt_en
+                sub.image_url = None
+    if not shot.sfx_url:
+        shot.asset_manifest.pop("sfx", None)
+        shot.asset_manifest.pop("sound_version", None)
+    if (not shot.voice_url or not shot.sfx_url or
+            (shot.shot_type == "2d_cinematic" and shot.scene_template == "none" and not shot.image_url)):
+        shot.status = "draft"
+        shot.asset_manifest["pending"] = "1"
+    shot.preview_url = None
+    shot.review_status = "review"
+    invalidate_outputs(proj)
 
     save_project(proj)
     return proj.model_dump()
@@ -382,6 +423,10 @@ async def api_review_shot(project_id: str, shot_id: str, req: ReviewShotRequest)
     shot = next((s for s in proj.shots if s.shot_id == shot_id), None)
     if not shot:
         raise HTTPException(status_code=404, detail=f"Không tìm thấy cảnh {shot_id}")
+    if shot.review_status == "locked" and req.locked is None:
+        raise HTTPException(status_code=409, detail="Mở khóa cảnh trước khi sửa trạng thái duyệt.")
+    if req.locked is True and (shot.asset_manifest.get("pending") or shot.status != "ready"):
+        raise HTTPException(status_code=409, detail="Cập nhật tài nguyên trước khi khóa.")
     if req.locked is True:
         shot.review_status = "locked"
     elif req.locked is False and shot.review_status == "locked":
@@ -425,6 +470,8 @@ async def api_hero_video(project_id: str, shot_id: str, req: HeroVideoRequest) -
                         "Chưa nhận được clip hợp lệ. Ảnh gốc vẫn được giữ. Kiểm tra lịch sử fal.ai trước khi thử lại."
                     )) from exc
             shot.hero_video_url = f"/media/{project.id}/assets/{clip.name}"
+        invalidate_outputs(project)
+        shot.preview_url = None
         shot.hero_enabled = req.enabled
         shot.review_status = "review"
         return save_project(project).model_dump()
@@ -438,6 +485,8 @@ async def api_regenerate_shot(project_id: str, shot_id: str, target: str = "visu
     try:
         proj = await regenerate_shot_asset(project_id=project_id, shot_id=shot_id, target=target)
         return proj.model_dump()
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     finally:
@@ -463,17 +512,20 @@ async def api_run_vision_qa(project_id: str) -> dict:
     ratio_slug = project.aspect_ratio.replace(":", "x")
     pdir = PROJECTS_DIR / project.id
     video_path = pdir / "exports" / f"video_{ratio_slug}.mp4"
-    if not video_path.exists():
+    if not video_path.exists() or not project.outputs.get(project.aspect_ratio):
         raise HTTPException(status_code=404, detail="Chưa có video đã xuất để chạy Vision Self-QA.")
     qa_sheet = pdir / "exports" / f"qa_contact_sheet_{ratio_slug}.jpg"
-    report = await run_vision_self_qa(video_path, qa_sheet, project=project)
+    reserve_project(project_id)
+    try:
+        report = await run_vision_self_qa(video_path, qa_sheet, project=project)
+    finally:
+        _active_projects.discard(project_id)
     if qa_sheet.exists():
         project.outputs["qa_contact_sheet"] = f"/media/{project.id}/exports/{qa_sheet.name}"
-    project.quality_checks["self_qa_ok"] = bool(report.get("qa_ok", True))
-    project.quality_checks["vision_qa_score"] = str(report.get("vision_score", ""))
-    project.quality_checks["vision_qa_summary"] = str(report.get("vision_summary", ""))
-    if report.get("retry_shot_ids"):
-        project.quality_checks["vision_retry_shots"] = ", ".join(report["retry_shot_ids"])
+    apply_qa(project, report)
+    passed = all(v for k, v in project.quality_checks.items() if k.endswith("_ok"))
+    project.status = project.pipeline_stage = "completed" if passed else "needs_review"
+    project.progress_message = "Đã kiểm tra bản xuất." if passed else "Cần kiểm tra lại bản xuất."
     save_project(project)
     return {"report": report, "contact_sheet_url": project.outputs.get("qa_contact_sheet", ""), "project": project.model_dump()}
 
@@ -493,16 +545,27 @@ async def api_upload_template_video(file: UploadFile = File(...)) -> dict:
     if ext not in (".mp4", ".mov", ".webm", ".mkv"):
         raise HTTPException(status_code=400, detail="Chỉ hỗ trợ video định dạng .mp4, .mov, .webm, .mkv.")
     stem = re.sub(r"[^A-Za-z0-9._-]+", "-", Path(orig_name).stem).strip("-.") or "video-mau"
-    safe_name = f"{stem}{ext}"
+    safe_name = f"{stem[:96]}-{secrets.token_hex(6)}{ext}"
     VIDEO_TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
     dest = VIDEO_TEMPLATE_DIR / safe_name
-    data = await file.read()
-    if not data:
-        raise HTTPException(status_code=400, detail="Tệp video tải lên bị rỗng.")
-    dest.write_bytes(data)
+    temp = dest.with_suffix(".part")
+    size = 0
+    try:
+        with temp.open("xb") as stream:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > 1024 ** 3:
+                    raise HTTPException(status_code=413, detail="Tệp mẫu vượt giới hạn 1 GiB.")
+                stream.write(chunk)
+        await asyncio.to_thread(_probe_video, temp)
+        os.link(temp, dest)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        temp.unlink(missing_ok=True)
     return {
         "filename": safe_name,
-        "size_mb": round(len(data) / (1024 * 1024), 2),
+        "size_mb": round(size / (1024 * 1024), 2),
         "template_videos": list_template_videos(),
     }
 
@@ -541,29 +604,11 @@ async def api_delete_style_preset(preset_id: str) -> dict:
 @app.post("/api/projects/{project_id}/thumbnail")
 async def api_generate_thumbnail(project_id: str) -> dict:
     project = load_project(project_id)
-    if not project:
-        raise HTTPException(status_code=404, detail="Không tìm thấy dự án.")
-    pdir = PROJECTS_DIR / project.id
-    assets_dir = pdir / "assets"
-    source_image: Path | None = None
-    for shot in project.shots:
-        if shot.image_url:
-            cand = assets_dir / Path(shot.image_url.split("?", 1)[0]).name
-            if cand.exists():
-                source_image = cand
-                break
-    preset = get_style_preset(project.style_preset_id)
-    out_path = pdir / "output" / "thumbnail_1280x720.jpg"
-    await asyncio.to_thread(
-        generate_youtube_thumbnail,
-        project.seo.youtube_title or project.title,
-        out_path,
-        source_image,
-        preset.bg_color if preset else "#081B29",
-        preset.accent_color if preset else "#C93B2B",
-    )
-    project.thumbnail_url = f"/media/{project.id}/output/{out_path.name}"
-    project.outputs["thumbnail"] = project.thumbnail_url
+    reserve_project(project_id)
+    try:
+        await asyncio.to_thread(make_thumbnail, project)
+    finally:
+        _active_projects.discard(project_id)
     save_project(project)
     return {"thumbnail_url": project.thumbnail_url, "project": project.model_dump()}
 

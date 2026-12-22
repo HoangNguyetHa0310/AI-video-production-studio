@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 from fastapi import UploadFile
 
 from backend.config import FFPROBE_BIN
+from backend.services.reference_features import classify_reference, inspect_reference
 
 _MAX_UPLOAD_BYTES = 1024 * 1024 * 1024  # 1 GiB, enough for a high-quality reference.
 _VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}
@@ -111,13 +112,19 @@ async def analyze_reference_video(video_file: UploadFile, source_url: str = "") 
                 output.write(chunk)
         metadata = await asyncio.to_thread(_probe_video, path)
         scenes = await asyncio.to_thread(_detect_scenes, path)
+        measurements = await asyncio.to_thread(inspect_reference, path, metadata["duration_sec"],
+                                               metadata["width"], metadata["height"])
+        mode, confident = classify_reference(measurements)
+        hint = f"\n- Layout hint: {mode}." if confident else ""
+        if measurements["beat_sec"]:
+            hint += f" Median interval between visual changes: {measurements['beat_sec']}s."
         return {
             "source_url": source_url,
             "analysis_scope": "structural_only",
-            "media": metadata,
+            "media": metadata, "measurements": measurements, "visual_mode": mode,
             "scene_count": len(scenes),
             "scenes": [{"start_sec": start, "end_sec": end, "duration_sec": round(end - start, 2)} for start, end in scenes[:80]],
-            "reference_brief": _build_structural_brief(metadata, scenes),
+            "reference_brief": _build_structural_brief(metadata, scenes) + hint,
             "notice": "Tệp được xóa ngay sau phân tích. Kết quả không chứa transcript, frame, âm thanh hoặc tài sản của video tham chiếu.",
         }
     finally:

@@ -15,3 +15,6 @@ projects/*/exports
 *.wav
 *.png
 *.svg
+
+output/
+frontend/preview.bundle.js

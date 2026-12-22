@@ -2,15 +2,50 @@
 
 Hệ thống sản xuất video AI tự động khép kín chạy ngay trên máy Mac Apple Silicon của bạn, thiết kế riêng cho người tập trung vào **ý tưởng & kịch bản** (không cần kỹ năng dựng phim hay cắt ghép).
 
+## Duyệt bản dựng v6
+
+Chạy `npm ci` khi cập nhật từ v5. Lệnh `./start.sh` biên dịch trình xem trước. Nếu khởi động uvicorn trực tiếp, chạy `npm run build:preview` sau mỗi lần đổi mã renderer.
+
+- Chọn mẫu trước khi tạo dự án. Studio đề xuất tỷ lệ một lần và lưu cấu hình theo dự án. Mẫu chưa đủ dấu hiệu sẽ hiện **Chưa khóa**. Các màu, nhịp và kiểu dựng là ước lượng. Phông hiển thị phụ thuộc phông có sẵn trên máy.
+- Bấm **Xem bản nháp** để duyệt ngay trong trình duyệt. Bấm cảnh trên timeline để tua. Bản nháp dùng giọng và SFX riêng từng cảnh. Bản MP4 có thêm nhạc, hạ âm nền và chuẩn hóa âm lượng.
+- Sửa lời ở ngôn ngữ đang đọc, chọn **Lưu lời bình** rồi **Thu âm lại**. Studio gỡ liên kết đến bản xuất cũ. Cần mở khóa trước khi sửa. Khi **Tiếp tục sản xuất**, Studio tận dụng các tệp còn dùng được.
+- Xem bảng kiểm duyệt để đến cảnh cần sửa. FFmpeg quét toàn phim để tìm đoạn đen hoặc đứng hình. Cảnh cố ý tối hoặc tĩnh có thể cần người duyệt. Vision chỉ có điểm sau khi chạy thành công. Khi thiếu khóa, bảng hiển thị **Chưa chạy**.
+- Phần tạo ảnh có lựa chọn **MFLUX** trên Mac khi tìm thấy CLI và trọng số Schnell tương thích trong bộ nhớ đệm Hugging Face. Tác vụ ảnh này chạy ngoại tuyến, mỗi lần một ảnh. LLM biên kịch và các dịch vụ khác vẫn có thể cần mạng. Studio không tự tải trọng số MFLUX.
+
+### Nhập bảng điểm tùy chọn
+
+Với mẫu đua dữ liệu, có thể dán CSV hoặc các ô phân cách bằng tab ở cuối nội dung. Bảng minh họa sau dùng số liệu giả.
+
+```csv
+date,entity,score,unit,source
+01.2025,Alpha,50,points,Demo A
+01.2025,Beta,40,points,Demo A
+02.2025,Alpha,54,points,Demo B
+02.2025,Beta,62,points,Demo B
+```
+
+Giữ đúng tên cột, thứ tự thời gian và một đơn vị điểm từ 0 đến 100. Mỗi ngày có ít nhất hai đối thủ. Nếu ngày hoặc tên trong kịch bản AI không khớp, Studio dừng trước khi thu âm. Khi đồng điểm, giữ người dẫn đầu nếu còn trong nhóm cao nhất, sau đó xét mã đối thủ theo thứ tự chữ. Điểm ở giữa hai mốc là nội suy để dựng hình. Tác giả cần đối chiếu nguồn và nội dung trước khi đăng.
+
+### Tùy chọn giọng tiếng Anh Kokoro
+
+Trên máy mới, tạo môi trường riêng tại thư mục gốc dự án nếu cần hai giọng này.
+
+```bash
+uv venv --python 3.12 output/kokoro/venv
+uv pip install --python output/kokoro/venv/bin/python kokoro-onnx==0.6.1 soundfile==0.14.0
+```
+
+Đặt hai tệp `kokoro-v1.0.int8.onnx` và `voices-v1.0.bin` từ [Kokoro ONNX](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) vào `output/kokoro/`. Tải lại Studio và chọn **Michael** hoặc **George**. Nếu Edge tiếng Anh thử lại vẫn thất bại, hệ thống dùng Kokoro khi môi trường này có sẵn. Các tệp này nằm ngoài Git và Docker. Xóa `output/` cũng xóa bộ giọng. Mốc thời gian của giọng cục bộ là ước lượng nếu chưa bật nhận dạng MLX Whisper.
+
 ## ✨ Tính năng cốt lõi
 1. **Đạo diễn AI (Claude Sonnet 5.5):** Ném kịch bản phân cảnh thô (6 cột, kể cả bị dính dòng) hoặc chỉ 1 câu ý tưởng — tự động viết lời bình Tiếng Anh chuẩn phim tài liệu Mỹ (*Fern / Lemmino / Imperial* style), chia phân cảnh JSON và tạo trọn bộ tiêu đề/mô tả/chapters/hashtags cho YouTube, TikTok và Facebook Reels.
 2. **Kết hợp Hoạt hình 2D Điện ảnh & Đồ họa Code chính xác (Remotion 4):**
    - **Cảnh Hoạt hình 2D (`2d_cinematic`):** Sinh tranh minh họa 2D đồng nhất phong cách + hiệu ứng máy quay (`Camera Shake`, `Push-in`, `Split-level Pan`, `Bird's-eye Descend`, `Horizontal Pan`) + hiệu ứng hạt thời gian thực (tia lửa vụ nổ, bọt khí & tia nắng dưới đáy biển, ánh bình minh).
    - **Cảnh Đồ họa Chuyển động (`motion_graphic`):** Remotion dựng đồ họa từ nội dung kịch bản, gồm mốc thời gian, trích dẫn, sơ đồ liên kết, tọa độ và số liệu. Mẫu radar và nhật ký vẫn dùng được cho kịch bản phù hợp.
 3. **Giọng đọc Tiếng Anh + Phụ đề từng từ + Trộn SFX đa lớp (0 USD):**
-   - Giọng đọc thuyết minh Tiếng Anh trầm hùng (`edge-tts` WordBoundary + dự phòng macOS offline TTS) điều chỉnh thời lượng từng cảnh theo tệp giọng đọc.
-   - Tự tổng hợp hiệu ứng âm thanh điện ảnh (sóng biển đêm, ngư lôi rít, tiếng nổ, sonar bíp, nhịp tim, động cơ cánh quạt, tiếng ngòi bút máy trên giấy, còi tàu...) + nhạc nền phim tài liệu + **Audio Ducking** tự hạ âm lượng nền khi có lời bình, chuẩn hóa âm lượng `-15 LUFS`.
-4. **Xuất đa khung hình:** Hỗ trợ cả `16:9` (`1920x1080` YouTube Documentary) và `9:16` (`1080x1920` TikTok / Shorts / Facebook Reels), kèm file phụ đề `.srt` và `thumbnail.png`.
+   - Giọng đọc thuyết minh Tiếng Anh trầm hùng (`edge-tts` WordBoundary, có thể chọn hoặc dự phòng bằng Kokoro cục bộ khi đã cài) điều chỉnh thời lượng từng cảnh theo tệp giọng đọc.
+   - Tự tổng hợp hiệu ứng âm thanh điện ảnh (sóng biển đêm, ngư lôi rít, tiếng nổ, sonar bíp, nhịp tim, động cơ cánh quạt, tiếng ngòi bút máy trên giấy, còi tàu...) + nhạc nền phim tài liệu + **Audio Ducking** tự hạ âm lượng nền khi có lời bình, chuẩn hóa âm lượng mục tiêu `-14 LUFS`.
+4. **Xuất đa khung hình:** Hỗ trợ cả `16:9` (`1920x1080` YouTube Documentary) và `9:16` (`1080x1920` TikTok / Shorts / Facebook Reels), kèm file phụ đề `.srt` và `thumbnail_1280x720.jpg`.
 5. **Production checkpoints & Human-in-the-loop:** Mỗi dự án lưu stage, manifest asset và trạng thái duyệt/khóa từng shot; có thể tiếp tục sau khi pipeline bị gián đoạn mà không tạo lại asset còn nguyên.
 6. **Quality gate hậu kỳ:** Sau khi mux MP4, hệ thống dùng `ffprobe` để ghi nhận file tồn tại, thời lượng render và chênh lệch timeline.
 

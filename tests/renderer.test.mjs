@@ -1,3 +1,4 @@
+import {overlaps, placeRaceLabels, raceRegions, splitRaceName} from '../renderer/raceLayout.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { activeCaption, alignWords, groupCaptions } from '../renderer/captions.ts';
@@ -111,4 +112,44 @@ test('portrait captions use up to five words, including restored punctuation', (
   assert.ok(cues.every(cue => cue.lines.length <= 2 && cue.lines.flat().length <= 5));
   assert.ok(cues.some(cue => textOf(cue).endsWith('quiet.')));
   assert.equal(groupCaptions(timed, speech, '16:9')[0].lines.flat().length, 7);
+});
+
+test('orphan punctuation never starts a subtitle page or duplicates the transcript', () => {
+  const spoken = words('Trong đêm ấy , cả thành phố bỗng tối đen .');
+  const copy = 'Trong đêm ấy, cả thành phố bỗng tối đen.';
+  const cues = groupCaptions(spoken, copy, '9:16');
+  assert.equal(cues.map(textOf).join(' '), copy);
+  assert.ok(cues.every(cue => !/^[,.;:!?]/.test(textOf(cue))));
+});
+
+test('race labels at the event and six frames either side are stable, bounded, chart-free', () => {
+  for (const [w,h] of [[1080,1920],[1920,1080]]) {
+    for (const count of [2,6,16]) {
+      for (const frame of [-6,0,6]) {
+        const anchors = Array.from({length:count}, (_,i) => ({
+          id: String(i), leader:i===count-1, width:i%3===0 ? 440 : 220,
+          x:w*.79 - (i%4)*w*.16 + frame, y:h*(.42 + i*.015) - frame,
+        }));
+        const result = placeRaceLabels(anchors,w,h,true);
+        const {safe,reserved} = raceRegions(w,h,true);
+        assert.deepEqual(result, placeRaceLabels([...anchors].reverse(),w,h,true));
+        assert.ok(result.has(String(count-1)));
+        assert.ok(result.size >= Math.min(count,6));
+        for (const box of result.values()) {
+          assert.ok(box.x >= safe.x && box.x + box.w <= safe.x+safe.w);
+          assert.ok(box.y >= safe.y && box.y + box.h <= safe.y+safe.h);
+          assert.ok(!reserved.some(r => overlaps(box,r)));
+          reserved.push(box);
+        }
+      }
+    }
+  }
+});
+
+test('long race labels keep both halves of English and Vietnamese names', () => {
+  for (const text of ['A'.repeat(48), 'Đội nghiên cứu đại dương và khí hậu Thái Bình Dương']) {
+    const lines = splitRaceName(text, 408, s => s.length * 18);
+    assert.equal(lines.length, 2);
+    assert.equal(lines.join('').replaceAll(' ', ''), text.replaceAll(' ', ''));
+  }
 });

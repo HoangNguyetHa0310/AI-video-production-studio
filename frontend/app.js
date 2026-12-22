@@ -9,6 +9,7 @@ const reviewLabels = { draft: 'Bản nháp', review: 'Chờ duyệt', approved: 
 const qualityLabels = {
   file_ok: 'Tệp xuất MP4', subtitles_ok: 'Phụ đề SRT', video_ok: 'Luồng hình ảnh',
   audio_ok: 'Luồng âm thanh', dimensions_ok: 'Độ phân giải 1080p', duration_ok: 'Khớp thời lượng',
+  self_qa_ok: 'Quét toàn bộ khung hình', thumbnail_ok: 'Ảnh bìa 1280 × 720',
   editorial_ok: 'Kiểm duyệt nhịp & cảnh',
 };
 const visualModeLabels = {
@@ -22,7 +23,7 @@ const state = {
   hasFal: false, projectId: '', project: null, projects: [], pollTimer: null,
   referenceBrief: '', referenceRequest: null, previewRatio: '', shotSnapshot: '',
   shotDrafts: new Map(), actionPending: false, routeVersion: 0,
-  stylePresets: [], templateVideos: [], selectedPresetId: 'star_trail_race',
+  initializedRatio: false, preview: null, stylePresets: [], templateVideos: [], selectedPresetId: 'star_trail_race',
 };
 
 async function api(path, { method = 'GET', body, signal } = {}) {
@@ -116,7 +117,7 @@ function renderStylePresets() {
   }
   grid.innerHTML = state.stylePresets.map((preset) => {
     const selected = preset.id === state.selectedPresetId;
-    const modeLabel = visualModeLabels[preset.visual_mode] || preset.visual_mode;
+    const modeLabel = preset.locked ? visualModeLabels[preset.visual_mode] || preset.visual_mode : 'Chưa khóa';
     return `
       <button type="button" class="preset-card" role="radio" aria-checked="${selected}" data-preset="${escapeHtml(preset.id)}">
         <div class="preset-card-top">
@@ -135,6 +136,7 @@ function renderStylePresets() {
         </div>
       </button>`;
   }).join('');
+  el('raceTableHint').hidden = !state.stylePresets.some(p => p.id === state.selectedPresetId && p.visual_mode === 'data_race');
   updateActivePresetBadge();
 }
 
@@ -154,7 +156,10 @@ async function refreshStylePresets() {
     state.stylePresets = data.presets || [];
     state.templateVideos = data.template_videos || [];
     renderTemplateVideos();
-    renderStylePresets();
+    if (!state.initializedRatio && state.stylePresets.length) {
+      selectPreset(state.selectedPresetId);
+      state.initializedRatio = true;
+    } else renderStylePresets();
   } catch (error) {
     toast(error.message, 'error');
   }
@@ -169,7 +174,8 @@ async function extractPresetFromTemplate(filename, button) {
       method: 'POST',
       body: { filename },
     });
-    toast(`Đã giải phẫu & khóa Style: ${preset.name}`);
+    toast(preset.locked ? `Đã nhận diện ${visualModeLabels[preset.visual_mode]}` :
+      'Mẫu chưa đủ rõ. Chọn kiểu dựng bên dưới hoặc tiếp tục với chế độ kết hợp.');
     await refreshStylePresets();
     selectPreset(preset.id);
   } catch (error) {
@@ -384,7 +390,41 @@ async function refreshProjects() {
   }
 }
 
+function closePreview() {
+  state.preview?.close();
+  state.preview = null;
+  el('livePanel').hidden = true;
+  el('videoContainer').hidden = false;
+  el('previewLive').setAttribute('aria-pressed', 'false');
+  setText('previewLive', 'Xem bản nháp');
+}
+
+async function togglePreview() {
+  if (state.preview) return closePreview();
+  const version = state.routeVersion;
+  el('previewLive').disabled = true;
+  try {
+    const [{ openPreview }, props] = await Promise.all([
+      import('/static/preview.bundle.js'),
+      api(`/api/projects/${encodeURIComponent(state.projectId)}/preview`),
+    ]);
+    if (version !== state.routeVersion) return;
+    el('videoContainer').querySelector('video')?.pause();
+    el('videoContainer').hidden = true;
+    el('livePanel').hidden = false;
+    state.preview = openPreview(el('livePlayer'), props);
+    el('previewLive').setAttribute('aria-pressed', 'true');
+    setText('previewLive', 'Đóng bản nháp');
+  } catch (error) {
+    closePreview();
+    toast(`Chưa mở được bản nháp. ${error.message}`, 'error');
+  } finally {
+    syncProjectButtons();
+  }
+}
+
 async function openRoute({ focus = false } = {}) {
+  closePreview();
   const match = location.hash.match(/^#project\/([\w-]+)$/);
   const id = match?.[1] || '';
   const version = ++state.routeVersion;
@@ -503,7 +543,7 @@ function renderQaChecklist(project) {
   if (!box) return;
   const qc = project.quality_checks || {};
   const rows = [];
-  if (project.target_duration_sec) {
+  if (project.target_duration_sec && 'duration_warning' in qc) {
     const diffOk = !qc.duration_warning;
     rows.push(`
       <div class="qa-row">
@@ -527,18 +567,28 @@ function renderQaChecklist(project) {
   if (qc.music_bpm && Number(qc.music_bpm) > 0) {
     rows.push(`<div class="qa-row"><span>Nhịp nhạc (Beat-Sync)</span><span class="qa-badge ok">${escapeHtml(qc.music_bpm)} BPM · ${escapeHtml(qc.beats_snapped || '0')} điểm cắt</span></div>`);
   }
-  if (qc.vision_qa_score) {
+  if (qc.music_track) rows.push(`<p class="shot-meta">Nhạc nền · ${escapeHtml(qc.music_track)}</p>`);
+  if (qc.music_credit) rows.push(`<p class="shot-meta">Ghi công · ${escapeHtml(qc.music_credit)}</p>`);
+  if (qc.scan_summary) rows.push(`<p class="shot-warning">${escapeHtml(qc.scan_summary)}</p>`);
+  for (const event of project.qa_events || []) {
+    rows.push(`<button class="button button-small" type="button" data-jump="${escapeHtml(event.shot_id)}" data-second="${Number(event.at_sec)}">
+      ${escapeHtml(event.label)} · ${number.format(event.at_sec)}s · Cảnh ${escapeHtml(event.shot_id)}</button>`);
+  }
+  if (!qc.vision_checked) {
+    rows.push(`<div class="qa-row"><span>Vision Self-QA</span><span class="qa-badge warn">${qc.vision_state === 'error' ? 'Lỗi kiểm tra' : 'Chưa chạy'}</span></div>`);
+  } else if (qc.vision_qa_score !== '') {
     const scoreNum = Number(qc.vision_qa_score);
     rows.push(`<div class="qa-row"><span>Vision Self-QA</span><span class="qa-badge ${scoreNum >= 75 ? 'ok' : 'warn'}">${escapeHtml(qc.vision_qa_score)}/100</span></div>`);
   }
   if (qc.vision_qa_summary) {
     rows.push(`<p class="shot-meta">${escapeHtml(qc.vision_qa_summary)}</p>`);
   }
-  if (qc.vision_retry_shots) {
-    rows.push(`<div class="qa-row"><span>Cảnh đề xuất sửa lại</span><span class="qa-badge warn">${escapeHtml(qc.vision_retry_shots)}</span></div>`);
-  }
-  if (qc.review_shots) {
-    rows.push(`<div class="qa-row"><span>Cảnh có lưu ý</span><span class="qa-badge warn">${escapeHtml(qc.review_shots)}</span></div>`);
+  for (const [title, ids] of [['Vision đề xuất sửa', qc.vision_retry_shots], ['Cảnh có lưu ý', qc.review_shots]]) {
+    if (!ids) continue;
+    rows.push(`<div class="qa-row"><span>${title}</span><div class="button-row">${ids.split(',').map(raw => {
+      const id = escapeHtml(raw.trim());
+      return `<button type="button" class="button button-small" data-jump="${id}">${id}</button>`;
+    }).join('')}</div></div>`);
   }
   if (qc.duration_warning) {
     rows.push(`<p class="shot-warning">${escapeHtml(qc.duration_warning)}</p>`);
@@ -599,7 +649,7 @@ function renderProject(project) {
   }
 
   const seo = project.seo || {};
-  setText('ytSeoBox', [seo.youtube_title, seo.youtube_description, seo.chapters?.join('\n')].filter(Boolean).join('\n\n') || 'Nội dung sẽ hiện khi kịch bản đã được chia cảnh.');
+  setText('ytSeoBox', [seo.youtube_title, seo.youtube_description, project.quality_checks?.music_credit, seo.chapters?.join('\n')].filter(Boolean).join('\n\n') || 'Nội dung sẽ hiện khi kịch bản đã được chia cảnh.');
   setText('socialSeoBox', [
     seo.tiktok_caption && `TikTok / Shorts\n${seo.tiktok_caption}`,
     seo.facebook_caption && `Facebook Reels\n${seo.facebook_caption}`,
@@ -610,6 +660,7 @@ function renderProject(project) {
 
   const snapshot = JSON.stringify([project.id, project.shots, busy, state.hasFal]);
   if (state.shotSnapshot !== snapshot) {
+    if (state.preview) closePreview();
     state.shotSnapshot = snapshot;
     renderShots(project);
   }
@@ -685,7 +736,11 @@ function describeBeats(beats) {
   }).join(' / ');
 }
 
+const spokenField = project => project.language?.startsWith('vi') ? 'narration_vi' : 'narration_en';
+const spokenText = (project, shot) => shot?.[spokenField(project)] || shot?.narration_en || shot?.narration_vi || '';
+
 function renderShots(project) {
+  const vi = spokenField(project) === 'narration_vi';
   const grid = el('shotsGrid');
   const active = grid.contains(document.activeElement) ? document.activeElement : null;
   const activeId = active?.id;
@@ -704,6 +759,7 @@ function renderShots(project) {
     if (shot.visual_warning && !templatePreview) notes.add(shot.visual_warning);
     const hero = !templatePreview && !motion && mediaPath(shot.hero_video_url);
     const locked = shot.review_status === 'locked';
+    if (shot.asset_manifest?.pending) notes.add('Cảnh vừa sửa cần cập nhật tài nguyên trước khi xuất.');
     const approved = shot.review_status === 'approved';
     const draft = state.shotDrafts.get(shotDraftKey(project.id, shot.shot_id));
     const motionLabel = shot.motion_graphic?.template === 'star_trail_race'
@@ -725,12 +781,13 @@ function renderShots(project) {
           ${template === 'signal_network' && shot.scene_content?.labels?.length
             ? `<p class="shot-meta">${escapeHtml(shot.scene_content.labels.join(' · '))}</p>` : ''}
           ${subShots.length ? `<div class="subshot-pills">${subShots.map((s) => `<span class="subshot-pill">${escapeHtml(s.sub_shot_id)} (${number.format(s.start_sec)}–${number.format(s.end_sec)}s)</span>`).join('')}</div>` : ''}
-          <label class="field" for="narration-${id}">Lời bình tiếng Anh
-            <textarea id="narration-${id}" name="narration" rows="3" lang="en">${escapeHtml(draft ?? shot.narration_en)}</textarea>
+          <label class="field" for="narration-${id}">Lời bình tiếng ${vi ? 'Việt' : 'Anh'}
+            <textarea id="narration-${id}" name="narration" rows="3" lang="${vi ? 'vi' : 'en'}" ${locked ? 'data-locked disabled' : ''}>${escapeHtml(draft ?? spokenText(project, shot))}</textarea>
           </label>
           <details ${openDetails.has(shot.shot_id) ? 'open' : ''}><summary>Lời bình, âm thanh${beats.length ? ` và ${beats.length} nhịp máy` : ''}</summary>
             ${beats.length ? `<p>${escapeHtml(describeBeats(beats))}</p>` : ''}
-            <p>${escapeHtml(shot.narration_vi || 'Chưa có lời bình tiếng Việt.')}</p>
+            ${!vi && shot.narration_vi ? `<p>${escapeHtml(shot.narration_vi)}</p>` : ''}
+            ${shot.word_timestamps?.[0]?.source ? `<p>Mốc từ · ${escapeHtml(shot.word_timestamps[0].source)}</p>` : ''}
             ${shot.sfx_tags?.length ? `<p>${escapeHtml(shot.sfx_tags.join(', '))}</p>` : ''}
           </details>
           ${[...notes].map((note) => `<p class="shot-warning">${escapeHtml(note)}</p>`).join('')}
@@ -742,7 +799,7 @@ function renderShots(project) {
             </select>
           </label>`}
           <div class="button-row">
-            <button id="shot-save-${id}" type="button" class="button button-small button-soft" data-action="save">Lưu lời bình</button>
+            <button id="shot-save-${id}" type="button" class="button button-small button-soft" data-action="save" ${locked ? 'data-locked disabled' : ''}>Lưu lời bình</button>
             ${locked ? '' : `<button id="shot-review-${id}" type="button" class="button button-small" data-action="review" aria-pressed="${approved}">${approved ? 'Bỏ duyệt' : 'Duyệt cảnh'}</button>`}
             <button id="shot-lock-${id}" type="button" class="button button-small" data-action="lock">${locked ? 'Mở khóa' : 'Khóa cảnh'}</button>
             ${!motion && !locked && !templatePreview ? `<button id="shot-visual-${id}" type="button" class="button button-small" data-action="visual">Tạo lại ảnh</button>` : ''}
@@ -763,10 +820,12 @@ function renderShots(project) {
 
 function syncProjectButtons() {
   const inactive = state.actionPending || !state.project || busyStatuses.has(state.project.status);
-  el('render16x9Btn').disabled = inactive || !state.project?.shots.length;
+  el('previewLive').disabled = inactive || !state.project?.shots.length;
+  el('render16x9Btn').disabled = inactive || !state.project?.shots.length ||
+    state.project.shots.some(shot => shot.asset_manifest?.pending);
   el('render9x16Btn').disabled = el('render16x9Btn').disabled;
   if (el('generateThumbBtn')) el('generateThumbBtn').disabled = inactive || !state.project;
-  if (el('runVisionQaBtn')) el('runVisionQaBtn').disabled = inactive || !state.project;
+  if (el('runVisionQaBtn')) el('runVisionQaBtn').disabled = inactive || !state.project?.outputs?.[state.project.aspect_ratio];
   el('retryFailedBtn').disabled = inactive;
   el('resumeProjectBtn').disabled = inactive;
   for (const control of el('shotsGrid').querySelectorAll('button, select[name="template"]')) {
@@ -803,7 +862,7 @@ function handleShot(button) {
     if (action === 'save') {
       const draftKey = shotDraftKey(projectId, shotId);
       const text = el(`narration-${shotId}`).value;
-      await api(path, { method: 'PUT', body: { narration_en: text } });
+      await api(path, { method: 'PUT', body: { [spokenField(state.project)]: text } });
       if (state.shotDrafts.get(draftKey) === text) state.shotDrafts.delete(draftKey);
       return 'Đã lưu lời bình. Chọn Thu âm lại để cập nhật giọng đọc.';
     }
@@ -866,22 +925,28 @@ function populateVoicesForLanguage(lang) {
   select.replaceChildren(...list.map((voice) => {
     const base = voice.label.split(' — ')[0];
     const suffix = voice.available === false ? ' (cần cài)' : '';
-    return new Option(`${base}${suffix}`, voice.id);
+    const option = new Option(`${base}${suffix}`, voice.id);
+    option.disabled = voice.available === false;
+    return option;
   }));
-  if (list.some((v) => v.id === prevValue)) {
+  if (list.some((v) => v.id === prevValue && v.available !== false)) {
     select.value = prevValue;
   } else if (list.length) {
-    select.value = list[0].id;
+    select.value = (list.find(v => v.available !== false) || list[0]).id;
   }
 }
 
 async function checkConnection() {
   try {
-    const { llm, voices, languages } = await api('/api/health');
+    const { llm, voices, languages, mflux } = await api('/api/health');
     state.hasFal = Boolean(llm?.fal_configured);
     const hasRasterProvider = state.hasFal || Boolean(llm?.gemini_configured) || Boolean(llm?.openai_configured);
     setText('sourceNotice', 'Chưa có khóa tạo ảnh (Gemini/OpenAI/fal). Studio sẽ dùng vector 2D / Data Race bằng code cho các cảnh mới.');
-    el('sourceNotice').hidden = hasRasterProvider;
+    el('sourceNotice').hidden = hasRasterProvider || Boolean(mflux?.weights_detected);
+    const local = el('providerSelect').querySelector('[value="mflux"]');
+    local.disabled = !mflux?.configured || (!mflux.weights_detected && !mflux.generated);
+    local.textContent = 'MFLUX · Chỉ tạo ảnh trên Mac · ' + (mflux?.generated ? 'Đã sinh thử' :
+      mflux?.weights_detected ? 'Có tệp mô hình' : mflux?.configured ? 'Thiếu trọng số' : 'Chưa cài CLI');
     if (state.project) renderProject(state.project);
     el('llmStatusPill').dataset.state = llm?.online ? 'online' : 'offline';
     setText('llmStatusText', llm?.online ? 'AI sẵn sàng' : llm?.configured ? 'AI chưa kết nối' : 'Chưa cấu hình AI');
@@ -964,6 +1029,7 @@ function init() {
   form.addEventListener('submit', startProduction);
   form.addEventListener('change', (event) => {
     if (event.target.name === 'inputMode') updateEditor();
+    if (event.target.name === 'aspectRatio') state.initializedRatio = true;
     if (['referenceFile', 'referenceRights'].includes(event.target.name)) resetReference();
   });
   el('rawInput').addEventListener('input', () => {
@@ -997,18 +1063,27 @@ function init() {
     el('analyzeReferenceBtn').focus();
   });
 
+  el('previewLive').addEventListener('click', togglePreview);
   el('previewFormats').addEventListener('click', (event) => {
     const button = event.target.closest('[data-ratio]');
     if (button && state.project) {
+      closePreview();
       state.previewRatio = button.dataset.ratio;
       renderPlayer(state.project.outputs || {}, busyStatuses.has(state.project.status));
       el('previewFormats').querySelector('[aria-pressed="true"]')?.focus();
     }
   });
 
-  el('timelineTrack')?.addEventListener('click', (event) => {
+  document.addEventListener('click', (event) => {
     const block = event.target.closest('[data-jump]');
     if (!block) return;
+    const shot = state.project?.shots.find(s => s.shot_id === block.dataset.jump);
+    const second = Number(block.dataset.second ?? shot?.start_sec ?? 0);
+    if (state.preview) state.preview.seek(second);
+    else {
+      const video = el('videoContainer').querySelector('video');
+      if (video) video.currentTime = second;
+    }
     const card = el('shotsGrid').querySelector(`[data-shot="${CSS.escape(block.dataset.jump)}"]`);
     if (card) {
       card.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1036,7 +1111,8 @@ function init() {
   }));
   el('runVisionQaBtn')?.addEventListener('click', () => projectAction(async (path) => {
     const res = await api(`${path}/vision-qa`, { method: 'POST' });
-    const score = res?.report?.vision_score ?? '?';
+    if (!res.report.vision_checked) return res.report.vision_summary || 'Chưa chạy Vision.';
+    const score = res.report.vision_score;
     return `Đã hoàn tất Vision Self-QA (${score}/100).`;
   }));
 
@@ -1099,7 +1175,7 @@ function init() {
     const shotId = event.target.closest('[data-shot]')?.dataset.shot;
     if (shotId && event.target.name === 'narration') {
       const key = shotDraftKey(state.projectId, shotId);
-      const original = state.project.shots.find((shot) => shot.shot_id === shotId)?.narration_en;
+      const original = spokenText(state.project, state.project.shots.find((shot) => shot.shot_id === shotId));
       if (event.target.value === original) state.shotDrafts.delete(key);
       else state.shotDrafts.set(key, event.target.value);
     }

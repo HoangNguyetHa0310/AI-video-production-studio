@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import math
 import re
 from typing import Any
 import httpx
@@ -318,7 +319,7 @@ def schedule_sub_shots(
     existing = list(getattr(shot, "sub_shots", None) or [])
     words = list(getattr(shot, "word_timestamps", None) or [])
     min_cut = max(1.5, float(min_cut_sec))
-    max_cut = max(min_cut + 0.5, float(max_cut_sec))
+    max_cut = min(8.0, max(min_cut + 0.5, float(max_cut_sec)))
 
     if duration <= max_cut and len(existing) <= 1:
         base = existing[0] if existing else None
@@ -332,9 +333,9 @@ def schedule_sub_shots(
             "shot_type": getattr(base, "shot_type", getattr(shot, "shot_type", "2d_cinematic")),
         }]
 
-    target_count = max(len(existing), int((duration + max_cut - 0.01) // max_cut))
-    max_allowed = max(1, int(duration // min_cut))
-    count = max(1, min(target_count, max_allowed))
+    count = max(len(existing), math.ceil(duration / max_cut))
+    # Keep every authored beat, even for a very short take.
+    min_cut = min(min_cut, duration / count)
 
     # Pick cut points aligned to word boundaries when available.
     boundaries: list[float] = [0.0]
@@ -346,16 +347,12 @@ def schedule_sub_shots(
 
     for idx in range(1, count):
         ideal = duration * idx / count
-        if word_ends:
-            candidates = [
-                t for t in word_ends
-                if (t - boundaries[-1]) >= min_cut and (duration - t) >= min_cut
-            ]
-            chosen = min(candidates, key=lambda t: abs(t - ideal)) if candidates else round(ideal, 2)
-        else:
-            chosen = round(ideal, 2)
-        if chosen > boundaries[-1] + 0.5 and chosen < duration - 0.5:
-            boundaries.append(chosen)
+        remaining = count - idx
+        lower = max(boundaries[-1] + min_cut, duration - remaining * max_cut)
+        upper = min(boundaries[-1] + max_cut, duration - remaining * min_cut)
+        candidates = [t for t in word_ends if lower <= t <= upper]
+        chosen = min(candidates, key=lambda t: abs(t - ideal)) if candidates else min(upper, max(lower, ideal))
+        boundaries.append(round(chosen, 2))
     boundaries.append(round(duration, 2))
 
     camera_cycle = [
@@ -367,7 +364,9 @@ def schedule_sub_shots(
     ]
     result: list[dict[str, Any]] = []
     for i in range(len(boundaries) - 1):
-        suffix = chr(ord("a") + (i % 26))
+        suffix = chr(ord("a") + i) if i < 26 else f"_{i+1}"
+        while any(s.sub_shot_id == shot_id + suffix for s in existing):
+            suffix += "_"
         src = existing[i] if i < len(existing) else None
         result.append({
             "sub_shot_id": getattr(src, "sub_shot_id", f"{shot_id}{suffix}"),
@@ -450,8 +449,13 @@ async def build_storyboard_from_input(
     max_cut = float((style_preset or {}).get("max_cut_sec", 7.5))
 
     if input_mode == "idea":
+        rate = 3.6 if resolved_lang == "vi" else 2.35
+        if resolved_lang == "en" and voice_id.startswith("kokoro:"):
+            rate = 2.7
+        word_budget = round((resolved_duration - (min_shots + max_shots) * 0.35) * rate)
         user_msg = (
             f"TASK: Create a {min_shots}-to-{max_shots}-shot Cinematic Storyboard "
+            f"Use about {word_budget} whitespace-delimited spoken words TOTAL across all shots "
             f"(target runtime around {resolved_duration} seconds total) from this topic/idea.\n"
             f"NARRATOR PERSONA: {persona_desc}\n"
             f"PACING RULE: Keep visual rhythm tight ({min_cut:.1f}s to {max_cut:.1f}s per visual beat). "
@@ -465,7 +469,7 @@ async def build_storyboard_from_input(
         user_msg = (
             f"TASK: Parse the user's raw storyboard script below into the exact JSON schema. Preserve EVERY shot in sequence (`1.1`, `1.2`, etc.).\n"
             f"NARRATOR PERSONA: {persona_desc}\n"
-            f"Translate/adapt all narration into gripping International English Documentary narration (`narration_en`) while keeping original Vietnamese in `narration_vi`.\n"
+            "Keep verbatim narration when supplied in the requested language. Otherwise translate it once.\n"
             "Use vintage_journal_quote only for a journal with a supplied quote_text. "
             f"Use the appropriate motion graphic template for maps and journals. Preserve any supplied hex colors and quoted text exactly; use template defaults only when no color is specified.\n"
             f"VISUAL STYLE BIBLE TO APPEND TO EVERY `art_prompt_en`: {style_desc}\n\n"
@@ -485,6 +489,12 @@ async def build_storyboard_from_input(
                 "ocean_churn, sonar_ping, ship_horn, open_ocean_wind."
             )
 
+    user_msg += (
+        "\nAdd top-level continuity (short English visual identifiers to repeat for recurring subjects). "
+        "For each illustrated shot longer than 8s include sub_shots of 2-8s, each with sub_shot_id "
+        "(e.g. 1.1a), visual_focus, distinct art_prompt_en and camera_motion. Show each new action "
+        "in sequence. Preserve specified positions, props and match cuts.\n"
+    )
     if style_preset and style_preset.get("visual_mode") == "data_race":
         user_msg += (
             "\n\nDATA-DRIVEN STAR-TRAIL RACE MODE ACTIVE (LOCKED 100%):\n"
@@ -496,15 +506,18 @@ async def build_storyboard_from_input(
             "STRICT QUALITY RULES FOR `data_race`:\n"
             "- NEVER duplicate the organization name as the entity name (bad: name='OpenAI', org='OpenAI'; good: name='GPT-4o', org='OpenAI').\n"
             "- Use specific chronological `date_label` values like '26.03.2025' or '05.2024', never bare years alone.\n"
-            "- Ensure REAL lead changes across keyframes so `leader_id` switches between competing entities multiple times with `event_type: \"overtake\"`.\n"
+            "- Use only supported scores. Do not force overtakes. Include source on each keyframe only when provided by the user. Mark unsourced scores as illustrative with empty source.\n"
             "- Shot 1 should open with `mode: \"intro\"` (or `event_type: \"intro\"`) and the final shot should close with `mode: \"outro\"`.\n"
             "- Keep `lead_changes` monotonically increasing across shots (do NOT reset to 0 on every shot).\n"
-            "- Prefer concise, punchy pacing (6–12 keyframes per race shot)."
+            "- When the input ends with date,entity,score,unit,source CSV or TSV, keep the exact date_label "
+            "and name strings. Use each date once, in table order, with at least two dates per shot. "
+            "These dates override the recommended shot count. Do not invent additional events or scores. "
+            "Otherwise prefer concise pacing (6–12 keyframes per race shot)."
         )
     elif style_preset and style_preset.get("visual_mode") == "motion_graphic_ui":
         user_msg += (
             "\n\nCLEAN EXPLAINER UI MODE ACTIVE:\n"
-            "Prefer `shot_type: \"motion_graphic\"` with `motion_graphic.template: \"explainer_card\"` "
+            "Every shot must use `shot_type: \"motion_graphic\"` with `motion_graphic.template: \"explainer_card\"` "
             "(headline, subheadline, telemetry_label, labels[]) using the preset palette."
         )
 
@@ -540,6 +553,34 @@ async def build_storyboard_from_input(
         temperature=0.3,
     )
     return _extract_json_block(raw_reply)
+
+
+async def shorten_narration(shots: list[Shot], language: str, ratio: float) -> dict[str, tuple[str, str]]:
+    """One bounded rewrite for a generated idea, never touch the supplied script."""
+    field = "narration_vi" if language == "vi" else "narration_en"
+    texts = {s.shot_id: getattr(s, field) or s.narration_en for s in shots}
+    request = {sid: {"text": line, "word_limit": max(3, round(len(line.split()) * ratio))}
+               for sid, line in texts.items()}
+    result = _extract_json_block(await call_claude_llm(
+        system_prompt="Shorten each line in its original language to the word limit, preserving facts, dates, "
+                      "names, numbers, order and quotes. Return one JSON object mapping each shot ID to an object "
+                      "with text (shortened line in the same language) and vi (Vietnamese translation).",
+        user_prompt=json.dumps(request, ensure_ascii=False), max_tokens=8000, temperature=0.15))
+    revised = {}
+    for sid, original in texts.items():
+        entry = result.get(sid)
+        if not isinstance(entry, dict):
+            continue
+        line, vi = entry.get("text"), entry.get("vi")
+        if not isinstance(line, str) or not line.strip() or len(line.split()) >= len(original.split()):
+            continue
+        if language == "vi":
+            vi = line
+        if not isinstance(vi, str) or not vi.strip():
+            continue
+        if re.findall(r"\d+", line) == re.findall(r"\d+", original):
+            revised[sid] = (line, vi)
+    return revised
 
 
 SVG_ARTIST_SYSTEM_PROMPT = """You are a Master 2D Vector Background & Concept Illustrator for animated documentaries (Fern, Kurzgesagt, Samurai Jack, Banner Saga).

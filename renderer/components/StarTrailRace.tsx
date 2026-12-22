@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
-import { DataRaceEntity, DataRaceKeyframe, DataRaceSpec } from '../types';
+import { placeRaceLabels, splitRaceName } from '../raceLayout';
+import { CompositionStyle, DataRaceEntity, DataRaceKeyframe, DataRaceSpec } from '../types';
 import { StarTrailBackdrop3D } from './StarTrailBackdrop3D';
 
 export const DEMO_AI_RACE_SPEC: DataRaceSpec = {
@@ -121,9 +122,10 @@ function seededStar(index: number) {
 }
 
 export const StarTrailRace: React.FC<{
+  style?: CompositionStyle | null;
   spec?: DataRaceSpec | null;
   aspectRatio?: '16:9' | '9:16';
-}> = ({ spec, aspectRatio = '16:9' }) => {
+}> = ({ spec, style, aspectRatio = '16:9' }) => {
   const frame = useCurrentFrame();
   const { fps, width, height, durationInFrames } = useVideoConfig();
   const timeSec = frame / fps;
@@ -131,25 +133,15 @@ export const StarTrailRace: React.FC<{
   const isVertical = aspectRatio === '9:16' || height > width;
 
   const race = spec && spec.entities?.length && spec.keyframes?.length ? spec : DEMO_AI_RACE_SPEC;
-  // Normalize keyframes onto LOCAL [0, totalDurSec * 0.88] if LLM emitted global timestamps
-  // (prevents freezing on kf[0] when shots run inside their own Remotion <Sequence>).
-  const keyframes = useMemo(() => {
-    const sorted = [...race.keyframes].sort((a, b) => a.at_sec - b.at_sec);
-    if (sorted.length < 2) {
-      return sorted.map((kf) => ({ ...kf, at_sec: 0 }));
-    }
-    const minT = sorted[0].at_sec;
-    const maxT = sorted[sorted.length - 1].at_sec;
-    const targetSpan = Math.max(1, totalDurSec * 0.88);
-    if (minT > 0.5 || maxT > totalDurSec || maxT - minT < targetSpan * 0.45) {
-      const srcSpan = Math.max(0.001, maxT - minT);
-      return sorted.map((kf, idx) => ({
-        ...kf,
-        at_sec: maxT > minT ? ((kf.at_sec - minT) / srcSpan) * targetSpan : (idx / (sorted.length - 1)) * targetSpan,
-      }));
-    }
-    return sorted;
-  }, [race.keyframes, totalDurSec]);
+  // Python has already aligned these local timestamps with narration and SFX.
+  const keyframes = useMemo(() => [...race.keyframes].sort((a,b) => a.at_sec - b.at_sec), [race.keyframes]);
+  const family = style?.font_family || 'Inter, -apple-system, BlinkMacSystemFont, sans-serif';
+  const context = useMemo(() => document.createElement('canvas').getContext('2d'), []);
+  const measure = (text: string, size: number, weight = 700) => {
+    if (!context) return text.length * size;
+    context.font = `${weight} ${size}px ${family}`;
+    return Math.ceil(context.measureText(text).width);
+  };
 
   // Locate surrounding keyframes for smooth interpolation
   let prevKf: DataRaceKeyframe = keyframes[0];
@@ -265,8 +257,8 @@ export const StarTrailRace: React.FC<{
   return (
     <AbsoluteFill
       style={{
-        background: 'radial-gradient(circle at 68% 28%, #0E1C36 0%, #050914 55%, #02040A 100%)',
-        fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, sans-serif',
+        background: `radial-gradient(circle at 68% 28%, #0E1C36 0%, ${style?.bg_color || '#050914'} 55%, #02040A 100%)`,
+        fontFamily: family,
         overflow: 'hidden',
       }}
     >
@@ -335,19 +327,16 @@ export const StarTrailRace: React.FC<{
             head: mapPoint(score, entity.id, laneIndex),
             isLeader: entity.id === leaderEntity?.id,
           }));
-          // Compute de-conflicted label Y coordinates sorted top-to-bottom.
-          const minGap = isVertical ? 76 : 74;
-          const byY = [...positioned].sort((a, b) => a.head.y - b.head.y);
-          const labelYMap = new Map<string, number>();
-          let lastY = -Infinity;
-          for (const item of byY) {
-            const desiredY = item.head.y - 6;
-            const resolvedY = desiredY - lastY < minGap ? lastY + minGap : desiredY;
-            labelYMap.set(item.entity.id, Math.min(height * 0.78, resolvedY));
-            lastY = labelYMap.get(item.entity.id) ?? resolvedY;
-          }
-
-          return positioned.map(({ entity, head, velocity, laneIndex, isLeader }) => {
+          const badges = positioned.map(({ entity, head, isLeader }) => {
+            const size = isLeader ? 32 : 26;
+            const lines = splitRaceName(entity.name, isVertical ? 408 : 498, text => measure(text, size, 800));
+            const nameWidth = Math.max(...lines.map(line => measure(line, size, 800)));
+            const orgWidth = measure(entity.org || '', 21);
+            const width = Math.min(isVertical ? 440 : 530, 32 + Math.max(nameWidth, orgWidth, 74));
+            return {id: entity.id, ...head, leader: isLeader, width, entity, size, lines, orgWidth};
+          });
+          const labels = placeRaceLabels(badges, width, height, showStockDrop);
+          const trails = positioned.map(({ entity, head, velocity, laneIndex, isLeader }) => {
             const surgeBoost = Math.max(0.75, Math.min(1.5, 1 + velocity * 0.045));
             const tailLen = (isLeader ? (isVertical ? 780 : 940) : (isVertical ? 540 : 680)) * surgeBoost;
             const tailX = head.x - tailLen * 0.54;
@@ -356,7 +345,6 @@ export const StarTrailRace: React.FC<{
             const ctrlX = (tailX + head.x) / 2 + bend;
             const ctrlY = (tailY + head.y) / 2 - bend * 0.45;
             const pathD = `M ${tailX} ${tailY} Q ${ctrlX} ${ctrlY} ${head.x} ${head.y}`;
-            const labelY = labelYMap.get(entity.id) ?? head.y - 6;
 
             return (
               <g key={entity.id} opacity={raceLayerOpacity}>
@@ -446,55 +434,36 @@ export const StarTrailRace: React.FC<{
                   </g>
                 ) : null}
 
-                {/* Subtle leader line when label is pushed vertically to avoid overlap */}
-                {Math.abs(labelY - (head.y - 6)) > 8 ? (
-                  <line
-                    x1={head.x + 10}
-                    y1={head.y}
-                    x2={head.x + 18}
-                    y2={labelY}
-                    stroke={entity.color}
-                    strokeWidth={1.2}
-                    opacity={0.5}
-                  />
-                ) : null}
-
-                {/* Entity floating badge */}
-                <g transform={`translate(${head.x + 20}, ${labelY})`}>
-                  {isLeader ? (
-                    <text
-                      x={0}
-                      y={-26}
-                      fill="#FDE047"
-                      fontSize={isVertical ? 20 : 18}
-                      fontWeight={800}
-                      letterSpacing="0.08em"
-                    >
-                      NO.1
-                    </text>
-                  ) : null}
-                  <text
-                    x={0}
-                    y={0}
-                    fill="#F8FAFC"
-                    fontSize={isLeader ? (isVertical ? 34 : 32) : (isVertical ? 26 : 24)}
-                    fontWeight={isLeader ? 800 : 700}
-                  >
-                    {entity.name}
-                  </text>
-                  <text
-                    x={0}
-                    y={24}
-                    fill={entity.color}
-                    fontSize={isVertical ? 20 : 18}
-                    fontWeight={600}
-                  >
-                    {entity.org}
-                  </text>
-                </g>
               </g>
             );
           });
+          return <>{trails}
+            <g opacity={raceLayerOpacity}>
+              {badges.map(a => {
+                const box = labels.get(a.id);
+                if (!box) return null;
+                const {x,y,w,h} = box;
+                return <line key={a.id} x1={a.x} y1={a.y} x2={x + w/2} y2={y + h/2}
+                  stroke={a.entity.color} strokeWidth={1.6} opacity={.65} />;
+              })}
+              {badges.map(a => {
+                const box = labels.get(a.id);
+                if (!box) return null;
+                const {x,y,w,h} = box;
+                return <g key={a.id} transform={`translate(${x},${y})`}>
+                  <rect width={w} height={h} rx={12} fill="#020617" fillOpacity={.84}
+                    stroke={a.leader ? '#FDE047' : a.entity.color} strokeOpacity={a.leader ? .85 : .42} />
+                  {a.lines.map((line, i) => (
+                    <text key={i} x={16} y={a.lines.length > 1 ? (i+1)*h/2 - 9 : a.leader ? 36 : 30}
+                      fontSize={a.size} fontWeight={800} fill={style?.text_color || '#F8FAFC'}
+                      lengthAdjust="spacingAndGlyphs" textLength={Math.min(w-32, measure(line, a.size, 800))}>{line}</text>
+                  ))}
+                  {a.lines.length === 1 && a.entity.org && <text x={16} y={h-12} fontSize={21} fontWeight={700} fill={a.entity.color}
+                    lengthAdjust="spacingAndGlyphs" textLength={Math.min(w-32, a.orgWidth)}>{a.entity.org}</text>}
+                </g>;
+              })}
+            </g>
+          </>;
         })()}
 
         {/* Converging '?' Meteor Burst for Intro / Outro (all trails converge directly into the star flare) */}
@@ -559,7 +528,9 @@ export const StarTrailRace: React.FC<{
               x={14}
               y={170}
               fill="#F87171"
-              fontSize={isVertical ? 32 : 30}
+              textLength={Math.min(384, measure(prevKf.event_label || '-17%', 32, 900))}
+              lengthAdjust="spacingAndGlyphs"
+              fontSize={32}
               fontWeight={900}
               opacity={stockDropProgress}
             >
@@ -585,7 +556,9 @@ export const StarTrailRace: React.FC<{
       <div
         style={{
           position: 'absolute',
-          top: isVertical ? 84 : 52,
+          top: isVertical ? 144 : 52,
+          maxWidth: isVertical ? 890 : 640,
+          overflowWrap: 'anywhere',
           left: isVertical ? 54 : 68,
           display: 'flex',
           flexDirection: 'column',
@@ -616,7 +589,8 @@ export const StarTrailRace: React.FC<{
         </div>
         <div
           style={{
-            fontSize: isVertical ? 46 : 42,
+            fontSize: Math.min(isVertical ? 46 : 42, Math.floor(46 * (isVertical ? 864 : 625) /
+              Math.max(1, measure(leaderEntity?.name || '', 46, 900)))),
             fontWeight: 900,
             color: leaderEntity?.color || '#38BDF8',
             textShadow: `0 0 24px ${leaderEntity?.color || '#38BDF8'}88`,
@@ -647,7 +621,7 @@ export const StarTrailRace: React.FC<{
         <div
           style={{
             position: 'absolute',
-            bottom: isVertical ? 360 : 165,
+            bottom: isVertical ? 428 : 174,
             left: 0,
             right: 0,
             display: 'flex',

@@ -19,6 +19,15 @@ export function alignWords(words: WordTimestamp[], narration: string): Caption[]
     const first = words[i];
     let text = first.word.trim();
     if (!text) continue;
+    if (/^[,.;:!?…]+$/u.test(text)) {
+      const previous = result[result.length - 1];
+      if (previous) {
+        if (!previous.text.endsWith(text)) previous.text += text;
+        previous.endMs = Math.max(previous.endMs, first.end_ms);
+      }
+      if (tokens[cursor] === text) cursor++;
+      continue;
+    }
     let spoken = normalize(text);
     for (let j = i; j < Math.min(i + 5, words.length) && spoken; j++) {
       if (j > i) spoken += normalize(words[j].word);

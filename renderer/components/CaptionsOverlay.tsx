@@ -16,12 +16,12 @@ export const CaptionsOverlay: React.FC<Props> = ({ words, narration, aspectRatio
   const current = activeCaption(cues, frame * 1000 / fps);
   if (!current) return null;
   const portrait = aspectRatio === '9:16';
-  const maxWidth = width * (portrait ? 0.88 : 0.78);
+  const maxWidth = width * (portrait ? 0.81 : 0.78);
   const longest = Math.max(...current.cue.lines.map(line => line.map(w => w.text).join(' ').length));
   const fontSize = Math.min(portrait ? 42 : 34, (maxWidth - 64) / (longest * 0.66));
   return (
     <AbsoluteFill style={{
-      justifyContent: 'flex-end', alignItems: 'center', paddingBottom: portrait ? 145 : 54,
+      justifyContent: 'flex-end', alignItems: 'center', paddingBottom: portrait ? 264 : 54,
       pointerEvents: 'none',
     }}>
       <div style={{

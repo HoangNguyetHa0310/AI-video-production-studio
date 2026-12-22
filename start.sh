@@ -19,6 +19,9 @@ done
 if [[ ! -x "$SCRIPT_DIR/node_modules/.bin/remotion" ]]; then
   echo "Cảnh báo: thiếu Remotion. Chạy npm ci trong thư mục dự án." >&2
 fi
+if [[ -x "$SCRIPT_DIR/node_modules/.bin/esbuild" ]]; then
+  npm run --silent build:preview || echo "Chưa tạo được trình xem trước. Kiểm tra npm ci." >&2
+fi
 if [[ ! -f "$SCRIPT_DIR/.env" ]] && [[ -z "${NHUBCODE_API_KEY:-}" ]]; then
   echo "Cảnh báo: chưa thấy .env hoặc NHUBCODE_API_KEY; xem .env.example để cấu hình." >&2
 fi

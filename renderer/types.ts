@@ -90,6 +90,8 @@ export interface SceneContent {
 }
 
 export interface ShotProps {
+  voice_url?: string | null;
+  sfx_url?: string | null;
   shot_id: string;
   timing_hint: string;
   narration_vi: string;
@@ -129,7 +131,15 @@ export interface ShotProps {
   motion_graphic: MotionGraphicSpec;
 }
 
+export type CompositionStyle = {
+  font_family: string;
+  bg_color: string;
+  text_color: string;
+  accent_color: string;
+};
+
 export interface DocumentaryCompositionProps {
+  style?: CompositionStyle | null;
   projectId: string;
   title: string;
   subtitle_en: string;

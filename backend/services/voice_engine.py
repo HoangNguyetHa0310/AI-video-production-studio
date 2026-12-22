@@ -9,7 +9,7 @@ from pathlib import Path
 import edge_tts
 
 from backend.models import Shot, WordTimestamp
-from backend.config import FFMPEG_BIN, FFPROBE_BIN, RENDERER_DIR
+from backend.config import ROOT_DIR, FFMPEG_BIN, FFPROBE_BIN, RENDERER_DIR
 
 SUPPORTED_LANGUAGES = [
     {"code": "vi", "label": "Tiếng Việt (Vietnamese)", "default_voice": "vi-VN-NamMinhNeural"},
@@ -89,13 +89,43 @@ AVAILABLE_VOICES = [
 ]
 
 
+_KOKORO = ROOT_DIR / "output" / "kokoro"
+_KOKORO_PYTHON = _KOKORO / "venv" / "bin" / "python"
+_KOKORO_LOCK = asyncio.Lock()
+AVAILABLE_VOICES.extend([
+    {"id": "kokoro:am_michael", "label": "Michael (US · Kokoro offline)", "language": "en", "provider": "kokoro"},
+    {"id": "kokoro:bm_george", "label": "George (UK · Kokoro offline)", "language": "en", "provider": "kokoro"},
+])
+
+
+def _kokoro_ready() -> bool:
+    return all(p.is_file() for p in (_KOKORO_PYTHON, _KOKORO / "kokoro-v1.0.int8.onnx", _KOKORO / "voices-v1.0.bin"))
+
+
+def _synthesize_kokoro(text: str, output: Path, voice: str) -> tuple[float, list[WordTimestamp]]:
+    if not _kokoro_ready():
+        raise RuntimeError("Thiếu môi trường Kokoro hoặc tệp giọng. Xem hướng dẫn Kokoro trong README.")
+    wav = output.with_suffix(".kokoro.wav")
+    try:
+        subprocess.run([str(_KOKORO_PYTHON), str(Path(__file__).with_name("kokoro_local.py")),
+                        voice.split(":")[1], str(wav)], input=text, text=True,
+                       capture_output=True, check=True, timeout=180)
+        subprocess.run([FFMPEG_BIN, "-y", "-i", str(wav), "-q:a", "2", str(output)],
+                       capture_output=True, check=True, timeout=60)
+    finally:
+        wav.unlink(missing_ok=True)
+    length = get_audio_duration_sec(output)
+    words = _try_mlx_whisper_words(output, "en") or _fallback_proportional_words(text, length)
+    return length, words
+
+
 def get_available_voices() -> list[dict]:
     """Return voices with live local-provider availability flags."""
     vieneu_ok = _is_vieneu_available()
     result = []
     for v in AVAILABLE_VOICES:
         item = dict(v)
-        item["available"] = True if v.get("provider") != "vieneu" else vieneu_ok
+        item["available"] = {"vieneu": vieneu_ok, "kokoro": _kokoro_ready()}.get(v.get("provider"), True)
         result.append(item)
     return result
 
@@ -133,17 +163,19 @@ def _fallback_proportional_words(text: str, duration_sec: float, offset_ms: int 
     if not words:
         return []
     total_chars = sum(len(w) + 1 for w in words)
-    usable_ms = max(400, int(duration_sec * 1000))
+    usable_ms = max(len(words), round(duration_sec * 1000))
+    chars = 0
     cur = offset_ms
     result: list[WordTimestamp] = []
     for w in words:
-        span = max(80, int(usable_ms * ((len(w) + 1) / total_chars)))
-        result.append(WordTimestamp(word=w, start_ms=cur, end_ms=cur + span))
-        cur += span
+        chars += len(w) + 1
+        end = offset_ms + round(usable_ms * chars / total_chars)
+        result.append(WordTimestamp(word=w, start_ms=cur, end_ms=end, source="estimated"))
+        cur = end
     return result
 
 
-def _try_mlx_whisper_words(audio_path: Path) -> list[WordTimestamp]:
+def _try_mlx_whisper_words(audio_path: Path, language: str = "en") -> list[WordTimestamp]:
     """Optionally refine timing with mlx-whisper when installed on Apple Silicon.
 
     This is deliberately optional: the existing Edge WordBoundary path remains
@@ -159,7 +191,7 @@ def _try_mlx_whisper_words(audio_path: Path) -> list[WordTimestamp]:
             str(audio_path),
             path_or_hf_repo=model,
             word_timestamps=True,
-            language="en",
+            language=language,
         )
         words: list[WordTimestamp] = []
         for segment in result.get("segments", []):
@@ -168,7 +200,7 @@ def _try_mlx_whisper_words(audio_path: Path) -> list[WordTimestamp]:
                 if word:
                     words.append(
                         WordTimestamp(
-                            word=word,
+                            word=word, source="mlx_whisper",
                             start_ms=int(float(item.get("start", 0.0)) * 1000) + 250,
                             end_ms=int(float(item.get("end", 0.0)) * 1000) + 250,
                         )
@@ -213,7 +245,7 @@ def _synthesize_with_vieneu(text: str, out_audio_path: Path, voice_id: str = "vi
     )
     wav_path.unlink(missing_ok=True)
     vo_dur = get_audio_duration_sec(out_audio_path)
-    words = _try_mlx_whisper_words(out_audio_path) or _fallback_proportional_words(text, vo_dur, offset_ms=250)
+    words = _try_mlx_whisper_words(out_audio_path, "vi") or _fallback_proportional_words(text, vo_dur, offset_ms=250)
     return vo_dur, words
 
 
@@ -229,8 +261,13 @@ async def synthesize_voiceover_for_shot(
     """
     out_audio_path.parent.mkdir(parents=True, exist_ok=True)
     voice_cfg = next((v for v in AVAILABLE_VOICES if v["id"] == voice_id), AVAILABLE_VOICES[0])
+    if voice_id.startswith("kokoro:") and voice_cfg["id"] != voice_id:
+        raise ValueError("Giọng Kokoro không hợp lệ.")
     tts_text = _normalize_tts_text(text)
 
+    if voice_cfg.get("provider") == "kokoro":
+        async with _KOKORO_LOCK:
+            return await asyncio.to_thread(_synthesize_kokoro, tts_text, out_audio_path, voice_id)
     if voice_cfg.get("provider") == "vieneu":
         if _is_vieneu_available():
             try:
@@ -267,7 +304,7 @@ async def synthesize_voiceover_for_shot(
                         if word_txt:
                             words.append(
                                 WordTimestamp(
-                                    word=word_txt,
+                                    word=word_txt, source="edge",
                                     start_ms=start_ms,
                                     end_ms=start_ms + dur_ms,
                                 )
@@ -278,7 +315,7 @@ async def synthesize_voiceover_for_shot(
 
                 out_audio_path.write_bytes(bytes(audio_bytes))
                 vo_dur = get_audio_duration_sec(out_audio_path)
-                refined = _try_mlx_whisper_words(out_audio_path)
+                refined = await asyncio.to_thread(_try_mlx_whisper_words, out_audio_path, voice_cfg["language"])
                 if refined:
                     words = refined
                 if not words:
@@ -300,6 +337,11 @@ async def synthesize_voiceover_for_shot(
             return await asyncio.to_thread(_synthesize_with_vieneu, tts_text, out_audio_path, "vieneu:default")
         except Exception as fallback_exc:
             last_exc = fallback_exc
+
+    if voice_cfg.get("language") == "en" and _kokoro_ready():
+        fallback = "kokoro:bm_george" if voice_cfg["id"].startswith("en-GB") else "kokoro:am_michael"
+        async with _KOKORO_LOCK:
+            return await asyncio.to_thread(_synthesize_kokoro, tts_text, out_audio_path, fallback)
 
     raise RuntimeError(
         f"Đã tự động thử lại {max_attempts} lần nhưng edge-tts vẫn lỗi ({last_exc}). "

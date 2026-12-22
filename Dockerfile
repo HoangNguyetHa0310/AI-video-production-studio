@@ -25,6 +25,7 @@ RUN pip install --no-cache-dir uv \
     && uv sync --frozen --no-install-project
 
 COPY . .
+RUN npm run build:preview
 RUN useradd --create-home --uid 10001 app \
     && mkdir -p /app/projects \
     && chown -R app:app /app

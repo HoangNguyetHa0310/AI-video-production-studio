@@ -30,7 +30,11 @@ class DataRaceEntity(BaseModel):
 
 
 class DataRaceKeyframe(BaseModel):
-    at_sec: float = Field(ge=0.0)
+    at_sec: float = Field(ge=0.0, allow_inf_nan=False)
+    source_sec: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    source: str = ""
+    sources: dict[str, str] = Field(default_factory=dict)
+    unit: str = ""
     date_label: str = ""
     period_label: str = ""
     scores: dict[str, float] = Field(default_factory=dict)
@@ -54,6 +58,7 @@ class WordTimestamp(BaseModel):
     word: str
     start_ms: int
     end_ms: int
+    source: str = ""
 
 
 class MotionGraphicSpec(BaseModel):
@@ -101,7 +106,7 @@ class VisualBeat(BaseModel):
 class SubShot(BaseModel):
     """A timed visual beat/cut inside a parent shot, aligned to narration words."""
 
-    sub_shot_id: str
+    sub_shot_id: str = Field(pattern=r"^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$", max_length=100)
     start_sec: float = 0.0
     end_sec: float = 4.0
     visual_focus: str = ""
@@ -134,7 +139,32 @@ class StylePreset(BaseModel):
     style_bible_suffix: str = ""
     source_video: str = ""
     locked: bool = True
+    measurements: dict[str, float] = Field(default_factory=dict)
     created_at: str = ""
+
+
+ShotCamera = Literal[
+    "shake_push_in",
+    "split_pan_down_up",
+    "topdown_zoom_out",
+    "closeup_pan",
+    "birdseye_descend",
+    "orbital_dissolve",
+    "macro_tilt",
+    "establishing_pan_right",
+    "slow_zoom_in",
+]
+
+
+ShotAtmosphere = Literal[
+    "explosion_fire",
+    "underwater_abyss",
+    "dawn_glare",
+    "ocean_sharks",
+    "sunny_ocean",
+    "dust_motes",
+    "none",
+]
 
 
 class Shot(BaseModel):
@@ -148,26 +178,8 @@ class Shot(BaseModel):
     scene_content: SceneContent = Field(default_factory=SceneContent)
     review_notes: list[str] = Field(default_factory=list)
     art_prompt_en: str = ""
-    atmosphere_vfx: Literal[
-        "explosion_fire",
-        "underwater_abyss",
-        "dawn_glare",
-        "ocean_sharks",
-        "sunny_ocean",
-        "dust_motes",
-        "none",
-    ] = "none"
-    camera_motion: Literal[
-        "shake_push_in",
-        "split_pan_down_up",
-        "topdown_zoom_out",
-        "closeup_pan",
-        "birdseye_descend",
-        "orbital_dissolve",
-        "macro_tilt",
-        "establishing_pan_right",
-        "slow_zoom_in",
-    ] = "slow_zoom_in"
+    atmosphere_vfx: ShotAtmosphere = "none"
+    camera_motion: ShotCamera = "slow_zoom_in"
     camera_description_vi: str = ""
     sfx_description_vi: str = ""
     sfx_tags: list[str] = Field(default_factory=list)
@@ -219,9 +231,13 @@ class Project(BaseModel):
     voice_id: str = "en-US-ChristopherNeural"
     visual_style: str = "dark_historical_2d"
     style_preset_id: str = ""
+    style_snapshot: StylePreset | None = None
+    continuity: str = ""
+    duration_adjusted: bool = False
+    qa_events: list[dict] = Field(default_factory=list)
     target_duration_sec: Optional[int] = None
     thumbnail_url: Optional[str] = None
-    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d"] = "auto"
+    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d", "mflux"] = "auto"
     subtitles_enabled: bool = True
     status: Literal[
         "created",
@@ -259,7 +275,7 @@ class CreateProjectRequest(BaseModel):
     visual_style: str = "dark_historical_2d"
     style_preset_id: str = ""
     target_duration_sec: Optional[int] = Field(default=None, ge=30, le=1800)
-    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d"] = "auto"
+    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d", "mflux"] = "auto"
     subtitles_enabled: bool = True
     auto_run_full_pipeline: bool = True
 
@@ -271,8 +287,8 @@ class UpdateShotRequest(BaseModel):
     shot_type: Optional[Literal["2d_cinematic", "motion_graphic"]] = None
     scene_template: SceneTemplate | None = None
     scene_content: SceneContent | None = None
-    camera_motion: Optional[str] = None
-    atmosphere_vfx: Optional[str] = None
+    camera_motion: ShotCamera | None = None
+    atmosphere_vfx: ShotAtmosphere | None = None
     sfx_tags: Optional[list[str]] = None
 
 

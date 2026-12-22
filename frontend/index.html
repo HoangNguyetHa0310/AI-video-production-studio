@@ -130,6 +130,10 @@
               <span id="inputHint">Nhập chủ đề và thời lượng mong muốn — Đạo diễn AI tự chia cảnh &amp; SubShot</span>
               <span id="inputCount">0 ký tự</span>
             </div>
+            <details id="raceTableHint" class="advanced" hidden>
+              <summary>Dùng bảng điểm của bạn</summary>
+              <p class="shot-meta">Dán bảng CSV hoặc bảng tính vào cuối phần ý tưởng. Dòng đầu là <code>date,entity,score,unit,source</code>. Mỗi ngày cần ít nhất hai đối thủ, điểm từ 0 đến 100 và cùng đơn vị. Studio giữ thứ tự ngày đã dán và đánh dấu mốc thiếu nguồn.</p>
+            </details>
             <p class="field-feedback" id="productionError" role="alert" hidden></p>
 
             <details class="reference-panel" id="referencePanel">
@@ -212,9 +216,10 @@
               <summary>Tùy chọn nâng cao <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
               <label class="field" for="providerSelect">Chế độ tạo hình
                 <select id="providerSelect" name="provider">
-                  <option value="auto">Tự động tốt nhất (Gemini → OpenAI → SVG)</option>
+                  <option value="auto">Tự động (Gemini → OpenAI → fal → MFLUX → SVG)</option>
                   <option value="gemini">Ưu tiên Gemini Native Image</option>
                   <option value="openai">Ưu tiên OpenAI (gpt-image-1)</option>
+                  <option value="mflux">Chỉ tạo ảnh trên Mac · MFLUX</option>
                   <option value="svg_2d">Vector 2D bằng Claude API</option>
                 </select>
               </label>
@@ -274,7 +279,12 @@
             <section class="panel viewport-panel" aria-labelledby="previewTitle">
               <div class="panel-header">
                 <h2 id="previewTitle">Màn hình xem trước</h2>
+                <button type="button" class="button button-small button-soft" id="previewLive" aria-pressed="false">Xem bản nháp</button>
                 <div id="previewFormats" class="button-row" hidden></div>
+              </div>
+              <div id="livePanel" hidden>
+                <div id="livePlayer"></div>
+                <p class="shot-meta">Bản nháp có lời đọc và hiệu ứng âm thanh. Nhạc nền và hòa âm hoàn chỉnh có trong MP4.</p>
               </div>
               <div id="videoContainer" class="video-player"></div>
               <div id="downloadBar" class="download-bar button-row" hidden></div>

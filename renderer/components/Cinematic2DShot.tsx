@@ -11,6 +11,8 @@ import {
   type ResolvedFraming,
 } from '../camera';
 
+const media = (path: string) => path.startsWith('/media/') ? path : staticFile(path);
+
 interface Props {
   shot: ShotProps;
   aspectRatio: '16:9' | '9:16';
@@ -35,11 +37,14 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
   const durationInFrames = Math.round(durationSec * fps);
   const progress = Math.min(1, frame / (durationSec * fps));
 
+  const active = shot.sub_shots?.find(s => frame/fps >= s.start_sec && frame/fps < s.end_sec);
+  const motion = active?.camera_motion || shot.camera_motion;
+  const local = motion !== shot.camera_motion && active;
   const path = React.useMemo(
-    () => buildCameraPath(shot.camera_motion, shot.beats, durationSec, shot.limit_zoom),
-    [shot.camera_motion, shot.beats, durationSec, shot.limit_zoom],
+    () => buildCameraPath(motion, local ? undefined : shot.beats, local ? local.end_sec - local.start_sec : durationSec, shot.limit_zoom),
+    [motion, local, shot.beats, durationSec, shot.limit_zoom],
   );
-  const key = sampleCamera(path, progress);
+  const key = sampleCamera(path, local ? (frame/fps - local.start_sec) / (local.end_sec - local.start_sec) : progress);
   const camera: ResolvedFraming = {
     scale: key.scale,
     x: key.x * width,
@@ -71,7 +76,7 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
       const elapsedInSub = Math.max(0, currentSec - currentSub.start_sec);
       if (elapsedInSub < 0.35) {
         prevAsset = subShots[activeIdx - 1].asset_rel_path || shot.asset_rel_path;
-        crossFadeOpacity = interpolate(elapsedInSub, [0, 0.35], [0, 1], {
+        crossFadeOpacity = prevAsset === activeAsset ? 1 : interpolate(elapsedInSub, [0, 0.35], [0, 1], {
           extrapolateLeft: 'clamp',
           extrapolateRight: 'clamp',
         });
@@ -102,7 +107,7 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
       >
         {prevAsset && prevAsset !== activeAsset && (
           <Img
-            src={staticFile(prevAsset)}
+            src={media(prevAsset)}
             style={{
               position: 'absolute',
               inset: 0,
@@ -114,7 +119,7 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
         )}
         {activeAsset ? (
           <Img
-            src={staticFile(activeAsset)}
+            src={media(activeAsset)}
             style={{
               width: '100%',
               height: '100%',
@@ -130,7 +135,7 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
           />
         )}
         {shot.hero_rel_path && frame < 4.85 * fps && (
-          <OffthreadVideo muted src={staticFile(shot.hero_rel_path)} style={{
+          <OffthreadVideo muted src={media(shot.hero_rel_path)} style={{
             position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover',
             opacity: interpolate(frame / fps, [4.25, 4.85], [1, 0], { extrapolateLeft: 'clamp' }),
           }} />

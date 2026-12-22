@@ -1,17 +1,18 @@
 import React from 'react';
 import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
-import { MotionGraphicSpec } from '../types';
+import { CompositionStyle, MotionGraphicSpec } from '../types';
 
 export const ExplainerCardShot: React.FC<{
   spec: MotionGraphicSpec;
+  style?: CompositionStyle | null;
   aspectRatio: '16:9' | '9:16';
-}> = ({ spec, aspectRatio }) => {
+}> = ({ spec, style, aspectRatio }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const isVertical = aspectRatio === '9:16';
 
-  const bg = spec.bg_color || '#F8FAFC';
-  const accent = spec.accent_color || '#2563EB';
+  const bg = spec.bg_color || style?.bg_color || '#F8FAFC';
+  const accent = spec.accent_color || style?.accent_color || '#2563EB';
   const isDark = bg.toLowerCase().startsWith('#0') || bg.toLowerCase().startsWith('#1');
   const cardBg = isDark ? 'rgba(15, 23, 42, 0.92)' : '#FFFFFF';
   const ink = isDark ? '#F8FAFC' : '#0F172A';
@@ -30,7 +31,7 @@ export const ExplainerCardShot: React.FC<{
         justifyContent: 'center',
         alignItems: 'center',
         padding: isVertical ? '96px 56px' : '72px 120px',
-        fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, sans-serif',
+        fontFamily: style?.font_family || 'Inter, -apple-system, BlinkMacSystemFont, sans-serif',
       }}
     >
       <div

@@ -17,6 +17,7 @@ from PIL import Image
 
 from backend.config import FFMPEG_BIN, FFPROBE_BIN, STYLE_PRESETS_DIR, VIDEO_TEMPLATE_DIR
 from backend.models import StylePreset
+from backend.services.reference_features import classify_reference, inspect_reference
 
 _VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}
 
@@ -256,11 +257,13 @@ def extract_style_preset_from_video(video_path: Path, name: str = "") -> StylePr
 
     preset_name = name.strip() or f"Style từ {video_path.stem}"
     preset_id = _slugify(preset_name)
-    visual_mode = "motion_graphic_ui" if is_light else "2d_documentary"
-    camera_style = "spring_ui" if is_light else "cinematic_parallax"
-    music_mood = "tech_explainer" if is_light else "dark_documentary"
-    min_cut = 1.8 if is_light else 2.5
-    max_cut = 5.0 if is_light else 7.5
+    metrics = inspect_reference(video_path, media["duration_sec"], media["width"], media["height"])
+    visual_mode, confident = classify_reference(metrics)
+    camera_style = "spring_ui" if confident else "hybrid"
+    music_mood = "upbeat" if visual_mode == "data_race" else "tech_explainer" if is_light else "dark_documentary"
+    beat = metrics["beat_sec"] or (3 if confident else 5)
+    min_cut = round(max(1.2, min(beat * .6, 3.0)), 2)
+    max_cut = round(max(3.0, min(beat * 1.65, 8.0)), 2)
 
     style_bible = (
         f"Reference-matched {visual_mode} style from {video_path.name}: "
@@ -289,6 +292,7 @@ def extract_style_preset_from_video(video_path: Path, name: str = "") -> StylePr
         trim_silence=True,
         style_bible_suffix=style_bible,
         source_video=video_path.name,
-        locked=True,
+        locked=confident,
+        measurements=metrics,
         created_at=datetime.now(timezone.utc).isoformat(),
     )
