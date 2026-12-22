@@ -26,8 +26,18 @@ Tiêu chí chất lượng bắt buộc:
 | **v5** | [implementation_plan_v5.md](./implementation_plan_v5.md) | **Đã triển khai (chờ user cài optional `mflux`/`vieneu`)** | `v5` | Tích hợp `mflux` (FLUX.1-schnell 4-bit MLX local) vào `visual_engine.py`; thêm **chọn ngôn ngữ video linh hoạt** (`vi`/`en`, mở rộng dễ dàng) từ UI xuống `llm_director.py`, `pipeline.py`, `voice_engine.py` và SRT/captions; thêm tùy chọn **30s (Test)** trên UI (`2–4` cảnh); tích hợp provider **`VieNeu-TTS`** local 48kHz (`vieneu:default`, không lỗi `1006`) + tuần tự hóa/retry 3 lần `edge-tts`; khóa 100% preset `star_trail_race` không chèn SVG rời rạc; nâng cấp `StarTrailRace.tsx` với **fractional ranking interpolation**, **đường cong Bezier vượt ngôi**, **Intro/Outro hội tụ `?`**, **camera zoom động** và **avoid label overlap**; thêm nút **`↻ Thử lại`** và toast báo lỗi trên UI; tắt cảnh báo sai `NO.1 LEADER`. |
 | **v5.1** | Hotfix đồng bộ & độ mượt `StarTrailRace` | **Đã triển khai & kiểm chứng render 1080p** | `0759b31` | Fix dứt điểm 2 cảnh báo giả trong `visual_review.py` (chuẩn hóa số bỏ số 0 đầu `03`=`3` và bổ sung từ HUD/câu hỏi tiếng Việt); căn `keyframes` của `StarTrailRace` bám theo `word_timestamps` thực tế trong `pipeline.py`; đại tu độ mượt `StarTrailRace.tsx` & `StarTrailBackdrop3D.tsx` (gỡ vòng 3D torus thô & lưới sàn 3D, đổi sao vuông sang sao tròn mịn, thay thứ hạng nguyên bằng soft-rank sigmoid liên tục, thêm bộ đếm ngày liên tục `DD.MM.YYYY`, camera zoom có easing mượt và nới khoảng cách chống chồng chữ). Đã render kiểm chứng `output/star_trail_race_v6_check.mp4`. |
 | **v5.2** | Tối ưu UI Neutral Dark, Upload mẫu, Xóa dự án & Fix `9:16` | **Đã triển khai** | `f2d9f43` | Nâng cấp giao diện sang hệ màu **Neutral Dark (Linear/Geist/OpenCut + Radix)**, sửa lỗi nút `Cài đặt API` đè lên danh sách dự án bằng cuộn độc lập trong sidebar; thêm API `POST /api/templates/upload` & nút **Tải lên** ngay mục *Video mẫu*; thêm API `DELETE /api/projects/{id}` & nút xóa từng dự án; sửa lỗi bấm **Xuất 9:16** vẫn giữ khung ngang `16:9` (lưu `proj.aspect_ratio` ở backend + chuyển `state.previewRatio` và khung phát dọc `.is-vertical` ở frontend). |
+| **v6** | [Kế hoạch và khảo sát](./implementation_plan_v6.md) | **Đã triển khai phần chính, còn kiểm chứng thực tế** | `9d89ee8` | Đồng bộ giọng, mốc đua và SFX. Giữ cảnh con, nhận diện mẫu, sửa lời theo ngôn ngữ, duyệt trực tiếp và quét toàn phim. |
 
-**[Đề xuất v6 và kết quả khảo sát ngày 21/12/2026](./implementation_plan_v6.md)** — Chưa triển khai. Trên bản Git sạch `f2d9f43`, 46 bài kiểm tra Python đạt nhưng bước tạo SFX lỗi số đối số. Đã tái hiện lỗi đọc `WordTimestamp.start`, mất prompt cảnh con, nhận sai kiểu dựng của mẫu đua và bỏ sót đoạn đen cuối video. Ưu tiên kiểm thử từ kịch bản đến tài nguyên trên bản Git sạch, sau đó kiểm tra bố cục và nhịp trên khung hình thực.
+### Kiểm chứng v6 ngày 22/12/2026
+
+- **Bản sạch.** Xuất cây Git sang thư mục riêng. Chạy `uv sync --locked --no-install-project`, `npm ci`, 58/58 bài Python, 10/10 bài renderer, `npx tsc --noEmit`, `node --check frontend/app.js`, `bash -n start.sh` và `npm run build:preview`. Dựng một cảnh đua 4,30 giây dọc bằng Chrome, TTS giả lập và SFX thật, có thu lại. Đủ 129 khung, âm thanh, SRT và bìa 1280 × 720. Studio yêu cầu duyệt vì điểm minh họa thiếu nguồn.
+- **Trên máy làm việc.** Đổi tên tệp đầu vào khi thử. Hai video mẫu lần lượt đề xuất thẻ giao diện và đua dữ liệu. Hai bản đi bộ, một bản radar dọc và một đoạn đối chứng khác đều trả về `hybrid` chưa khóa. Đây là thử nghiệm trên sáu tệp. Chưa có số đo độ chính xác tổng quát.
+- **Bố cục.** Dùng bản sao props của phim dài 181,84 giây, dựng lại các khung 560, 2915, 3755 và hai phía cách 6 khung. Ở ba khung chính, phụ đề hết dấu phẩy đứng riêng, nhãn tránh biểu đồ và nằm trong mép ảnh. Kiểm thử hình chữ nhật với 2, 6 và 16 đối thủ. Nhãn phụ có thể ẩn nếu không đủ chỗ.
+- **Luồng chỉnh sửa.** Playwright trên localhost tách biệt xác nhận mặc định 9:16, giữ lựa chọn 16:9 khi nạp lại danh sách mẫu, sửa lời tiếng Việt rồi tải lại, khóa ô sửa, mở Player và tua theo timeline hoặc QA. Bản nháp dùng voice và SFX, bản hòa âm đầy đủ ở MP4.
+- **Ý tưởng mục tiêu 30 giây.** Kịch bản thử bốn cảnh được mô phỏng. Kokoro Michael, SFX, FFmpeg và Remotion chạy thật. Lần đầu 25,79 giây có cảnh báo. Sau khi thêm khoảng nghỉ giới hạn cho ý tưởng ngắn, cả hai bản xuất dài 27,85 giây, sai lệch 7,2%. Thu lại một câu mất khoảng 1,1 giây. Tổng thời gian máy khoảng 119 giây cho tạo tài nguyên, thu lại và xuất hai tỷ lệ. QA kỹ thuật đạt. Nhãn chưa khớp lời vẫn cần duyệt. Kết quả riêng trên máy ở `output/review-v6/`.
+- **Sáu cột.** Với Six Minutes Ahead, mô phỏng LLM và ảnh minh họa, dùng Kokoro George thật. Giữ 10 mã, 10 lời Anh và 10 chương. Lời cùng khoảng nghỉ dài 62,54 giây so với 90 giây dự kiến. Đã tạo lại ảnh 1.7 và dựng ảnh xem trước 1.2. Chưa nghiệm thu liên tục tạo hình 1.7–1.8 hay cảnh giải cứu USS 1.6 bằng ảnh thật.
+- **Mô hình.** Đã thử cả hai giọng Kokoro và một đoạn VieNeu ngoại tuyến dài 3,52 giây. Môi trường Kokoro tùy chọn nằm trong `output/kokoro/`, xem [README](../README.md). Chỉ phát hiện CLI MFLUX và bộ trọng số chưa đủ. Một lần kiểm thử ban đầu đã bắt đầu tải trọng số và được dừng. Lệnh tạo ảnh hiện chạy với `HF_HUB_OFFLINE=1` và kiểm tra cache trước.
+
 
 ---
 
@@ -54,6 +64,9 @@ Tiêu chí chất lượng bắt buộc:
    - *Hậu quả:* `imagen-3.0-generate-002` và `dall-e-3` trả `404/400`; khóa Gemini Free Tier có `limit: 0` cho model ảnh và khóa OpenAI chưa nạp credit trả `429 insufficient_quota`, khiến pipeline âm thầm rơi về SVG thô mà không giải thích rõ.
    - *Quy tắc mới:* Dùng **Gemini Native Image** (`gemini-3.1-flash-image` → `gemini-3-pro-image`) và **OpenAI `gpt-image-1` / `gpt-image-1-mini`**, có Circuit-Breaker khi gặp `429 quota` và hiển thị cảnh báo rõ nguyên nhân billing/credit trên giao diện; tận dụng `gemini-3-flash-preview` (chạy tốt ở Free Tier) cho Vision Self-QA.
 
+8. **Bài học v6.** Một tệp SFX sửa dở trên máy từng che lỗi chữ ký hàm trong Git. Luôn thử trên cây Git sạch với WAV thật. Tách thời gian nguồn và thời gian sau TTS, đổi mili giây đúng một lần. Giả lập nguồn ảnh trong kiểm thử ngoại tuyến. Phân biệt có CLI, có trọng số và đã sinh ảnh.
+9. **Bài học QA.** Sáu ảnh đầu bỏ sót đoạn đen ở giây 16 trong phim 24 giây. Kiểm tra toàn bộ luồng hình, lưu giây lỗi và mã cảnh. Điểm Vision chỉ có nghĩa khi tác vụ thực sự chạy. Kiểm tra đạt kỹ thuật vẫn có thể cần người duyệt nội dung.
+
 ---
 
 ## 4. Lưu ý kỹ thuật & Kiểm tra khi chuyển sang máy mới
@@ -74,11 +87,9 @@ Tiêu chí chất lượng bắt buộc:
 
 ---
 
-## 5. Việc chưa kiểm chứng online & Đề xuất cho v5 tiếp theo
-- **Cần chủ dự án kích hoạt để bật tạo ảnh raster chất lượng cao (không cần sửa code):**
-  1. Bật Pay-as-you-go billing cho `GEMINI_API_KEY` tại Google AI Studio (`aistudio.google.com/rate-limit`) **hoặc** nạp credit cho `OPENAI_API_KEY` tại OpenAI Platform (`platform.openai.com/settings/organization/billing`). Ngay khi 1 trong 2 có quota, chế độ `auto` sẽ tự động sinh ảnh 2D điện ảnh sắc nét thay cho SVG dự phòng.
-  2. Chạy `./start.sh`, thử nghiệm nút **Xem 1 Frame**, **Chạy Vision QA**, và nhập thử 2–3 bản nhạc CC-BY từ Openverse vào `music_library/` (qua `/api/openverse/audio` & `/api/openverse/import-audio`).
-- **Hướng tối ưu cho `implementation_plan_v5.md`:**
-  - Tăng cỡ chữ nhãn mô hình & khoảng cách chống chồng chữ trên `StarTrailRace.tsx` (theo đúng phát hiện từ Live Vision Self-QA `gemini-3-flash-preview`).
-  - Thêm giao diện trình duyệt tìm & nhập nhạc Openverse trực tiếp ngay trong cột trái Web Studio.
-  - Bổ sung SFX tự động đồng bộ đúng mốc `micro_events` của `StarTrailRace` (tiếng ping/whoosh khi đổi ngôi, tiếng impact khi sụt giảm).
+## 5. Phần còn lại sau v6
+
+- Đo thêm mẫu mới, thử gợi ý hai đoạn xem trước khi thiếu căn cứ, so sánh nhịp và chuyển động với mẫu gốc. Cấu hình hiện lưu phông yêu cầu, chưa xác nhận phông thực tải ở mọi máy.
+- Thử LLM, Vision, nguồn ảnh trực tuyến, MFLUX đủ trọng số và âm nhạc có ghi công trên dự án thực. Chưa đo sai số MLX Whisper tại 20 mốc mỗi ngôn ngữ hoặc nghe so sánh ẩn tên với Edge. Chưa xác minh dữ liệu lịch sử.
+- Thử một phiên dựng có người dùng thực hiện để đo mục tiêu sửa dưới 20 phút. Đo riêng thời gian người dùng và thời gian máy.
+- Tiếp tục xem xét giao diện tìm và nhập nhạc Openverse khi cần.

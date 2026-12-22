@@ -1,6 +1,8 @@
 # V6 · Từ video mẫu đến bản dựng có thể duyệt
 
-**Báo cáo khảo sát và kế hoạch đề xuất, 21/12/2026.** Mốc mã nguồn `f2d9f43` (v5.2). Chưa triển khai v6. Phạm vi gồm FastAPI, Studio, Remotion, hai video mẫu, một số bản xuất cục bộ và tài liệu kỹ thuật liên kết bên dưới.
+**Cập nhật 22/12/2026.** Đã triển khai phần chính trong `9d89ee8`. Xem [kết quả kiểm chứng và phần còn lại](./STATE.md). Các số liệu, vị trí dòng và nhận xét khảo sát bên dưới mô tả mã nguồn trước khi sửa.
+
+**Báo cáo khảo sát và kế hoạch đề xuất, 21/12/2026.** Mốc mã nguồn `f2d9f43` (v5.2). Phạm vi gồm FastAPI, Studio, Remotion, hai video mẫu, một số bản xuất cục bộ và tài liệu kỹ thuật liên kết bên dưới.
 
 **Khuyến nghị** — Giữ FastAPI, Remotion và FFmpeg. Việc đầu tiên là làm cho bản tải từ Git tạo được một cảnh có tiếng, sau đó bảo toàn ý đồ từng cảnh và kiểm tra toàn bộ bản xuất. Lợi ích dễ thấy nhất cho người dựng là chọn đúng mẫu ngay lần đầu, nhận ra nhãn bị khuất trước khi xuất và thu lại đúng câu vừa sửa.
 
