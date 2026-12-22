@@ -28,6 +28,12 @@ Tiêu chí chất lượng bắt buộc:
 | **v5.2** | Tối ưu UI Neutral Dark, Upload mẫu, Xóa dự án & Fix `9:16` | **Đã triển khai** | `f2d9f43` | Nâng cấp giao diện sang hệ màu **Neutral Dark (Linear/Geist/OpenCut + Radix)**, sửa lỗi nút `Cài đặt API` đè lên danh sách dự án bằng cuộn độc lập trong sidebar; thêm API `POST /api/templates/upload` & nút **Tải lên** ngay mục *Video mẫu*; thêm API `DELETE /api/projects/{id}` & nút xóa từng dự án; sửa lỗi bấm **Xuất 9:16** vẫn giữ khung ngang `16:9` (lưu `proj.aspect_ratio` ở backend + chuyển `state.previewRatio` và khung phát dọc `.is-vertical` ở frontend). |
 | **v6** | [Kế hoạch và khảo sát](./implementation_plan_v6.md) | **Đã triển khai phần chính, còn kiểm chứng thực tế** | `9d89ee8` | Đồng bộ giọng, mốc đua và SFX. Giữ cảnh con, nhận diện mẫu, sửa lời theo ngôn ngữ, duyệt trực tiếp và quét toàn phim. |
 | **v7** | [Đạo diễn cục bộ](./implementation_plan_v7.md) | **Đã triển khai và thử trên Mac** | `6785497` | Mặc định Ollama Qwen3 4B cho kịch bản, rút gọn lời và SVG. NHUBCODE chỉ hoạt động khi chọn rõ. Tách bảng sáu cột theo nhóm bốn cảnh và báo tiến độ khi nhận dữ liệu. |
+| **v8** | [Tránh khởi động trùng](./implementation_plan_v8.md) | **Đã kiểm tra trên Mac** | `89e2afe` | Kiểm tra cổng trước khi chạy Uvicorn. Khi Studio đang chạy, in đường dẫn rồi thoát thành công. Với dịch vụ khác, báo cổng bận và giữ nguyên tiến trình cũ. |
+
+### Kiểm chứng v8 ngày 22/12/2026
+
+- Đạt 69/69 kiểm thử Python, `bash -n start.sh` và kiểm tra diff. Trên cây Git sạch, khởi động Uvicorn thật ở cổng thử riêng rồi chạy lại lệnh. Lần thứ hai trả về đúng địa chỉ và giữ nguyên máy chủ đầu tiên. Thử lại trên cổng 8000 khi dự án đang tạo tài nguyên cũng giữ nguyên PID.
+- Uvicorn có thể chạy thủ tục khôi phục dự án trước khi báo cổng bận. Cần kiểm tra cổng trước khi nạp ứng dụng. Kiểm tra này áp dụng cho `./start.sh`, chưa ngăn hai lệnh khởi chạy cùng thời điểm hay hai máy chủ dùng chung thư mục dự án ở các cổng khác nhau.
 
 ### Kiểm chứng v7 ngày 22/12/2026
 
