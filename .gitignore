@@ -27,3 +27,7 @@ projects/
 
 # Remotion Player build
 frontend/preview.bundle.js
+
+frontend/ui.bundle.js
+frontend/ui.bundle.css
+frontend/ui-fonts/

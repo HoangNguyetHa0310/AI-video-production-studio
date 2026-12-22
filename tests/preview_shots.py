@@ -20,11 +20,15 @@ if __name__ == "__main__":
             id="ui-fixture", title="Kiểm tra nguồn hình", status="assets_ready",
             visual_notice="Chưa có khóa tạo ảnh. Dùng vector 2D.",
             shots=[
-                Shot(shot_id="1.5", narration_en="The street lights came on.",
+                Shot(shot_id="1.5", status="ready", narration_en="The street lights came on.",
                      review_notes=["Kiểm tra nguồn hình cảnh 1.5."], narration_vi="Những ngọn đèn đường bật sáng.", duration_sec=12,
                      beats=[VisualBeat(at_sec=4, framing="medium"),
                             VisualBeat(at_sec=8, framing="close", cut=False)]),
                 Shot(shot_id="1.6", shot_type="motion_graphic"),
             ],
+        ))
+        main.save_project(Project(
+            id="delete-fixture", title="Bản nháp <kiểm tra> & tên dự án rất dài trên màn hình điện thoại",
+            status="completed",
         ))
         uvicorn.run(main.app, host="127.0.0.1", port=18927)

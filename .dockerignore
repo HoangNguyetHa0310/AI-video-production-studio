@@ -18,3 +18,7 @@ projects/*/exports
 
 output/
 frontend/preview.bundle.js
+
+frontend/ui.bundle.js
+frontend/ui.bundle.css
+frontend/ui-fonts/

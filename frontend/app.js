@@ -18,6 +18,12 @@ const visualModeLabels = {
   '2d_documentary': '2D Documentary',
   hybrid: 'Hybrid',
 };
+const presetCopy = {
+  clean_explainer_ui: ['Giải thích trực quan', 'Dùng thẻ thông tin và từ khóa để diễn giải một chủ đề.'],
+  star_trail_race: ['Cuộc đua dữ liệu', 'So sánh điểm số và theo dõi thứ hạng thay đổi theo thời gian.'],
+  dark_documentary_2d: ['Phim tài liệu 2D', 'Kể chuyện qua tranh minh họa, chuyển động máy và đồ họa.'],
+};
+const presetName = preset => presetCopy[preset.id]?.[0] || preset.name;
 const busyStatuses = new Set(['created', 'parsing', 'generating_assets', 'rendering']);
 const state = {
   hasFal: false, projectId: '', project: null, projects: [], pollTimer: null,
@@ -49,12 +55,8 @@ function feedback(id, message, kind = '') {
   box.hidden = !message;
 }
 
-let toastTimer;
-function toast(message, kind = '') {
-  clearTimeout(toastTimer);
-  el('toast').dataset.kind = kind;
-  el('toast').textContent = message;
-  toastTimer = setTimeout(() => { el('toast').textContent = ''; }, 6000);
+function toast(message, kind = 'success') {
+  CineUI.notify(message, kind);
 }
 
 function escapeHtml(value) {
@@ -77,9 +79,9 @@ function icon(name) {
 function updateActivePresetBadge() {
   const badge = el('activePresetBadge');
   if (!badge) return;
-  const preset = state.stylePresets.find((p) => p.id === state.selectedPresetId);
+  const preset = state.projectId ? state.project?.style_snapshot : state.stylePresets.find(p => p.id === state.selectedPresetId);
   if (preset) {
-    badge.textContent = `Style: ${preset.name}`;
+    badge.textContent = presetName(preset);
     badge.hidden = false;
   } else {
     badge.hidden = true;
@@ -92,7 +94,7 @@ function renderTemplateVideos() {
   if (!list || !count) return;
   count.textContent = number.format(state.templateVideos.length);
   if (!state.templateVideos.length) {
-    list.innerHTML = '<p class="library-empty">Bỏ file .mp4 vào <code>video-template/</code> để giải phẫu phong cách.</p>';
+    list.innerHTML = '<p class="library-empty">Bỏ file .mp4 vào <code>video-template/</code> để phân tích phong cách.</p>';
     return;
   }
   list.innerHTML = state.templateVideos.map((item) => `
@@ -100,7 +102,7 @@ function renderTemplateVideos() {
       <span class="template-video-name">${escapeHtml(item.filename)}</span>
       <div class="template-video-meta">
         <span>${number.format(item.size_mb)} MB</span>
-        <button type="button" class="button button-small button-soft" data-extract="${escapeHtml(item.filename)}">Giải phẫu Style</button>
+        <button type="button" class="button button-small button-soft" data-extract="${escapeHtml(item.filename)}">Phân tích</button>
       </div>
     </div>`).join('');
 }
@@ -120,6 +122,7 @@ function renderStylePresets() {
     const modeLabel = preset.locked ? visualModeLabels[preset.visual_mode] || preset.visual_mode : 'Chưa khóa';
     return `
       <button type="button" class="preset-card" role="radio" aria-checked="${selected}" data-preset="${escapeHtml(preset.id)}">
+        <div class="preset-art" data-mode="${escapeHtml(preset.visual_mode)}" aria-hidden="true"><span></span>${icon('check')}</div>
         <div class="preset-card-top">
           <span class="preset-swatches" aria-hidden="true">
             <span class="swatch" style="background:${escapeHtml(preset.bg_color)}"></span>
@@ -128,14 +131,18 @@ function renderStylePresets() {
           </span>
           <span class="preset-mode-badge">${escapeHtml(modeLabel)}</span>
         </div>
-        <strong>${escapeHtml(preset.name)}</strong>
-        <p>${escapeHtml(preset.description || 'Preset phong cách đã khóa.')}</p>
+        <strong>${escapeHtml(presetName(preset))}</strong>
+        <p>${escapeHtml(presetCopy[preset.id]?.[1] || preset.description || 'Mẫu phong cách của bạn.')}</p>
         <div class="preset-card-foot">
           <span>Nhịp ${number.format(preset.min_cut_sec)}–${number.format(preset.max_cut_sec)}s</span>
-          <span>${escapeHtml(preset.aspect_ratio)} · ${escapeHtml(preset.music_mood)}</span>
+          <span>${escapeHtml(preset.aspect_ratio)}</span>
         </div>
       </button>`;
   }).join('');
+  const selected = grid.querySelector('[aria-checked="true"]');
+  if (selected && grid.scrollWidth > grid.clientWidth) {
+    grid.scrollLeft += selected.getBoundingClientRect().left - grid.getBoundingClientRect().left - 3;
+  }
   el('raceTableHint').hidden = !state.stylePresets.some(p => p.id === state.selectedPresetId && p.visual_mode === 'data_race');
   updateActivePresetBadge();
 }
@@ -168,7 +175,7 @@ async function refreshStylePresets() {
 async function extractPresetFromTemplate(filename, button) {
   button.disabled = true;
   const originalText = button.textContent;
-  button.textContent = 'Đang giải phẫu…';
+  button.textContent = 'Đang phân tích…';
   try {
     const preset = await api('/api/style-presets/extract', {
       method: 'POST',
@@ -178,6 +185,8 @@ async function extractPresetFromTemplate(filename, button) {
       'Mẫu chưa đủ rõ. Chọn kiểu dựng bên dưới hoặc tiếp tục với chế độ kết hợp.');
     await refreshStylePresets();
     selectPreset(preset.id);
+    if (state.projectId) location.hash = '';
+    if (compactScreen.matches) showSidebar(false);
   } catch (error) {
     toast(error.message, 'error');
   } finally {
@@ -194,14 +203,17 @@ function updateEditor() {
     ? 'Ví dụ: Video 3 phút phân tích 4 năm cạnh tranh AI (2022–2026) với 16 lần đổi ngôi số 1 giữa OpenAI, Anthropic, Google và DeepSeek...'
     : 'Dán kịch bản 6 cột hoặc văn bản thô từ Word, Google Docs hay Sheets…';
   el('inputHint').textContent = idea
-    ? 'Nhập chủ đề — Đạo diễn AI tự tính số cảnh & chia SubShot theo thời lượng mục tiêu'
+    ? 'Studio sẽ chia cảnh theo thời lượng bạn chọn.'
     : 'Kịch bản 6 cột hoặc văn bản thô';
   el('inputCount').textContent = `${number.format(el('rawInput').value.length)} ký tự`;
 }
 
-function loadRaceSample() {
+async function loadRaceSample() {
   const previous = el('rawInput').value;
-  if (previous.trim() && !confirm('Thay nội dung hiện tại bằng mẫu Cuộc đua AI (Star-Trail)?')) return;
+  if (previous.trim() && !await CineUI.ask({
+    title: 'Thay nội dung đang viết?', action: 'Dùng mẫu',
+    description: 'Nội dung trong ô nhập sẽ được thay bằng mẫu Cuộc đua AI (Star-Trail).',
+  })) return;
   selectPreset('star_trail_race');
   const form = el('productionForm');
   form.elements.inputMode.value = 'idea';
@@ -215,7 +227,10 @@ function loadRaceSample() {
 async function loadSample() {
   const button = el('loadSampleBtn');
   const previous = el('rawInput').value;
-  if (previous.trim() && !confirm('Thay nội dung hiện tại bằng kịch bản mẫu?')) return;
+  if (previous.trim() && !await CineUI.ask({
+    title: 'Thay nội dung đang viết?', action: 'Dùng mẫu',
+    description: 'Nội dung trong ô nhập sẽ được thay bằng kịch bản mẫu.',
+  })) return;
   button.disabled = true;
   try {
     const data = await api('/api/sample-script');
@@ -344,22 +359,24 @@ function projectLink(id) { return `#project/${encodeURIComponent(id)}`; }
 function projectPath(id) { return `/api/projects/${encodeURIComponent(id)}`; }
 
 function renderProjectLibrary() {
-  const projects = state.projects;
+  const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replaceAll('đ', 'd');
+  const term = normalize(el('projectSearch').value.trim());
+  const projects = state.projects.filter(p => normalize(p.title).includes(term));
   el('projectCount').textContent = number.format(projects.length);
   if (!projects.length) {
-    el('projectList').innerHTML = '<p class="library-empty">Video bạn tạo sẽ xuất hiện ở đây.</p>';
+    el('projectList').innerHTML = term ? '<p class="library-empty">Không tìm thấy dự án.</p>' : '<p class="library-empty">Video bạn tạo sẽ xuất hiện ở đây.</p>';
     return;
   }
   el('projectList').innerHTML = projects.map((project) => `
     <div class="project-row">
       <a class="project-item project-link" href="${projectLink(project.id)}" ${project.id === state.projectId ? 'aria-current="page"' : ''}>
-        <span class="project-item-title">${escapeHtml(project.title)}</span>
+        <span class="project-item-title" title="${escapeHtml(project.title)}">${escapeHtml(project.title)}</span>
         <span class="project-item-meta">
           <span class="status-chip" data-status="${escapeHtml(project.status)}"></span>
           ${escapeHtml(project.aspect_ratio)} · ${escapeHtml(statusLabels[project.status] || project.status)}
         </span>
       </a>
-      <button type="button" class="project-delete-btn" data-delete-project="${escapeHtml(project.id)}" title="Xóa dự án này" aria-label="Xóa dự án ${escapeHtml(project.title)}">
+      <button type="button" class="project-delete-btn" data-delete-project="${escapeHtml(project.id)}" ${busyStatuses.has(project.status) ? 'disabled title="Đợi dự án xử lý xong để xóa"' : 'title="Xóa dự án này"'} aria-label="Xóa dự án ${escapeHtml(project.title)}">
         ${icon('trash')}
       </button>
     </div>`).join('');
@@ -368,7 +385,11 @@ function renderProjectLibrary() {
 async function deleteProject(projectId) {
   const proj = state.projects.find((p) => p.id === projectId);
   const label = proj?.title || projectId;
-  if (!window.confirm(`Xóa vĩnh viễn dự án "${label}"?`)) return;
+  if (!proj || busyStatuses.has(proj.status)) return;
+  if (!await CineUI.ask({
+    title: 'Xóa dự án?', subject: label, danger: true, action: 'Xóa dự án',
+    description: 'Kịch bản, tài nguyên và các bản xuất trong dự án này sẽ bị xóa vĩnh viễn. Bạn không thể hoàn tác.',
+  })) return;
   try {
     await api(projectPath(projectId), { method: 'DELETE' });
     toast(`Đã xóa dự án "${label}".`);
@@ -377,13 +398,14 @@ async function deleteProject(projectId) {
     }
     await refreshProjects();
   } catch (error) {
-    toast(error.message || 'Không thể xóa dự án.', true);
+    toast(error.message || 'Không thể xóa dự án.', 'error');
   }
 }
 
 async function refreshProjects() {
   try {
     state.projects = await api('/api/projects');
+    syncLibraryStatus();
     renderProjectLibrary();
   } catch (error) {
     el('projectList').textContent = error.message;
@@ -391,7 +413,10 @@ async function refreshProjects() {
 }
 
 function closePreview() {
-  state.preview?.close();
+  if (state.preview) {
+    state.preview.close();
+    markPosition(el('videoContainer').querySelector('video')?.currentTime || 0);
+  }
   state.preview = null;
   el('livePanel').hidden = true;
   el('videoContainer').hidden = false;
@@ -412,7 +437,8 @@ async function togglePreview() {
     el('videoContainer').querySelector('video')?.pause();
     el('videoContainer').hidden = true;
     el('livePanel').hidden = false;
-    state.preview = openPreview(el('livePlayer'), props);
+    state.preview = openPreview(el('livePlayer'), props, markPosition);
+    markPosition(0);
     el('previewLive').setAttribute('aria-pressed', 'true');
     setText('previewLive', 'Đóng bản nháp');
   } catch (error) {
@@ -425,17 +451,22 @@ async function togglePreview() {
 
 async function openRoute({ focus = false } = {}) {
   closePreview();
+  if (CineUI.dialogOpen()) CineUI.dismiss();
+  el('exportMenu').open = false;
+  if (compactScreen.matches) showSidebar(false);
+  switchTab('scenes');
   const match = location.hash.match(/^#project\/([\w-]+)$/);
   const id = match?.[1] || '';
   const version = ++state.routeVersion;
   clearTimeout(state.pollTimer);
   state.projectId = id;
   state.project = null;
+  updateActivePresetBadge();
   state.previewRatio = '';
   state.shotSnapshot = '';
   el('createView').hidden = Boolean(id);
   el('projectView').hidden = !id;
-  el('currentViewLabel').textContent = id ? 'Studio Dự án' : 'Tạo video';
+  el('currentViewLabel').textContent = id ? 'Dự án' : 'Tạo video';
   if (id) el('newProjectBtn').removeAttribute('aria-current');
   else el('newProjectBtn').setAttribute('aria-current', 'page');
   if (state.projects.length) renderProjectLibrary();
@@ -443,13 +474,19 @@ async function openRoute({ focus = false } = {}) {
     window.scrollTo(0, 0);
     el(id ? 'projTitle' : 'createTitle').focus();
   }
-  if (!id) return;
+  if (!id) { renderStylePresets(); return; }
   el('visualNotice').hidden = true;
+  el('reviewNotice').hidden = true;
+  for (const target of ['sceneList', 'timelineTrack', 'qaChecklist']) {
+    el(target).replaceChildren();
+    delete el(target).dataset.markup;
+  }
+  el('timelineClock').textContent = '00:00';
+  el('timelineSummary').textContent = '';
   el('projTitle').textContent = 'Đang mở dự án…';
   el('projMeta').textContent = '';
   el('progressBox').hidden = true;
   el('shotsGrid').replaceChildren();
-  el('timelineTrack').replaceChildren();
   el('videoContainer').replaceChildren();
   delete el('videoContainer').dataset.view;
   for (const target of ['downloadBar', 'previewFormats']) {
@@ -476,6 +513,10 @@ async function refreshProject(id, version) {
     } else if (previousStatus && previousStatus !== project.status) {
       if (project.status === 'error') {
         toast(project.progress_message || 'Có lỗi xảy ra khi xử lý video.', 'error');
+      } else if (busyStatuses.has(previousStatus) && project.status === 'completed') {
+        toast('Đã xuất video. Bạn có thể tải bản MP4.');
+      } else if (busyStatuses.has(previousStatus) && project.status === 'needs_review') {
+        toast('Bản xuất có lưu ý. Mở Kiểm duyệt để xem chi tiết.', 'info');
       }
       void refreshProjects();
     }
@@ -510,32 +551,139 @@ function updateStageStepper(project) {
   });
 }
 
-function renderTimeline(project) {
-  const track = el('timelineTrack');
-  if (!track) return;
-  const total = Math.max(1, project.total_duration_sec || project.shots.reduce((a, s) => a + (s.duration_sec || 0), 0));
-  setText('timelineSummary', `${number.format(total)}s · ${project.shots.length} cảnh`);
-  if (!project.shots.length) {
-    track.innerHTML = '<p class="library-empty">Timeline sẽ hiện khi kịch bản được chia cảnh.</p>';
-    return;
+function timecode(seconds) {
+  const value = Math.max(0, Math.floor(seconds || 0));
+  return [Math.floor(value / 60), value % 60].map(n => String(n).padStart(2, '0')).join(':');
+}
+
+function shotImage(shot) {
+  return mediaPath(shot.preview_url) || templatePreviews[shot.scene_template]?.src || mediaPath(shot.image_url);
+}
+
+function markPosition(seconds) {
+  setText('timelineClock', timecode(seconds));
+  const shots = state.project?.shots || [];
+  const current = seconds > 0 ? shots.findLast(shot => (shot.start_sec || 0) <= seconds) : shots[0];
+  for (const button of document.querySelectorAll('[data-seek]')) {
+    const selected = button.dataset.seek === current?.shot_id;
+    if (selected === button.hasAttribute('aria-current')) continue;
+    if (selected) button.setAttribute('aria-current', 'true');
+    else button.removeAttribute('aria-current');
+    if (selected && button.closest('#sceneList') && !el('tabScenes').hidden) {
+      const list = el('tabScenes');
+      const rect = button.getBoundingClientRect();
+      const bounds = list.getBoundingClientRect();
+      if (rect.top < bounds.top || rect.bottom > bounds.bottom) {
+        list.scrollTop += rect.top - bounds.top - 16;
+      }
+    }
+    if (selected && button.closest('#timelineTrack')) {
+      const track = el('timelineTrack');
+      const rect = button.getBoundingClientRect();
+      const bounds = track.getBoundingClientRect();
+      if (rect.left < bounds.left || rect.right > bounds.right) {
+        track.scrollLeft += rect.left - bounds.left;
+      }
+    }
   }
-  track.innerHTML = project.shots.map((shot) => {
-    const dur = Math.max(2, shot.duration_sec || 5);
-    const widthPx = Math.max(94, Math.min(260, Math.round(dur * 13)));
-    const flagged = (shot.review_notes?.length || 0) > 0 || Boolean(shot.visual_warning);
-    const kindLabel = shot.shot_type === 'motion_graphic'
-      ? (shot.motion_graphic?.template === 'star_trail_race' ? 'StarRace' : shot.motion_graphic?.template === 'explainer_card' ? 'Explainer' : 'Graphic')
-      : (shot.scene_template !== 'none' ? shot.scene_template : '2D');
-    const subCount = shot.sub_shots?.length || 0;
-    return `
-      <button type="button" class="timeline-block ${flagged ? 'flagged' : ''}" style="width:${widthPx}px" data-jump="${escapeHtml(shot.shot_id)}">
-        <div class="timeline-block-head">
-          <span>#${escapeHtml(shot.shot_id)}</span>
-          <span>${number.format(dur)}s ${flagged ? '<span class="qa-dot" title="Có lưu ý kiểm duyệt"></span>' : ''}</span>
-        </div>
-        <div class="timeline-block-meta">${escapeHtml(kindLabel)}${subCount ? ` · ${subCount} sub-shots` : ''}</div>
-      </button>`;
-  }).join('');
+}
+
+function renderTimeline(project) {
+  const shots = project.shots;
+  const total = project.total_duration_sec || shots.reduce((a, s) => a + (s.duration_sec || 0), 0);
+  setText('timelineSummary', timecode(total) + ' · ' + shots.length + ' cảnh');
+  const cards = [], blocks = [];
+  for (const shot of shots) {
+    const id = escapeHtml(shot.shot_id);
+    const start = timecode(shot.start_sec);
+    const duration = number.format(shot.duration_sec || 0) + 's';
+    const image = shotImage(shot);
+    const thumb = image ? `<img loading="lazy" src="${escapeHtml(image)}" alt="">` :
+      icon(shot.shot_type === 'motion_graphic' ? 'sparkles' : 'film');
+    const warning = shot.review_notes?.length || shot.visual_warning;
+    const dot = warning ? '<span class="qa-dot" title="Có lưu ý" aria-label="Có lưu ý"></span>' : '';
+    const line = escapeHtml(spokenText(project, shot) || shot.visual_description_vi);
+    cards.push(`<div class="scene-row">
+      <button class="scene-seek" data-seek="${id}" aria-label="Xem cảnh ${id} từ ${start}">
+        <span class="scene-thumb">${thumb}<small>${start}</small></span>
+        <span class="scene-info"><strong>Cảnh ${id} ${dot}<small>${duration}</small></strong><span>${line}</span></span>
+      </button>
+      <button class="button button-plain icon-button edit-scene" data-jump="${id}" aria-label="Sửa cảnh ${id}" title="Sửa cảnh">${icon('edit')}</button>
+    </div>`);
+    blocks.push(`<button type="button" class="timeline-block" data-seek="${id}" title="${start} · ${line}"
+      aria-label="Tua đến cảnh ${id}, ${start}" style="flex-grow:${Number(shot.duration_sec) || 1}">
+      ${thumb}<span>${id} ${dot}</span><small>${duration}</small>
+    </button>`);
+  }
+  const empty = '<p class="library-empty">Đang chờ kịch bản phân cảnh.</p>';
+  updateMarkup(el('timelineTrack'), blocks.join('') || empty);
+  updateMarkup(el('sceneList'), cards.join('') || empty);
+  markPosition(el('videoContainer').querySelector('video')?.currentTime || 0);
+}
+
+function switchTab(name) {
+  for (const tab of document.querySelectorAll('.inspector-tabs .tab-btn')) {
+    const active = tab.dataset.tab === name;
+    tab.classList.toggle('active', active);
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    el(tab.getAttribute('aria-controls')).hidden = !active;
+  }
+}
+
+const compactScreen = matchMedia('(max-width: 960px)');
+function showSidebar(visible) {
+  const drawer = compactScreen.matches && visible;
+  const hadFocus = el('sidebar').contains(document.activeElement);
+  document.body.classList.toggle('nav-open', drawer);
+  document.body.classList.toggle('nav-collapsed', !compactScreen.matches && !visible);
+  el('toggleSidebar').setAttribute('aria-expanded', String(visible));
+  el('sidebar').inert = !visible;
+  el('navScrim').hidden = !drawer;
+  document.querySelector('.workspace-shell').inert = drawer;
+  if (drawer) el('closeSidebar').focus();
+  else if (hadFocus) el('toggleSidebar').focus();
+}
+
+function initWorkspace() {
+  showSidebar(!compactScreen.matches);
+  compactScreen.addEventListener('change', () => showSidebar(!compactScreen.matches));
+  el('toggleSidebar').onclick = () => showSidebar(el('toggleSidebar').getAttribute('aria-expanded') !== 'true');
+  el('closeSidebar').onclick = el('navScrim').onclick = () => showSidebar(false);
+  el('sidebar').addEventListener('click', event => {
+    if (compactScreen.matches && event.target.closest('a')) showSidebar(false);
+  });
+  el('toggleTemplates').onclick = () => {
+    const list = el('templateVideoList');
+    list.hidden = !list.hidden;
+    el('toggleTemplates').setAttribute('aria-expanded', String(!list.hidden));
+  };
+  el('projectSearch').oninput = renderProjectLibrary;
+  el('reviewNotice').onclick = () => {
+    switchTab('qa');
+    el('qaTab').focus({preventScroll: true});
+    el('qaTab').scrollIntoView({block: 'nearest'});
+  };
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || CineUI.dialogOpen() || el('settingsModal').open) return;
+    if (compactScreen.matches && document.body.classList.contains('nav-open')) showSidebar(false);
+    el('exportMenu').open = false;
+  });
+  document.addEventListener('click', event => {
+    if (!event.target.closest('#exportMenu summary')) el('exportMenu').open = false;
+  });
+  const tabs = document.querySelector('.inspector-tabs');
+  tabs.addEventListener('click', event => {
+    const tab = event.target.closest('[data-tab]');
+    if (tab) switchTab(tab.dataset.tab);
+  });
+  tabs.addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    const buttons = [...tabs.children];
+    const tab = buttons[(buttons.indexOf(event.target) + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length];
+    switchTab(tab.dataset.tab);
+    tab.focus();
+  });
 }
 
 function renderQaChecklist(project) {
@@ -597,10 +745,24 @@ function renderQaChecklist(project) {
   if (sheetUrl) {
     rows.push(`<div class="thumb-preview-box" style="margin-top:8px"><div class="publish-heading"><h3>Contact Sheet QA</h3></div><img src="${escapeHtml(sheetUrl)}" alt="Contact sheet kiểm duyệt khung hình" loading="lazy"></div>`);
   }
-  box.innerHTML = rows.join('') || '<p class="library-empty">Báo cáo kiểm duyệt sẽ xuất hiện sau khi tạo tài nguyên và render.</p>';
+  updateMarkup(box, rows.join('') || '<p class="library-empty">Báo cáo sẽ xuất hiện sau khi xuất phim.</p>');
+}
+
+function syncLibraryStatus() {
+  const current = state.projects.find(p => p.id === state.projectId);
+  if (current && state.project) {
+    current.status = state.project.status;
+    current.title = state.project.title;
+  }
 }
 
 function renderProject(project) {
+  updateActivePresetBadge();
+  const current = state.projects.find(p => p.id === project.id);
+  if (current && (current.status !== project.status || current.title !== project.title)) {
+    syncLibraryStatus();
+    renderProjectLibrary();
+  }
   const busy = busyStatuses.has(project.status);
   setText('projTitle', project.title || 'Dự án video');
   const metaParts = [
@@ -608,23 +770,25 @@ function renderProject(project) {
     `${number.format(project.total_duration_sec || 0)} giây`,
     project.aspect_ratio,
   ];
-  if (project.style_preset_id) metaParts.push(`Style: ${project.style_preset_id}`);
+  metaParts.push(project.language === 'vi' ? 'Tiếng Việt' : 'Tiếng Anh');
+  if (project.status === 'completed') metaParts.push('Đã xuất');
   if (project.target_duration_sec) metaParts.push(`Mục tiêu: ${project.target_duration_sec}s`);
   setText('projMeta', metaParts.join(' · '));
 
   const review = project.quality_checks?.review_shots;
-  const sourceNotice = [project.visual_notice, review && `Xem lưu ý tại cảnh ${review}.`].filter(Boolean).join(' ');
-  setText('visualNotice', sourceNotice);
-  el('visualNotice').hidden = !sourceNotice;
-
-  el('progressBox').hidden = project.status === 'completed';
+  setText('visualNotice', project.visual_notice || '');
+  el('visualNotice').hidden = !project.visual_notice;
+  el('reviewNotice').hidden = project.status !== 'needs_review';
+  setText('reviewNotice', review ? 'Cần xem lại ' + review.split(',').length + ' cảnh  →' : 'Xem kết quả kiểm duyệt  →');
+  el('progressBox').hidden = ['completed', 'needs_review'].includes(project.status);
+  el('progressBox').dataset.status = project.status;
   setText('progressStatusTitle', statusLabels[project.status] || 'Tiến độ sản xuất');
   setText('progressPercentText', `${project.progress_percent || 0}%`);
   el('projectProgress').value = project.progress_percent || 0;
   updateStageStepper(project);
 
   const failures = Object.entries(qualityLabels).filter(([key]) => project.quality_checks?.[key] === false);
-  const qualityMessage = project.status === 'needs_review' && failures.length
+  const qualityMessage = project.status === 'error' && failures.length
     ? `Cần kiểm tra lại ${failures.map(([, label]) => label).join(', ')}.`
     : '';
   setText('progressMessageText', [project.progress_message, qualityMessage].filter(Boolean).join(' '));
@@ -641,7 +805,7 @@ function renderProject(project) {
   // Thumbnail preview
   const thumbUrl = mediaPath(project.thumbnail_url || project.outputs?.thumbnail);
   if (thumbUrl) {
-    el('thumbPreviewImg').src = `${thumbUrl}?t=${Date.now()}`;
+    if (el('thumbPreviewImg').getAttribute('src') !== thumbUrl) el('thumbPreviewImg').src = thumbUrl;
     el('downloadThumbLink').href = thumbUrl;
     el('thumbPreviewBox').hidden = false;
   } else {
@@ -671,7 +835,7 @@ const exportFiles = {
   '16:9': ['Tải MP4 16:9', 'video_16x9.mp4'],
   '9:16': ['Tải MP4 9:16', 'shorts_9x16.mp4'],
   srt: ['Tải phụ đề SRT', 'subtitles_en.srt'],
-  thumbnail: ['Tải Thumbnail', 'thumbnail_1280x720.jpg'],
+  thumbnail: ['Tải ảnh bìa', 'thumbnail_1280x720.jpg'],
 };
 
 function renderPlayer(outputs, busy) {
@@ -686,16 +850,25 @@ function renderPlayer(outputs, busy) {
   const url = mediaPath(outputs[state.previewRatio]);
   const player = el('videoContainer');
   player.classList.toggle('is-vertical', state.previewRatio === '9:16');
-  const key = `${state.previewRatio}|${url || String(busy)}`;
+  const still = state.project?.shots.map(shotImage).find(Boolean);
+  const key = url || JSON.stringify([state.project?.status, still]);
   if (player.dataset.view !== key) {
     player.dataset.view = key;
+    const placeholder = busy ? statusLabels[state.project?.status] : 'Xem bản nháp hoặc xuất video để phát phim.';
+
     player.innerHTML = url
       ? `<video controls playsinline preload="metadata" src="${escapeHtml(url)}" aria-label="Video đã xuất"></video>`
-      : `<div class="video-empty">${icon('film')}<p>${busy ? 'Video đang được render và sẽ hiện tại đây.' : 'Bấm Xuất 16:9 hoặc Xuất 9:16 để render video.'}</p></div>`;
+      : `<div class="video-empty">${still ? `<img src="${escapeHtml(still)}" alt="">` : ''}
+        <span>${icon('film')}${escapeHtml(placeholder)}</span></div>`;
+    const video = player.querySelector('video');
+    if (video && still) video.poster = still;
+    if (video) video.ontimeupdate = () => {
+      if (!state.preview && video.isConnected) markPosition(video.currentTime);
+    };
   }
   const downloads = Object.entries(exportFiles).flatMap(([type, [label, filename]]) => {
     const path = mediaPath(outputs[type]);
-    return path ? [`<a class="button button-small" href="${escapeHtml(path)}" download="${filename}">${label}</a>`] : [];
+    return path ? [`<a class="button button-small" href="${escapeHtml(path)}" download="${filename}">${icon('download')}${label}</a>`] : [];
   });
   const bar = el('downloadBar');
   updateMarkup(bar, downloads.join(''));
@@ -801,7 +974,7 @@ function renderShots(project) {
           <div class="button-row">
             <button id="shot-save-${id}" type="button" class="button button-small button-soft" data-action="save" ${locked ? 'data-locked disabled' : ''}>Lưu lời bình</button>
             ${locked ? '' : `<button id="shot-review-${id}" type="button" class="button button-small" data-action="review" aria-pressed="${approved}">${approved ? 'Bỏ duyệt' : 'Duyệt cảnh'}</button>`}
-            <button id="shot-lock-${id}" type="button" class="button button-small" data-action="lock">${locked ? 'Mở khóa' : 'Khóa cảnh'}</button>
+            <button id="shot-lock-${id}" type="button" class="button button-small" data-action="lock" ${!locked && (shot.asset_manifest?.pending || shot.status !== 'ready') ? 'data-locked disabled title="Cập nhật tài nguyên trước khi khóa"' : ''}>${locked ? 'Mở khóa' : 'Khóa cảnh'}</button>
             ${!motion && !locked && !templatePreview ? `<button id="shot-visual-${id}" type="button" class="button button-small" data-action="visual">Tạo lại ảnh</button>` : ''}
             <button id="shot-still-${id}" type="button" class="button button-small" data-action="still">Xem 1 Frame</button>
             ${!locked && image && !motion && !templatePreview && (state.hasFal || hero)
@@ -824,6 +997,8 @@ function syncProjectButtons() {
   el('render16x9Btn').disabled = inactive || !state.project?.shots.length ||
     state.project.shots.some(shot => shot.asset_manifest?.pending);
   el('render9x16Btn').disabled = el('render16x9Btn').disabled;
+  el('exportHint').hidden = !el('render16x9Btn').disabled;
+  setText('exportHint', inactive ? 'Đang xử lý, vui lòng đợi.' : 'Cập nhật tài nguyên trước khi xuất.');
   if (el('generateThumbBtn')) el('generateThumbBtn').disabled = inactive || !state.project;
   if (el('runVisionQaBtn')) el('runVisionQaBtn').disabled = inactive || !state.project?.outputs?.[state.project.aspect_ratio];
   el('retryFailedBtn').disabled = inactive;
@@ -840,6 +1015,7 @@ async function projectAction(operation) {
   syncProjectButtons();
   try {
     const message = await operation(projectPath(projectId), projectId);
+    if (message === null) return;
     if (state.routeVersion !== routeVersion) return;
     clearTimeout(state.pollTimer);
     await refreshProject(projectId, routeVersion);
@@ -878,13 +1054,15 @@ function handleShot(button) {
       try {
         const body = { scene_template };
         if (scene_template === 'signal_network') {
-          const labels = prompt('Nhập 2–6 nhãn ngắn từ lời bình, phân cách bằng dấu phẩy.', shot.scene_content?.labels?.join(', ') || '');
+          const labels = await CineUI.ask({
+            title: 'Nhãn mạng liên kết', labels: shot.scene_content?.labels || [],
+            description: 'Nhập 2–6 nhãn từ lời bình, cách nhau bằng dấu phẩy.', action: 'Áp dụng',
+          });
           if (labels === null) {
             button.value = previous;
-            return '';
+            return null;
           }
-          const items = labels.split(',').map((item) => item.trim()).filter(Boolean);
-          if (items.length < 2 || items.length > 6) throw Error('Cần từ hai đến sáu nhãn.');
+          const items = labels.split(',').map(item => item.trim()).filter(Boolean);
           body.scene_content = { ...shot.scene_content, labels: items };
         }
         await api(path, { method: 'PUT', body });
@@ -897,13 +1075,16 @@ function handleShot(button) {
     if (action === 'hero') {
       const enabled = !shot.hero_enabled;
       const confirm_cost = enabled && !shot.hero_video_url;
-      if (confirm_cost && !confirm('Gửi ảnh và mô tả cảnh này đến fal.ai để tạo clip Wan 5 giây? Dịch vụ sẽ tính phí theo tài khoản của bạn.')) return '';
-      if (confirm_cost) toast('Đang tạo clip. Vui lòng đợi kết quả trước khi thử lại.');
+      if (confirm_cost && !await CineUI.ask({
+        title: 'Tạo clip có tính phí?', action: 'Đồng ý trả phí và tạo clip',
+        description: 'Studio sẽ gửi ảnh và mô tả cảnh đến fal.ai để tạo clip Wan 5 giây. Phí sẽ được tính vào tài khoản fal.ai của bạn.',
+      })) return null;
+      if (confirm_cost) toast('Đang tạo clip. Vui lòng đợi kết quả trước khi thử lại.', 'info');
       await api(`${path}/hero-video`, { method: 'POST', body: { enabled, confirm_cost } });
       return enabled ? 'Đã bật clip cho đầu cảnh. Xuất lại để cập nhật phim.' : 'Đã chuyển lại ảnh minh họa.';
     }
     if (action === 'still') {
-      toast(`Đang trích 1 khung hình thật cho cảnh ${shotId}…`);
+      toast('Đang trích khung hình cho cảnh ' + shotId + '…', 'info');
       await api(`${path}/preview-still`, { method: 'POST' });
       return `Đã cập nhật ảnh xem trước 1 frame cho cảnh ${shotId}.`;
     }
@@ -1036,6 +1217,7 @@ async function saveSettings(event) {
 }
 
 function init() {
+  initWorkspace();
   el('cfgProvider').addEventListener('change', showProviderSettings);
   const form = el('productionForm');
   document.querySelector('.skip-link').addEventListener('click', (event) => {
@@ -1091,34 +1273,26 @@ function init() {
   });
 
   document.addEventListener('click', (event) => {
-    const block = event.target.closest('[data-jump]');
+    const block = event.target.closest('[data-seek], [data-jump]');
     if (!block) return;
-    const shot = state.project?.shots.find(s => s.shot_id === block.dataset.jump);
-    const second = Number(block.dataset.second ?? shot?.start_sec ?? 0);
+    const id = block.dataset.seek || block.dataset.jump;
+    const shot = state.project?.shots.find(s => s.shot_id === id);
+    if (!shot) return;
+    const second = Number(block.dataset.second ?? shot.start_sec ?? 0);
+    const video = el('videoContainer').querySelector('video');
     if (state.preview) state.preview.seek(second);
-    else {
-      const video = el('videoContainer').querySelector('video');
-      if (video) video.currentTime = second;
+    else if (video) video.currentTime = second;
+    markPosition(second);
+    if (block.dataset.seek && (state.preview || video)) {
+      if (compactScreen.matches) el('previewTitle').scrollIntoView({block: 'nearest'});
+      return;
     }
-    const card = el('shotsGrid').querySelector(`[data-shot="${CSS.escape(block.dataset.jump)}"]`);
+    const card = el('shotsGrid').querySelector(`[data-shot="${CSS.escape(id)}"]`);
     if (card) {
       card.scrollIntoView({ behavior: 'smooth', block: 'center' });
       card.classList.add('highlight');
       setTimeout(() => card.classList.remove('highlight'), 1800);
     }
-  });
-
-  document.querySelector('.inspector-tabs')?.addEventListener('click', (event) => {
-    const btn = event.target.closest('[data-tab]');
-    if (!btn) return;
-    const target = btn.dataset.tab;
-    document.querySelectorAll('.inspector-tabs .tab-btn').forEach((b) => {
-      const active = b.dataset.tab === target;
-      b.classList.toggle('active', active);
-      b.setAttribute('aria-selected', String(active));
-    });
-    el('tabPublish').hidden = target !== 'publish';
-    el('tabQa').hidden = target !== 'qa';
   });
 
   el('generateThumbBtn')?.addEventListener('click', () => projectAction(async (path) => {
@@ -1165,10 +1339,12 @@ function init() {
       const res = await fetch('/api/templates/upload', { method: 'POST', body: form });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || `Tải lên thất bại (${res.status})`);
-      toast(`Đã tải lên video mẫu ${data.filename} (${data.size_mb} MB). Bấm "Giải phẫu Style" để tạo mẫu.`);
+      el('toggleTemplates').setAttribute('aria-expanded', 'true');
+      el('templateVideoList').hidden = false;
+      toast(`Đã tải lên video mẫu ${data.filename} (${data.size_mb} MB). Bấm "Phân tích" để tạo mẫu.`);
       await loadStylePresets();
     } catch (error) {
-      toast(error.message || 'Lỗi tải video mẫu.', true);
+      toast(error.message || 'Lỗi tải video mẫu.', 'error');
     } finally {
       btn.disabled = false;
       btn.innerHTML = prevHtml;
@@ -1227,4 +1403,8 @@ function init() {
   void checkConnection();
 }
 
-init();
+if (window.CineUI) {
+  init();
+} else {
+  el('workspace').textContent = 'Thiếu gói giao diện. Chạy npm ci và npm run build:preview trong thư mục dự án, rồi tải lại trang.';
+}

@@ -2,6 +2,14 @@
 
 Hệ thống sản xuất video AI tự động khép kín chạy ngay trên máy Mac Apple Silicon của bạn, thiết kế riêng cho người tập trung vào **ý tưởng & kịch bản** (không cần kỹ năng dựng phim hay cắt ghép).
 
+## Giao diện Studio · v9
+
+Khi cập nhật từ v8, chạy `npm ci` và `npm run build:preview` để tạo gói giao diện và trình xem trước. Sau đó chạy `./start.sh` hoặc tải lại trang nếu Studio đang mở. Bản dựng dùng phông Inter, [SweetAlert2](https://github.com/sweetalert2/sweetalert2) cho xác nhận và nhập nhãn, [Toastify JS](https://github.com/apvarun/toastify-js) cho thông báo. Trình duyệt tải các tệp từ Studio.
+
+- Tìm tên dự án có dấu hoặc không dấu ở thanh bên. Trên màn hình nhỏ, bấm biểu tượng góc trái để mở danh sách.
+- Trong **Cảnh phim**, bấm từng cảnh để tua video hoặc bản nháp. Bấm bút để sửa. **Kiểm duyệt** hiển thị các lưu ý. **Đăng tải** chứa ảnh bìa và nội dung để sao chép. Bấm **Xuất video** để chọn ngang hoặc dọc.
+- Khi xóa dự án, kiểm tra tên trước khi xác nhận. Bấm **Hủy** hoặc Esc để quay lại. Xóa vĩnh viễn bao gồm cả tài nguyên và bản xuất của dự án.
+
 ## Đạo diễn cục bộ với Ollama · v7
 
 Mở ứng dụng Ollama trên Mac. Nếu chưa có mô hình, chạy `ollama pull qwen3:4b`. Khởi động Studio bằng `./start.sh` và kiểm tra dòng **Ollama · qwen3:4b** trên giao diện. Bạn có thể thoát cửa sổ trò chuyện bằng `/bye` và để ứng dụng Ollama chạy nền.
@@ -104,10 +112,11 @@ mkdir -p output/playwright
 cd output/playwright
 npx --yes --package @playwright/cli playwright-cli --session cityreview open http://127.0.0.1:18927 --browser=chrome
 npx --yes --package @playwright/cli playwright-cli --session cityreview run-code --filename=../../tests/shot-controls.js
+npx --yes --package @playwright/cli playwright-cli --session cityreview run-code --filename=../../tests/studio-ui.js
 npx --yes --package @playwright/cli playwright-cli --session cityreview close
 ```
 
-Ảnh kiểm tra nằm tại `output/playwright/beats.png` và `output/playwright/city-locked.png`. Thư mục `output/` và các bản phim MP4 chỉ lưu cục bộ.
+Ảnh kiểm tra nằm tại `output/playwright/beats.png` và `output/playwright/shot-locked.png`. Thư mục `output/` và các bản phim MP4 chỉ lưu cục bộ.
 
 ## 🚀 Cách khởi động nhanh (Chỉ 1 lệnh)
 
