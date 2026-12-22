@@ -82,6 +82,7 @@ def review_project(project: Project, assets: Path, ratio: str) -> dict[str, str 
     sources: dict[str, list[Shot]] = {}
     templates: set[str] = set()
     graphics: set[str] = set()
+    last_date = ""
     target = (1080, 1920) if ratio == "9:16" else (1920, 1080)
     for shot in project.shots:
         notes = shot.review_notes = []
@@ -92,6 +93,15 @@ def review_project(project: Project, assets: Path, ratio: str) -> dict[str, str 
             if error:
                 notes.append(error)
             if spec.template == "star_trail_race" and spec.data_race:
+                for frame in spec.data_race.keyframes:
+                    date = frame.date_label.strip()
+                    iso = r"\d{4}-\d{2}(?:-\d{2})?"
+                    if date and (date == last_date or (
+                            re.fullmatch(iso, date) and re.fullmatch(iso, last_date) and date < last_date)):
+                        warning = "Mốc đua bị lặp hoặc đi ngược thời gian. Đối chiếu lại bảng điểm."
+                        if warning not in notes:
+                            notes.append(warning)
+                    last_date = date
                 if any(not value or value not in project.raw_input
                        for k in spec.data_race.keyframes for entity in k.scores
                        for value in [k.sources.get(entity, k.source)]):
@@ -144,6 +154,8 @@ def review_project(project: Project, assets: Path, ratio: str) -> dict[str, str 
                 notes.append("Thiếu clip điểm nhấn. Cảnh dùng lại ảnh minh họa.")
             else:
                 templates.add("wan_image_to_video")
+        if shot.visual_source == "ollama_2d_vector":
+            notes.append("Kiểm tra bản phác thảo SVG của Ollama có đúng chủ thể và hành động trong kịch bản.")
         if shot.visual_warning:
             notes.append(shot.visual_warning)
         sources.setdefault(shot.visual_source or "unknown", []).append(shot)
@@ -165,7 +177,7 @@ def review_project(project: Project, assets: Path, ratio: str) -> dict[str, str 
         if size[0] < target[0] or size[1] < target[1]:
             notes.append(f"Ảnh nguồn {size[0]}×{size[1]} nhỏ hơn khung xuất {target[0]}×{target[1]}.")
     # Vector illustrations and 2D animated scenes can share the same visual style.
-    if len(sources) > 1 and not set(sources) <= {"remotion_2d", "claude_2d_vector"}:
+    if len(sources) > 1 and not set(sources) <= {"remotion_2d", "claude_2d_vector", "ollama_2d_vector", "nhubcode_2d_vector"}:
         for name, shots in sources.items():
             for shot in shots:
                 shot.review_notes.append(f"Phim trộn {len(sources)} nguồn ảnh. Cảnh này dùng {name}.")

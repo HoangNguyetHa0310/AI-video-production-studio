@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from backend.config import DOCS_DIR, FRONTEND_DIR, PROJECTS_DIR, VIDEO_TEMPLATE_DIR, get_settings, update_env_settings
 from backend.services.hero_video import generate_hero_video
 from backend.models import CreateProjectRequest, HeroVideoRequest, RenderRequest, ReviewShotRequest, StylePreset, UpdateShotRequest
-from backend.services.llm_director import check_llm_status
+from backend.services.llm_client import check_llm_status
 from backend.services.openverse_client import (
     import_openverse_audio_to_library,
     search_openverse_audio,
@@ -160,6 +160,9 @@ async def api_sample_script() -> dict:
 async def api_get_settings() -> dict:
     s = get_settings()
     return {
+        "LLM_PROVIDER": s.llm_provider,
+        "OLLAMA_MODEL": s.ollama_model,
+        "allow_runtime_settings": s.allow_runtime_settings,
         "NHUBCODE_BASE_URL": s.nhubcode_base_url,
         "NHUBCODE_MODEL": s.nhubcode_model,
         "NHUBCODE_QUOTA_URL": s.nhubcode_quota_url,
@@ -179,6 +182,10 @@ async def api_get_settings() -> dict:
 async def api_save_settings(payload: dict[str, str]) -> dict:
     if not get_settings().allow_runtime_settings:
         raise HTTPException(status_code=403, detail="Đã tắt cập nhật cấu hình runtime trên server.")
+    if payload.get("LLM_PROVIDER", "ollama") not in {"ollama", "nhubcode"}:
+        raise HTTPException(status_code=400, detail="Nhà cung cấp mô hình không hợp lệ.")
+    if any("\n" in v or "\r" in v for v in payload.values()):
+        raise HTTPException(status_code=400, detail="Cấu hình không được chứa ký tự xuống dòng.")
     update_env_settings(payload)
     reset_provider_health()
     return await api_get_settings()

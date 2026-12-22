@@ -2,6 +2,23 @@
 
 Hệ thống sản xuất video AI tự động khép kín chạy ngay trên máy Mac Apple Silicon của bạn, thiết kế riêng cho người tập trung vào **ý tưởng & kịch bản** (không cần kỹ năng dựng phim hay cắt ghép).
 
+## Đạo diễn cục bộ với Ollama · v7
+
+Mở ứng dụng Ollama trên Mac. Nếu chưa có mô hình, chạy `ollama pull qwen3:4b`. Khởi động Studio bằng `./start.sh` và kiểm tra dòng **Ollama · qwen3:4b** trên giao diện. Bạn có thể thoát cửa sổ trò chuyện bằng `/bye` và để ứng dụng Ollama chạy nền.
+
+Studio mặc định dùng các giá trị sau, kể cả khi `.env` còn khóa NHUBCODE cũ.
+
+```dotenv
+LLM_PROVIDER=ollama
+OLLAMA_MODEL=qwen3:4b
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+```
+
+- Ollama xử lý ý tưởng, phân cảnh, rút gọn lời và vẽ SVG. Studio tắt suy luận dài cho từng yêu cầu và hiển thị số ký tự đã nhận. Mỗi lượt chờ và sinh có giới hạn tổng cộng 5 phút. Nếu mất kết nối khi phân cảnh, mở lại Ollama rồi bấm **Tiếp tục sản xuất**. Studio không tự chuyển sang Claude.
+- Với bảng Markdown hoặc văn bản phân cột bằng tab, ghi rõ **Lời bình tiếng Việt** hoặc **Lời bình tiếng Anh** ở cột 3 để giữ nguyên lời khi đọc cùng ngôn ngữ. Mẫu tài liệu 2D xử lý tối đa 4 cảnh mỗi lượt. Bảng dính cột dùng bộ phân tích tổng quát. Với ý tưởng đua dữ liệu, dán bảng điểm để Studio dùng đúng dữ liệu và đọc kết quả từ bảng. Cần duyệt bản dịch, các nhãn, lời bình và số liệu minh họa.
+- Nguồn ảnh **Tự động**, giọng Edge và Vision có thể dùng mạng. Muốn ưu tiên xử lý trên Mac, chọn giọng đã cài như Kokoro, chọn mẫu dựng bằng code hoặc nguồn **Vector 2D**, và kiểm tra cấu hình Vision riêng. Hình SVG do Qwen phác thảo có thể sai chủ thể.
+- Nếu chủ động muốn dùng lại API từ xa, đặt `LLM_PROVIDER=nhubcode` và `NHUBCODE_API_KEY` trong `.env`. Khi `ALLOW_RUNTIME_SETTINGS=false`, cửa sổ **Cài đặt API** chỉ hiển thị cấu hình. Không đưa `.env` vào Git.
+
 ## Duyệt bản dựng v6
 
 Chạy `npm ci` khi cập nhật từ v5. Lệnh `./start.sh` biên dịch trình xem trước. Nếu khởi động uvicorn trực tiếp, chạy `npm run build:preview` sau mỗi lần đổi mã renderer.
@@ -10,7 +27,7 @@ Chạy `npm ci` khi cập nhật từ v5. Lệnh `./start.sh` biên dịch trìn
 - Bấm **Xem bản nháp** để duyệt ngay trong trình duyệt. Bấm cảnh trên timeline để tua. Bản nháp dùng giọng và SFX riêng từng cảnh. Bản MP4 có thêm nhạc, hạ âm nền và chuẩn hóa âm lượng.
 - Sửa lời ở ngôn ngữ đang đọc, chọn **Lưu lời bình** rồi **Thu âm lại**. Studio gỡ liên kết đến bản xuất cũ. Cần mở khóa trước khi sửa. Khi **Tiếp tục sản xuất**, Studio tận dụng các tệp còn dùng được.
 - Xem bảng kiểm duyệt để đến cảnh cần sửa. FFmpeg quét toàn phim để tìm đoạn đen hoặc đứng hình. Cảnh cố ý tối hoặc tĩnh có thể cần người duyệt. Vision chỉ có điểm sau khi chạy thành công. Khi thiếu khóa, bảng hiển thị **Chưa chạy**.
-- Phần tạo ảnh có lựa chọn **MFLUX** trên Mac khi tìm thấy CLI và trọng số Schnell tương thích trong bộ nhớ đệm Hugging Face. Tác vụ ảnh này chạy ngoại tuyến, mỗi lần một ảnh. LLM biên kịch và các dịch vụ khác vẫn có thể cần mạng. Studio không tự tải trọng số MFLUX.
+- Phần tạo ảnh có lựa chọn **MFLUX** trên Mac khi tìm thấy CLI và trọng số Schnell tương thích trong bộ nhớ đệm Hugging Face. Tác vụ ảnh này chạy ngoại tuyến, mỗi lần một ảnh. Các dịch vụ ảnh, giọng và Vision khác vẫn có thể cần mạng. Studio không tự tải trọng số MFLUX.
 
 ### Nhập bảng điểm tùy chọn
 
@@ -38,7 +55,7 @@ uv pip install --python output/kokoro/venv/bin/python kokoro-onnx==0.6.1 soundfi
 Đặt hai tệp `kokoro-v1.0.int8.onnx` và `voices-v1.0.bin` từ [Kokoro ONNX](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) vào `output/kokoro/`. Tải lại Studio và chọn **Michael** hoặc **George**. Nếu Edge tiếng Anh thử lại vẫn thất bại, hệ thống dùng Kokoro khi môi trường này có sẵn. Các tệp này nằm ngoài Git và Docker. Xóa `output/` cũng xóa bộ giọng. Mốc thời gian của giọng cục bộ là ước lượng nếu chưa bật nhận dạng MLX Whisper.
 
 ## ✨ Tính năng cốt lõi
-1. **Đạo diễn AI (Claude Sonnet 5.5):** Ném kịch bản phân cảnh thô (6 cột, kể cả bị dính dòng) hoặc chỉ 1 câu ý tưởng — tự động viết lời bình Tiếng Anh chuẩn phim tài liệu Mỹ (*Fern / Lemmino / Imperial* style), chia phân cảnh JSON và tạo trọn bộ tiêu đề/mô tả/chapters/hashtags cho YouTube, TikTok và Facebook Reels.
+1. **Đạo diễn AI (mặc định Ollama với Qwen3):** Ném kịch bản phân cảnh thô (6 cột, kể cả bị dính dòng) hoặc chỉ 1 câu ý tưởng — tự động viết lời bình Tiếng Anh chuẩn phim tài liệu Mỹ (*Fern / Lemmino / Imperial* style), chia phân cảnh JSON và tạo trọn bộ tiêu đề/mô tả/chapters/hashtags cho YouTube, TikTok và Facebook Reels.
 2. **Kết hợp Hoạt hình 2D Điện ảnh & Đồ họa Code chính xác (Remotion 4):**
    - **Cảnh Hoạt hình 2D (`2d_cinematic`):** Sinh tranh minh họa 2D đồng nhất phong cách + hiệu ứng máy quay (`Camera Shake`, `Push-in`, `Split-level Pan`, `Bird's-eye Descend`, `Horizontal Pan`) + hiệu ứng hạt thời gian thực (tia lửa vụ nổ, bọt khí & tia nắng dưới đáy biển, ánh bình minh).
    - **Cảnh Đồ họa Chuyển động (`motion_graphic`):** Remotion dựng đồ họa từ nội dung kịch bản, gồm mốc thời gian, trích dẫn, sơ đồ liên kết, tọa độ và số liệu. Mẫu radar và nhật ký vẫn dùng được cho kịch bản phù hợp.
@@ -68,7 +85,7 @@ Nếu MLX Whisper chưa cài hoặc model chưa tải, hệ thống tự quay v�
 
 Trước khi tạo tài nguyên, Studio kiểm tra thứ tự mã cảnh và màu từ bảng Markdown. Đồ họa thiếu dữ liệu sẽ báo mã cảnh cần sửa. Ví dụ, `timeline` cần ít nhất hai mốc, `quote_card` cần nguyên văn trích dẫn và `network` cần 2–6 nhãn. `map_focus` hiển thị lưới tọa độ minh họa và chỉ đặt điểm khi có cặp vĩ độ, kinh độ dạng số.
 
-Khi thiếu cả `GEMINI_API_KEY` và `FAL_KEY`, ứng dụng thông báo trước và dùng SVG cho mọi ảnh minh họa mới trong dự án. Vẽ SVG vẫn cần API ngôn ngữ. Nếu vẽ thất bại, cảnh hiện hình khối trung tính kèm cảnh báo. Ảnh đã có của dự án cũ vẫn được giữ.
+Khi không có nguồn ảnh raster, Studio dùng mô hình ngôn ngữ đang chọn để tạo SVG. Nếu vẽ thất bại, cảnh hiện hình khối trung tính kèm cảnh báo. Ảnh đã có của dự án cũ vẫn được giữ.
 
 Trước khi báo hoàn tất, Studio kiểm tra các nguồn minh họa, độ phân giải gốc nếu biết, nội dung đồ họa, luồng hình, tiếng, thời lượng và SRT. Xem từng mã cảnh ở trạng thái **Cần kiểm tra**. Với dự án cũ dùng radar ngoài ngữ cảnh, bản xuất chuyển sang sơ đồ liên kết và đánh dấu cảnh để duyệt. Đối chiếu từ khóa có thể bỏ sót lỗi hoặc báo nhầm khi câu được diễn đạt lại. Người dựng vẫn cần kiểm tra dữ kiện và xem phim trước khi đăng.
 
@@ -138,10 +155,13 @@ Apple Silicon và Oracle Ampere ARM64:
 ```bash
 cp .env.example .env
 chmod 600 .env
-# Điền NHUBCODE_API_KEY và APP_TOKEN trong .env
+# Đặt APP_TOKEN và OLLAMA_BASE_URL mà container có thể truy cập trong .env
+# Nếu chọn NHUBCODE, đặt LLM_PROVIDER=nhubcode và NHUBCODE_API_KEY
 docker compose up -d --build
 docker compose logs -f app
 ```
+
+Trong container, `127.0.0.1` là chính container. Với Docker Desktop trên Mac có thể thử `OLLAMA_BASE_URL=http://host.docker.internal:11434` nếu Ollama cho phép kết nối từ container.
 
 Mặc định container chỉ bind vào `127.0.0.1:8000`. Có thể truy cập an toàn qua
 SSH tunnel:

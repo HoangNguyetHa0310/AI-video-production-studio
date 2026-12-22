@@ -220,7 +220,7 @@
                   <option value="gemini">Ưu tiên Gemini Native Image</option>
                   <option value="openai">Ưu tiên OpenAI (gpt-image-1)</option>
                   <option value="mflux">Chỉ tạo ảnh trên Mac · MFLUX</option>
-                  <option value="svg_2d">Vector 2D bằng Claude API</option>
+                  <option value="svg_2d">Vector 2D bằng mô hình đang chọn</option>
                 </select>
               </label>
             </details>
@@ -363,14 +363,21 @@
       <p id="settingsStatus" class="field-feedback" role="status" hidden></p>
       <fieldset id="settingsFields" disabled>
         <legend class="sr-only">Thông tin kết nối API</legend>
+        <label class="field" for="cfgProvider">Đạo diễn và vẽ SVG
+          <select id="cfgProvider">
+            <option value="ollama">Ollama trên máy</option>
+            <option value="nhubcode">NHUBCODE qua mạng</option>
+          </select>
+        </label>
+        <label class="field" for="cfgLocalModel">Mô hình Ollama<input id="cfgLocalModel" placeholder="qwen3:4b" autocomplete="off" spellcheck="false"></label>
         <label class="field" for="cfgBaseUrl">Địa chỉ API Nhubcode<input id="cfgBaseUrl" name="apiUrl" type="url" autocomplete="off" spellcheck="false"></label>
-        <label class="field" for="cfgModel">Mô hình AI<input id="cfgModel" name="model" autocomplete="off" spellcheck="false"></label>
+        <label class="field" for="cfgModel">Mô hình NHUBCODE<input id="cfgModel" name="model" autocomplete="off" spellcheck="false"></label>
         <label class="field" for="cfgGeminiKey">Khóa Gemini (tạo ảnh &amp; Vision QA)<input id="cfgGeminiKey" name="geminiKey" type="password" autocomplete="new-password"></label>
         <label class="field" for="cfgOpenAiKey">Khóa OpenAI / ChatGPT (gpt-image-1)<input id="cfgOpenAiKey" name="openaiKey" type="password" autocomplete="new-password"></label>
         <label class="field" for="cfgFalKey">Khóa fal.ai (tùy chọn)<input id="cfgFalKey" name="falKey" type="password" autocomplete="new-password"></label>
       </fieldset>
       <div class="dialog-footer">
-        <a id="quotaLink" href="https://api.nhubcode.io.vn/check" target="_blank" rel="noopener noreferrer">Kiểm tra hạn mức API ↗</a>
+        <a id="quotaLink" hidden target="_blank" rel="noopener noreferrer">Kiểm tra hạn mức API ↗</a>
         <button id="saveSettingsBtn" type="submit" class="button button-primary" disabled>Lưu cài đặt</button>
       </div>
     </form>

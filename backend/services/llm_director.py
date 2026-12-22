@@ -1,15 +1,16 @@
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import math
 import re
-from typing import Any
-import httpx
+from typing import Any, get_args
 
 from backend.config import get_settings
-from backend.models import Shot
+from backend.services.llm_client import call_llm, Progress
+from backend.models import SceneTemplate, Shot, ShotCamera, ShotAtmosphere
+from backend.services.graphic_ideas import direct_graphic_idea
+from backend.services.storyboard_table import SEO, TEXT, array, direct_table, obj, read_table
 
 
 STYLE_BIBLE = {
@@ -149,10 +150,6 @@ JSON SCHEMA TO RETURN:
 }
 """
 
-# Limit concurrent requests to proxy gateway to avoid 502 rate spikes
-_LLM_SEMAPHORE = asyncio.Semaphore(2)
-
-
 def _extract_json_block(text: str) -> dict[str, Any]:
     cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
     fence_match = re.search(r"```(?:json)?\s*(\{.*\})\s*```", cleaned, flags=re.DOTALL)
@@ -165,116 +162,6 @@ def _extract_json_block(text: str) -> dict[str, Any]:
             cleaned = cleaned[first_brace : last_brace + 1]
     cleaned = re.sub(r",\s*([}\]])", r"\1", cleaned)
     return json.loads(cleaned)
-
-
-async def call_claude_llm(
-    system_prompt: str,
-    user_prompt: str,
-    max_tokens: int = 8192,
-    temperature: float = 0.35,
-) -> str:
-    """
-    Calls OpenAI-compatible Claude endpoint using SSE streaming (`stream: True`) so reverse
-    proxies (Cloudflare/Nginx) never hit idle 502 timeouts during long completions,
-    with automatic 4x exponential backoff retry on transient 502/503/504/429 errors.
-    """
-    settings = get_settings()
-    if not settings.nhubcode_api_key:
-        raise RuntimeError("Chưa cấu hình NHUBCODE_API_KEY trong file .env")
-
-    headers = {
-        "Authorization": f"Bearer {settings.nhubcode_api_key}",
-        "Content-Type": "application/json",
-        "Accept": "text/event-stream, application/json",
-        "User-Agent": "CineBoardStudio/1.0",
-    }
-
-    payload = {
-        "model": settings.nhubcode_model,
-        "stream": True,
-        "temperature": temperature,
-        "max_tokens": max_tokens,
-        "reasoning_effort": "low",
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
-    }
-
-    last_err: Exception | None = None
-    async with _LLM_SEMAPHORE:
-        for attempt in range(1, 5):
-            try:
-                timeout = httpx.Timeout(connect=30.0, read=180.0, write=30.0, pool=30.0)
-                async with httpx.AsyncClient(timeout=timeout) as client:
-                    req_payload = dict(payload)
-                    if attempt >= 2:
-                        req_payload.pop("reasoning_effort", None)
-                    async with client.stream(
-                        "POST",
-                        f"{settings.nhubcode_base_url}/chat/completions",
-                        headers=headers,
-                        json=req_payload,
-                    ) as resp:
-                        if resp.status_code in (500, 502, 503, 504, 429):
-                            body = (await resp.aread()).decode(errors="replace")[:300]
-                            raise RuntimeError(f"Transient HTTP {resp.status_code}: {body}")
-
-                        if resp.status_code >= 400:
-                            body = (await resp.aread()).decode(errors="replace")[:400]
-                            raise ValueError(f"LLM API lỗi ({resp.status_code}): {body}")
-
-                        ctype = resp.headers.get("content-type") or ""
-                        if "application/json" in ctype and "event-stream" not in ctype:
-                            raw_bytes = await resp.aread()
-                            obj = json.loads(raw_bytes.decode(errors="replace"))
-                            return obj["choices"][0]["message"]["content"]
-
-                        chunks: list[str] = []
-                        raw_lines: list[str] = []
-                        async for line in resp.aiter_lines():
-                            sline = line.strip()
-                            if not sline:
-                                continue
-                            raw_lines.append(sline)
-                            if sline.startswith("data:"):
-                                dstr = sline[5:].strip()
-                                if dstr == "[DONE]":
-                                    break
-                                try:
-                                    ev = json.loads(dstr)
-                                    if "error" in ev and ev["error"]:
-                                        raise RuntimeError(f"SSE error: {ev['error']}")
-                                    choices = ev.get("choices") or []
-                                    if choices:
-                                        delta = choices[0].get("delta") or {}
-                                        if delta.get("content"):
-                                            chunks.append(delta["content"])
-                                        elif (choices[0].get("message") or {}).get("content"):
-                                            chunks.append(choices[0]["message"]["content"])
-                                except RuntimeError:
-                                    raise
-                                except Exception:
-                                    continue
-
-                        if chunks:
-                            return "".join(chunks)
-
-                        # Fallback if body was plain JSON without content-type header
-                        joined = "\n".join(raw_lines).strip()
-                        if joined.startswith("{"):
-                            obj = json.loads(joined)
-                            return obj["choices"][0]["message"]["content"]
-                        raise RuntimeError("Empty stream response from LLM")
-
-            except ValueError:
-                raise
-            except Exception as exc:
-                last_err = exc
-                if attempt < 4:
-                    await asyncio.sleep(2.2 * attempt)
-
-    raise RuntimeError(f"Không thể kết nối LLM sau 4 lần thử: {last_err}")
 
 
 def infer_target_duration_sec(raw_input: str, explicit_sec: int | None = None) -> int:
@@ -419,6 +306,22 @@ def build_director_system_prompt(language: str = "en") -> str:
     )
 
 
+def _idea_schema(low: int, high: int) -> dict:
+    common = dict(narration_en=TEXT, narration_vi=TEXT, visual_description_vi=TEXT,
+                  camera_motion={"enum": list(get_args(ShotCamera))}, sfx_tags=array(TEXT))
+    art = obj(shot_type={"const": "2d_cinematic"}, **common, art_prompt_en=TEXT,
+              atmosphere_vfx={"enum": list(get_args(ShotAtmosphere))},
+              scene_template={"enum": list(get_args(SceneTemplate))},
+              scene_content=obj(lighting={"enum": ["day", "night", "dusk"]},
+                                action={"enum": ["steady", "opening", "closing"]}, labels=array(TEXT, 0, 6)),
+              sub_shots=array(obj(art_prompt_en=TEXT, visual_focus=TEXT)))
+    graphic = obj(shot_type={"const": "motion_graphic"}, **common, motion_graphic=obj(
+        template={"enum": ["timeline", "network", "data_stat_card", "quote_card", "map_focus"]},
+        headline=TEXT, coordinates=TEXT, stat_value=TEXT, quote_text=TEXT, attribution=TEXT,
+        events=array(obj(date=TEXT, label=TEXT), 0, 6), labels=array(TEXT, 0, 6)))
+    return obj(title=TEXT, continuity=TEXT, shots=array({"anyOf": [art, graphic]}, low, high), seo=SEO)
+
+
 async def build_storyboard_from_input(
     raw_input: str,
     input_mode: str = "script",
@@ -428,13 +331,21 @@ async def build_storyboard_from_input(
     style_preset: dict[str, Any] | None = None,
     voice_id: str = "",
     language: str = "",
+    progress: Progress | None = None,
 ) -> dict[str, Any]:
     resolved_lang = (language or "").lower().split("-")[0]
     if not resolved_lang:
-        resolved_lang = "vi" if voice_id.lower().startswith("vi-") else "en"
+        resolved_lang = "vi" if voice_id.lower().startswith(("vi-", "vieneu:")) else "en"
     style_desc = STYLE_BIBLE.get(visual_style, STYLE_BIBLE["dark_historical_2d"])
     if style_preset and style_preset.get("style_bible_suffix"):
         style_desc = f"{style_desc}. {style_preset['style_bible_suffix']}"
+
+    if (get_settings().llm_provider == "ollama" and input_mode == "script" and
+            (style_preset or {}).get("visual_mode") not in ("motion_graphic_ui", "data_race")):
+        source, rows = read_table(raw_input)
+        if rows:
+            intro = re.split(r"(?m)^\s*\||^.*?\t", raw_input, maxsplit=1)[0]
+            return await direct_table(source, rows, resolved_lang, style_desc, intro + reference_brief, progress)
 
     persona_key = "dark_documentary"
     if style_preset and style_preset.get("visual_mode") == "data_race":
@@ -453,6 +364,10 @@ async def build_storyboard_from_input(
         if resolved_lang == "en" and voice_id.startswith("kokoro:"):
             rate = 2.7
         word_budget = round((resolved_duration - (min_shots + max_shots) * 0.35) * rate)
+        mode = (style_preset or {}).get("visual_mode")
+        if get_settings().llm_provider == "ollama" and mode in {"motion_graphic_ui", "data_race"}:
+            return await direct_graphic_idea(raw_input, reference_brief, mode, resolved_lang, persona_desc,
+                                             word_budget, min_shots, max_shots, progress)
         user_msg = (
             f"TASK: Create a {min_shots}-to-{max_shots}-shot Cinematic Storyboard "
             f"Use about {word_budget} whitespace-delimited spoken words TOTAL across all shots "
@@ -546,13 +461,22 @@ async def build_storyboard_from_input(
             "or frames. The user's script is the source of truth."
         )
 
-    raw_reply = await call_claude_llm(
-        system_prompt=build_director_system_prompt(resolved_lang),
+    system_prompt = build_director_system_prompt(resolved_lang)
+    local_idea = input_mode == "idea" and get_settings().llm_provider == "ollama"
+    if local_idea:
+        system_prompt = system_prompt.split("JSON SCHEMA TO RETURN:")[0]
+    raw_reply = await call_llm(
+        system_prompt=system_prompt,
+        schema=_idea_schema(min_shots, max_shots) if local_idea else "json",
         user_prompt=user_msg,
         max_tokens=16000,
-        temperature=0.3,
+        temperature=0.3, progress=progress,
     )
-    return _extract_json_block(raw_reply)
+    parsed = _extract_json_block(raw_reply)
+    if local_idea:
+        for i, shot in enumerate(parsed["shots"], 1):
+            shot["shot_id"] = f"1.{i}"
+    return parsed
 
 
 async def shorten_narration(shots: list[Shot], language: str, ratio: float) -> dict[str, tuple[str, str]]:
@@ -561,11 +485,12 @@ async def shorten_narration(shots: list[Shot], language: str, ratio: float) -> d
     texts = {s.shot_id: getattr(s, field) or s.narration_en for s in shots}
     request = {sid: {"text": line, "word_limit": max(3, round(len(line.split()) * ratio))}
                for sid, line in texts.items()}
-    result = _extract_json_block(await call_claude_llm(
+    result = _extract_json_block(await call_llm(
         system_prompt="Shorten each line in its original language to the word limit, preserving facts, dates, "
                       "names, numbers, order and quotes. Return one JSON object mapping each shot ID to an object "
                       "with text (shortened line in the same language) and vi (Vietnamese translation).",
-        user_prompt=json.dumps(request, ensure_ascii=False), max_tokens=8000, temperature=0.15))
+        user_prompt=json.dumps(request, ensure_ascii=False), max_tokens=8000, temperature=0.15,
+        schema=obj(**{sid: obj(text=TEXT, vi=TEXT) for sid in texts})))
     revised = {}
     for sid, original in texts.items():
         entry = result.get(sid)
@@ -615,6 +540,41 @@ def _procedural_fallback_svg(shot: Shot, width: int, height: int) -> str:
     <rect width="100%" height="100%" fill="url(#light)"/>{rings}</svg>"""
 
 
+async def _local_vector(shot: Shot, width: int, height: int, style: str) -> str:
+    """Constrain small models to drawing commands. Python owns the XML and canvas."""
+    w, h = (320, 180) if width >= height else (180, 320)
+    color = {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}
+    path = {"type": "string", "pattern": "^M[0-9MLCQHVZmlcqhvz., -]{8,150}$"}
+    schema = obj(top=color, bottom=color, layers=array(obj(subject={"type": "string"}, fill=color, d=path), 10, 16))
+    reply = await call_llm(
+        system_prompt=(
+            f"Illustrate the scene as SVG paths on a {w} by {h} canvas, origin top left, Y down. "
+            "Output a JSON object with top and bottom background gradient colors and 10-16 filled layers. "
+            "The gradient already covers the entire sky. NEVER draw canvas-size rectangles. "
+            "For every layer first name a specific physical part of the scene and its location, "
+            "then choose a hex fill and d, a short closed SVG path that traces that part precisely. "
+            "Use different coordinates for every object. Use C or Q for curves. "
+            "Draw in painter order: environment, large recognizable subject silhouette, individual features, "
+            "highlights, shadows, foreground. Respect scale and use contrast. No text."
+        ),
+        user_prompt=f"Draw: {shot.art_prompt_en or shot.visual_description_vi}. Style: {style}.",
+        schema=schema, max_tokens=2400, temperature=.25)
+    drawing = json.loads(reply)
+    fills = [drawing["top"], drawing["bottom"], *(item["fill"] for item in drawing["layers"])]
+    if not all(re.fullmatch(color["pattern"], value) for value in fills):
+        raise ValueError("Màu SVG không hợp lệ.")
+    if not all(re.fullmatch(path["pattern"], layer["d"]) for layer in drawing["layers"]):
+        raise ValueError("Đường vẽ SVG không hợp lệ.")
+    paths = "".join(f'<path fill="{layer["fill"]}" d="{layer["d"]}"/>'
+                    for layer in drawing["layers"])
+    if not paths or len({layer["d"] for layer in drawing["layers"]}) < 5:
+        raise ValueError("Thiếu đường vẽ riêng biệt.")
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {w} {h}">'
+            '<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">'
+            f'<stop stop-color="{fills[0]}"/><stop offset="1" stop-color="{fills[1]}"/>'
+            f'</linearGradient></defs><rect width="{w}" height="{h}" fill="url(#sky)"/>{paths}</svg>')
+
+
 async def generate_svg_illustration_for_shot(
     shot: Shot,
     width: int = 1920,
@@ -631,10 +591,12 @@ async def generate_svg_illustration_for_shot(
         f"Return ONLY the raw `<svg ...>...</svg>` string."
     )
     try:
-        reply = await call_claude_llm(
+        if get_settings().llm_provider == "ollama":
+            return await _local_vector(shot, width, height, visual_style), False
+        reply = await call_llm(
             system_prompt=sys_prompt,
             user_prompt=user_prompt,
-            max_tokens=12000,
+            schema=None, max_tokens=12000,
             temperature=0.45,
         )
         cleaned = re.sub(r"<think>.*?</think>", "", reply, flags=re.DOTALL).strip()
@@ -645,39 +607,3 @@ async def generate_svg_illustration_for_shot(
     except Exception:
         pass
     return _procedural_fallback_svg(shot, width, height), True
-
-
-async def check_llm_status() -> dict[str, Any]:
-    settings = get_settings()
-    result: dict[str, Any] = {
-        "configured": bool(settings.nhubcode_api_key),
-        "base_url": settings.nhubcode_base_url,
-        "model": settings.nhubcode_model,
-        "quota_check_url": settings.nhubcode_quota_url,
-        "online": False,
-        "available_models": [],
-        "gemini_configured": bool(settings.gemini_api_key),
-        "openai_configured": bool(settings.openai_api_key),
-        "fal_configured": bool(settings.fal_key),
-        "elevenlabs_configured": bool(settings.elevenlabs_api_key),
-        "gemini_image_model": settings.gemini_image_model,
-        "openai_image_model": settings.openai_image_model,
-        "gemini_vision_model": settings.gemini_vision_model,
-    }
-    if not settings.nhubcode_api_key:
-        return result
-
-    headers = {
-        "Authorization": f"Bearer {settings.nhubcode_api_key}",
-        "User-Agent": "CineBoardStudio/1.0",
-    }
-    try:
-        async with httpx.AsyncClient(timeout=12.0) as client:
-            r = await client.get(f"{settings.nhubcode_base_url}/models", headers=headers)
-            if r.status_code == 200:
-                models = [m.get("id") for m in r.json().get("data", []) if m.get("id")]
-                result["online"] = True
-                result["available_models"] = models
-    except Exception as exc:
-        result["error"] = str(exc)
-    return result

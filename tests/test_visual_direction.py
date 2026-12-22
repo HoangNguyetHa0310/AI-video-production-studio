@@ -22,7 +22,7 @@ def scene(sid="1.1", **kwargs):
 
 class DirectionTests(unittest.IsolatedAsyncioTestCase):
     async def test_idea_and_svg_do_not_inject_old_subject(self):
-        with patch.object(llm_director, "call_claude_llm", return_value='{"shots": []}') as call:
+        with patch.object(llm_director, "call_llm", return_value='{"shots": []}') as call:
             await llm_director.build_storyboard_from_input("How hospitals work", "idea")
             call.return_value = "invalid svg"
             svg, procedural = await llm_director.generate_svg_illustration_for_shot(scene())

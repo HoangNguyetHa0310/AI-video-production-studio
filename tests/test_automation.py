@@ -155,7 +155,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(graphic.exception.status_code, 400)
 
     async def test_svg_fallback_is_identified(self):
-        with patch("backend.services.llm_director.call_claude_llm", new_callable=AsyncMock, side_effect=RuntimeError("offline")):
+        with patch("backend.services.llm_director.call_llm", new_callable=AsyncMock, side_effect=RuntimeError("offline")):
             svg, fallback = await generate_svg_illustration_for_shot(Shot(shot_id="1.1"))
         self.assertTrue(fallback)
         self.assertIn("<svg", svg)

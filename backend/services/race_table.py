@@ -12,11 +12,17 @@ RaceTable = dict[str, dict[str, tuple[float, str, str]]]
 
 
 def read_scores(text: str) -> RaceTable:
+    return read_score_sheet(text)[0]
+
+
+def read_score_sheet(text: str) -> tuple[RaceTable, dict[str, str]]:
+    """Keep original spelling separately from case-insensitive lookup keys."""
+    names = {}
     lines = text.splitlines()
     start = next((i for i, line in enumerate(lines)
                   if line.strip().lower().replace("\t", ",") == HEADER), None)
     if start is None:
-        return {}
+        return {}, names
     delimiter = "\t" if "\t" in lines[start] else ","
     table: RaceTable = {}
     units = set()
@@ -36,10 +42,11 @@ def read_scores(text: str) -> RaceTable:
         entries = table.setdefault(date, {})
         if name.casefold() in entries:
             raise ValueError(f"Lặp điểm của {name} tại {date}.")
+        names.setdefault(name.casefold(), name)
         entries[name.casefold()] = score, unit, source
     if len(units) != 1 or len(table) < 2 or any(len(items) < 2 for items in table.values()):
         raise ValueError("Cần một đơn vị thống nhất và ít nhất hai ngày, mỗi ngày từ hai đối thủ.")
-    return table
+    return table, names
 
 
 def apply_scores(races: list[DataRaceSpec], table: RaceTable) -> None:

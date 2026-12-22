@@ -943,13 +943,17 @@ async function checkConnection() {
     const hasRasterProvider = state.hasFal || Boolean(llm?.gemini_configured) || Boolean(llm?.openai_configured);
     setText('sourceNotice', 'Chưa có khóa tạo ảnh (Gemini/OpenAI/fal). Studio sẽ dùng vector 2D / Data Race bằng code cho các cảnh mới.');
     el('sourceNotice').hidden = hasRasterProvider || Boolean(mflux?.weights_detected);
-    const local = el('providerSelect').querySelector('[value="mflux"]');
-    local.disabled = !mflux?.configured || (!mflux.weights_detected && !mflux.generated);
-    local.textContent = 'MFLUX · Chỉ tạo ảnh trên Mac · ' + (mflux?.generated ? 'Đã sinh thử' :
+    const mfluxOption = el('providerSelect').querySelector('[value="mflux"]');
+    mfluxOption.disabled = !mflux?.configured || (!mflux.weights_detected && !mflux.generated);
+    mfluxOption.textContent = 'MFLUX · Chỉ tạo ảnh trên Mac · ' + (mflux?.generated ? 'Đã sinh thử' :
       mflux?.weights_detected ? 'Có tệp mô hình' : mflux?.configured ? 'Thiếu trọng số' : 'Chưa cài CLI');
     if (state.project) renderProject(state.project);
     el('llmStatusPill').dataset.state = llm?.online ? 'online' : 'offline';
-    setText('llmStatusText', llm?.online ? 'AI sẵn sàng' : llm?.configured ? 'AI chưa kết nối' : 'Chưa cấu hình AI');
+    const local = llm?.provider === 'ollama';
+    const name = local ? `Ollama · ${llm.model}` : llm?.model || 'AI';
+    setText('llmStatusText', llm?.online ? name : (local && llm.error) || `${name} chưa kết nối`);
+    el('providerSelect').querySelector('[value="svg_2d"]').textContent = `Vector 2D · ${name}`;
+    el('quotaLink').hidden = !llm?.quota_check_url;
     if (llm?.quota_check_url?.startsWith('https://')) el('quotaLink').href = llm.quota_check_url;
     if (languages?.length && el('languageSelect')) {
       const langSel = el('languageSelect');
@@ -967,6 +971,12 @@ async function checkConnection() {
   }
 }
 
+function showProviderSettings() {
+  const local = el('cfgProvider').value === 'ollama';
+  for (const id of ['cfgBaseUrl', 'cfgModel']) el(id).closest('label').hidden = local;
+  el('cfgLocalModel').closest('label').hidden = !local;
+}
+
 async function openSettings() {
   const dialog = el('settingsModal');
   el('settingsFields').disabled = true;
@@ -975,6 +985,9 @@ async function openSettings() {
   dialog.showModal();
   try {
     const settings = await api('/api/settings');
+    el('cfgProvider').value = settings.LLM_PROVIDER || 'ollama';
+    el('cfgLocalModel').value = settings.OLLAMA_MODEL || 'qwen3:4b';
+    showProviderSettings();
     el('cfgBaseUrl').value = settings.NHUBCODE_BASE_URL || '';
     el('cfgModel').value = settings.NHUBCODE_MODEL || '';
     for (const [id, hasKey] of [
@@ -986,9 +999,9 @@ async function openSettings() {
       el(id).value = '';
       el(id).placeholder = hasKey ? 'Để trống để dùng khóa hiện tại' : 'Nhập khóa API';
     }
-    el('settingsFields').disabled = false;
-    el('saveSettingsBtn').disabled = false;
-    feedback('settingsStatus', '');
+    el('settingsFields').disabled = !settings.allow_runtime_settings;
+    el('saveSettingsBtn').disabled = !settings.allow_runtime_settings;
+    feedback('settingsStatus', settings.allow_runtime_settings ? '' : 'Chế độ chỉ đọc. Có thể đổi LLM_PROVIDER và OLLAMA_MODEL trong .env.');
   } catch (error) {
     feedback('settingsStatus', error.message, 'error');
   }
@@ -1003,6 +1016,8 @@ async function saveSettings(event) {
     await api('/api/settings', {
       method: 'POST',
       body: {
+        LLM_PROVIDER: el('cfgProvider').value,
+        OLLAMA_MODEL: el('cfgLocalModel').value.trim(),
         NHUBCODE_BASE_URL: el('cfgBaseUrl').value.trim(),
         NHUBCODE_MODEL: el('cfgModel').value.trim(),
         GEMINI_API_KEY: el('cfgGeminiKey').value.trim() || '***KEEP***',
@@ -1021,6 +1036,7 @@ async function saveSettings(event) {
 }
 
 function init() {
+  el('cfgProvider').addEventListener('change', showProviderSettings);
   const form = el('productionForm');
   document.querySelector('.skip-link').addEventListener('click', (event) => {
     event.preventDefault();

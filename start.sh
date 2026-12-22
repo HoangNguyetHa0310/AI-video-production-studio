@@ -22,9 +22,6 @@ fi
 if [[ -x "$SCRIPT_DIR/node_modules/.bin/esbuild" ]]; then
   npm run --silent build:preview || echo "Chưa tạo được trình xem trước. Kiểm tra npm ci." >&2
 fi
-if [[ ! -f "$SCRIPT_DIR/.env" ]] && [[ -z "${NHUBCODE_API_KEY:-}" ]]; then
-  echo "Cảnh báo: chưa thấy .env hoặc NHUBCODE_API_KEY; xem .env.example để cấu hình." >&2
-fi
 if [[ -z "${CHROME_BIN:-}" ]] && ! command -v chromium >/dev/null 2>&1 && [[ ! -x '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' ]] && [[ ! -x '/Applications/Chromium.app/Contents/MacOS/Chromium' ]] && [[ ! -x /usr/bin/chromium ]] && [[ ! -x /usr/bin/google-chrome ]]; then
   echo "Cảnh báo: chưa tìm thấy Chrome/Chromium. Cài trình duyệt hoặc đặt CHROME_BIN trong .env." >&2
 fi

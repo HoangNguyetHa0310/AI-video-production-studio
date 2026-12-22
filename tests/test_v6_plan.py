@@ -39,7 +39,7 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
             self.enterContext(patch.object(module, "PROJECTS_DIR", self.folder))
         self.enterContext(patch.object(main, "VIDEO_TEMPLATE_DIR", self.folder))
         self.enterContext(patch.object(main, "list_template_videos", return_value=[]))
-        self.enterContext(patch.object(p, "get_settings", return_value=SimpleNamespace(asset_concurrency=1)))
+        self.enterContext(patch.object(p, "get_settings", return_value=SimpleNamespace(asset_concurrency=1, llm_model="test")))
         self.enterContext(patch.object(visual_review, "get_settings", return_value=SimpleNamespace(gemini_api_key="")))
         self.spoken, self.images = [], []
 
@@ -176,7 +176,7 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_shortening_preserves_numbers_and_translation(self):
         shot = Shot(shot_id="a", narration_en="We counted about 23 ships in the harbor.")
-        with patch("backend.services.llm_director.call_claude_llm",
+        with patch("backend.services.llm_director.call_llm",
                    return_value='{"a":{"text":"23 ships.","vi":"23 tàu."}}'):
             self.assertEqual(await shorten_narration([shot], "en", .6), {"a": ("23 ships.", "23 tàu.")})
             shot.narration_en = "We counted about 24 ships."

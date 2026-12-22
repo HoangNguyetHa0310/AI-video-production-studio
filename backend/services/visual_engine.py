@@ -77,14 +77,17 @@ def get_provider_health_snapshot() -> dict[str, Any]:
             "detail": cd.detail if cd else "",
         }
 
+    local = getattr(s, "llm_provider", "ollama") == "ollama"
+    vector = "ollama_2d_vector" if local else "nhubcode_2d_vector"
     return {
-        "auto_order": ["gemini", "openai", "fal", "mflux", "claude_2d_vector"],
+        "auto_order": ["gemini", "openai", "fal", "mflux", vector],
         "providers": {
             "gemini": _entry("gemini", bool(s.gemini_api_key), s.gemini_image_model),
             "openai": _entry("openai", bool(s.openai_api_key), s.openai_image_model),
             "fal": _entry("fal", bool(s.fal_key), "fal-ai/flux/schnell"),
             "mflux": _mflux_health(),
-            "claude_2d_vector": _entry("claude_2d_vector", bool(s.nhubcode_api_key), s.nhubcode_model),
+            vector: ({"configured": True, "model": getattr(s, "ollama_model", "qwen3:4b"), "status": "local"}
+                     if local else _entry(vector, bool(s.nhubcode_api_key), s.nhubcode_model)),
         },
         "vision_qa": {
             "provider": "gemini",
@@ -456,7 +459,7 @@ async def generate_visual_for_shot(
       1. Gemini Native Image (`gemini-3.1-flash-image` -> `gemini-3-pro-image` -> `gemini-2.5-flash-image`)
       2. OpenAI Images (`gpt-image-1` -> `gpt-image-1-mini`)
       3. fal.ai Flux Schnell (if FAL_KEY configured)
-      4. Claude Bespoke Multi-Layer 2D Vector Illustration + Chrome 1080p Rasterizer (offline/no-quota fallback)
+      4. Language model multi-layer 2D Vector Illustration + Chrome 1080p Rasterizer (offline/no-quota fallback)
     """
     width = 1080 if aspect_ratio == "9:16" else 1920
     height = 1920 if aspect_ratio == "9:16" else 1080
@@ -531,7 +534,7 @@ async def generate_visual_for_shot(
         reason = " · ".join(failed_notes) or "Không thấy CLI mflux-generate"
         raise RuntimeError(f"Chỉ dùng MFLUX cho ảnh. {reason}. Kiểm tra model và bộ nhớ máy.")
 
-    # Fallback: Claude 2D Vector SVG illustration rasterized via Chrome Headless.
+    # Fallback: configured language model generates 2D Vector SVG illustration rasterized via Chrome Headless.
     svg_shot = shot.model_copy(update={"art_prompt_en": raw_prompt}) if prompt_override else shot
     svg_code, procedural = await generate_svg_illustration_for_shot(
         shot=svg_shot,
@@ -546,7 +549,8 @@ async def generate_visual_for_shot(
     warning = _fallback_warning(failed_notes)
     if procedural:
         warning = (warning + " " if warning else "") + "Không tạo được SVG bằng LLM; đang dùng hình minh họa dự phòng đơn giản."
-    return out_png, "procedural_svg" if procedural else "claude_2d_vector", warning
+    vector = "nhubcode_2d_vector" if settings.llm_provider == "nhubcode" else "ollama_2d_vector"
+    return out_png, "procedural_svg" if procedural else vector, warning
 
 
 def _fallback_warning(failed: list[str]) -> str:

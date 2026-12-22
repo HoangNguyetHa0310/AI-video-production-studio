@@ -656,3 +656,5 @@ dialog fieldset { border: 0; padding: 0; margin: 0; }
 #videoContainer[hidden], #livePanel[hidden] { display: none; }
 #livePlayer { background: #04060a; border-radius: var(--radius-md); overflow: hidden; }
 #livePanel .shot-meta { margin: 10px 0 0; }
+
+#settingsFields label[hidden], #quotaLink[hidden] { display: none; }

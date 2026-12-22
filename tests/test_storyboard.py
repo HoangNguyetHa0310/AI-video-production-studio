@@ -25,7 +25,9 @@ class StoryboardTests(unittest.IsolatedAsyncioTestCase):
                   "sfx_description_vi": "Âm thanh"} for shot_id in ids]
         shots[2].update(shot_type="motion_graphic", motion_graphic={"template": "naval_radar_map", "bg_color": "#081B29"})
         shots[6].update(shot_type="motion_graphic", motion_graphic={"template": "vintage_journal_quote", "bg_color": "#F2EAD3", "accent_color": "#C93B2B"})
-        with patch("backend.services.llm_director.call_claude_llm", new_callable=AsyncMock, return_value=json.dumps({"shots": shots})) as call:
+        with patch("backend.services.llm_director.get_settings") as settings, \
+             patch("backend.services.llm_director.call_llm", new_callable=AsyncMock, return_value=json.dumps({"shots": shots})) as call:
+            settings.return_value.llm_provider = "nhubcode"
             result = await build_storyboard_from_input(source)
         self.assertEqual([s["shot_id"] for s in result["shots"]], ids)
         parsed = [Shot.model_validate(s) for s in result["shots"]]
@@ -44,7 +46,7 @@ class StoryboardTests(unittest.IsolatedAsyncioTestCase):
             settings.return_value.gemini_api_key = settings.return_value.fal_key = ""
             for ratio, size in [("16:9", (1920, 1080)), ("9:16", (1080, 1920))]:
                 _, tag, _ = await visual_engine.generate_visual_for_shot(shot, Path(folder) / "scene.png", ratio)
-                self.assertEqual(tag, "claude_2d_vector")
+                self.assertEqual(tag, "ollama_2d_vector")
                 args = draw.await_args.kwargs
                 self.assertEqual((args["width"], args["height"]), size)
                 self.assertTrue(args["shot"].art_prompt_en.endswith("distinctive amber palette"))

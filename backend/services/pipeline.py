@@ -18,6 +18,7 @@ from backend.models import MotionGraphicSpec, Project, SceneContent, SceneTempla
 from backend.services.beat_analyzer import align_shot_cuts_to_music, analyze_audio_beats
 from backend.services.llm_director import build_storyboard_from_input, schedule_sub_shots, shorten_narration
 from backend.services.sfx_engine import build_master_soundtrack, pick_licensed_music_track, synthesize_sfx_for_shot
+from backend.services.storyboard_table import read_table
 from backend.services.race_table import apply_scores, read_scores
 from backend.services.style_extractor import get_style_preset
 from backend.services.thumbnail_engine import generate_youtube_thumbnail
@@ -336,23 +337,8 @@ def _recompute_timeline_and_chapters(project: Project) -> None:
 
 def _preserve_script_rows(parsed: dict, raw: str, language: str) -> None:
     """Only take verbatim text from an unambiguous, language-labelled six-column table."""
-    rows = {}
-    source_language = ""
-    for line in raw.splitlines():
-        if not line.strip().startswith("|"):
-            continue
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) != 6:
-            continue
-        header = cells[2].casefold()
-        if "lời bình" in header or "narration" in header:
-            if "tiếng anh" in header or "english" in header:
-                source_language = "en"
-            elif "tiếng việt" in header or "vietnamese" in header:
-                source_language = "vi"
-        sid = cells[0].strip("*")
-        if re.fullmatch(r"\d+\.\d+", sid):
-            rows[sid] = cells
+    source_language, table = read_table(raw)
+    rows = {row[0]: row for row in table}
     for shot in parsed.get("shots") or []:
         if not isinstance(shot, dict):
             continue
@@ -366,12 +352,12 @@ def _preserve_script_rows(parsed: dict, raw: str, language: str) -> None:
             shot["narration_" + language] = line
             if language == "vi":
                 shot["narration_en"] = line
-        if "motion_graphic" in row[3].lower() or "[motion graphic]" in row[3].lower():
+        if re.search(r"motion[ _]graphic|đồ họa chuyển động", row[3], re.I):
             if shot.get("shot_type") != "motion_graphic":
                 raise ValueError(f"Cảnh {shot['shot_id']} yêu cầu đồ họa bằng code.")
             graphic = shot.get("motion_graphic")
             if isinstance(graphic, dict) and graphic.get("template") in ("quote_card", "vintage_journal_quote"):
-                quotes = re.findall(r"(?<!\w)['‘“]([^'’”]+)['’”](?!\w)", line)
+                quotes = re.findall(r"""(?<!\w)['"‘“](.+?)['"’”](?!\w)""", line)
                 if len(quotes) == 1:
                     graphic["quote_text"] = quotes[0]
 
@@ -461,13 +447,25 @@ async def step1_parse_storyboard(project_id: str) -> Project:
     lang_label = "Tiếng Việt" if effective_lang == "vi" else "Tiếng Anh"
     project.status = "parsing"
     project.progress_percent = 8
-    project.progress_message = f"Đạo diễn AI (Claude Sonnet 5.5) đang bóc tách phân cảnh ({lang_label})..."
+    model = get_settings().llm_model
+    project.progress_message = f"{model} đang phân tích phân cảnh ({lang_label})..."
     _set_stage(project, "parse", project.progress_message)
     save_project(project)
 
     preset_obj = _preset(project)
     table = read_scores(project.raw_input) if preset_obj and preset_obj.visual_mode == "data_race" else {}
+
+    def parsing_progress(message: str) -> None:
+        project.progress_message = f"{model} · {message}"
+        batch = re.match(r"Cảnh (\d+)–\d+/(\d+)", message)
+        if batch:
+            project.progress_percent = 9 + int(10 * (int(batch[1]) - 1) / int(batch[2]))
+        else:
+            project.progress_percent = max(9, project.progress_percent)
+        save_project(project)
+
     parsed = await build_storyboard_from_input(
+        progress=parsing_progress,
         raw_input=project.raw_input,
         input_mode=project.input_mode,
         visual_style=project.visual_style,

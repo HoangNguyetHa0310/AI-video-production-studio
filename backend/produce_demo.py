@@ -21,7 +21,7 @@ async def main() -> None:
         visual_provider="auto",
         subtitles_enabled=True,
     )
-    print(f"[1/3] Created project {proj.id}. Parsing storyboard via Claude API...")
+    print(f"[1/3] Created project {proj.id}. Parsing storyboard...")
     proj = await step1_parse_storyboard(proj.id)
     print(f"      -> Title: {proj.title} ({len(proj.shots)} shots)")
     for s in proj.shots:
