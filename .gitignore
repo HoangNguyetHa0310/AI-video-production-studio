@@ -31,3 +31,6 @@ frontend/preview.bundle.js
 frontend/ui.bundle.js
 frontend/ui.bundle.css
 frontend/ui-fonts/
+
+# User-supplied local visual library
+image_library/

@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 import edge_tts
 
+from backend.services.speech_timing import clean_script, match_transcript, phrase_words, speech_ranges
 from backend.models import Shot, WordTimestamp
 from backend.config import ROOT_DIR, FFMPEG_BIN, FFPROBE_BIN, RENDERER_DIR
 
@@ -115,7 +116,7 @@ def _synthesize_kokoro(text: str, output: Path, voice: str) -> tuple[float, list
     finally:
         wav.unlink(missing_ok=True)
     length = get_audio_duration_sec(output)
-    words = _try_mlx_whisper_words(output, "en") or _fallback_proportional_words(text, length)
+    words = align_recording(output, text, length, "en")
     return length, words
 
 
@@ -210,12 +211,26 @@ def _try_mlx_whisper_words(audio_path: Path, language: str = "en") -> list[WordT
         return []
 
 
+def align_recording(path: Path, text: str, duration: float, language: str) -> list[WordTimestamp]:
+    text = clean_script(text)
+    exact = match_transcript(text, _try_mlx_whisper_words(path, language), duration)
+    if exact:
+        return exact
+    try:
+        phrases = phrase_words(text, speech_ranges(path), language)
+        if phrases:
+            return phrases
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return _fallback_proportional_words(text, duration)
+
+
 _TTS_SEMAPHORE = asyncio.Semaphore(1)
 
 
 def _normalize_tts_text(text: str) -> str:
     """Clean punctuation that frequently triggers edge-tts WebSocket drops."""
-    cleaned = (text or "").replace("—", ", ").replace("–", ", ").replace("…", ".")
+    cleaned = clean_script(text or "").replace("—", ", ").replace("–", ", ").replace("…", ".")
     cleaned = cleaned.replace("“", '"').replace("”", '"').replace("’", "'")
     return " ".join(cleaned.split())
 
@@ -245,7 +260,7 @@ def _synthesize_with_vieneu(text: str, out_audio_path: Path, voice_id: str = "vi
     )
     wav_path.unlink(missing_ok=True)
     vo_dur = get_audio_duration_sec(out_audio_path)
-    words = _try_mlx_whisper_words(out_audio_path, "vi") or _fallback_proportional_words(text, vo_dur, offset_ms=250)
+    words = align_recording(out_audio_path, text, vo_dur, "vi")
     return vo_dur, words
 
 
@@ -315,11 +330,8 @@ async def synthesize_voiceover_for_shot(
 
                 out_audio_path.write_bytes(bytes(audio_bytes))
                 vo_dur = get_audio_duration_sec(out_audio_path)
-                refined = await asyncio.to_thread(_try_mlx_whisper_words, out_audio_path, voice_cfg["language"])
-                if refined:
-                    words = refined
                 if not words:
-                    words = _fallback_proportional_words(text, vo_dur, offset_ms=250)
+                    words = await asyncio.to_thread(align_recording, out_audio_path, text, vo_dur, voice_cfg["language"])
                 # Polite pause between shots to avoid Microsoft edge-tts rate limiting (close code 1006).
                 await asyncio.sleep(0.8)
                 return vo_dur, words

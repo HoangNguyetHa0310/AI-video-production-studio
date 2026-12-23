@@ -51,8 +51,10 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
 
         async def art(*, out_png, prompt_override, **kwargs):
             self.images.append(prompt_override)
-            Image.new("RGB", (1920, 1080), "navy").save(out_png)
-            return out_png, "claude_2d_vector", ""
+            image = Image.new("RGB", (1920, 1080), "navy")
+            image.paste("white", (0, 0, 300 + len(self.images) * 50, 1080))
+            image.save(out_png)
+            return out_png, "test_raster", ""
 
         self.enterContext(patch.object(p, "synthesize_voiceover_for_shot", record))
         self.enterContext(patch.object(p, "generate_visual_for_shot", art))

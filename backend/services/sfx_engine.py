@@ -103,6 +103,7 @@ def synthesize_sfx_for_shot(
     out_path: Path,
     seed: int = 42,
     race_keyframes: list[dict] | None = None,
+    cues: dict[str, float] | None = None,
 ) -> Path:
     rng = np.random.default_rng(seed)
     n = max(SAMPLE_RATE, int(duration_sec * SAMPLE_RATE))
@@ -112,6 +113,8 @@ def synthesize_sfx_for_shot(
     right = np.zeros(n, dtype=np.float32)
 
     tags = set(sfx_tags or [])
+    cues = cues or {}
+    impact = cues.get("impact", min(3.0, duration_sec * .25))
 
     # 1. Ocean Waves / Churning Sea
     if tags & {"night_waves", "ocean_churn", "open_ocean_wind"}:
@@ -126,16 +129,18 @@ def synthesize_sfx_for_shot(
 
     # 2. Torpedo Underwater Whine -> Massive Explosion & Tearing Metal
     if "torpedo_whine" in tags:
-        whine_end = min(n, int(min(3.2, duration_sec * 0.28) * SAMPLE_RATE))
+        start = max(0, min(n-1, int(cues.get("approach", max(0, impact-3.2)) * SAMPLE_RATE)))
+        stop = min(n, max(start + 1, int(impact * SAMPLE_RATE)))
+        whine_end = stop - start
         tw = t[:whine_end]
         freq = np.linspace(210.0, 590.0, whine_end)
         phase = 2 * math.pi * np.cumsum(freq) / SAMPLE_RATE
         whine = np.sin(phase) * (1.0 + 0.35 * np.sin(2 * math.pi * 24.0 * tw)) * np.linspace(0.05, 0.35, whine_end)
-        left[:whine_end] += whine * 0.9
-        right[:whine_end] += whine * 0.6
+        left[start:stop] += whine * 0.9
+        right[start:stop] += whine * 0.6
 
     if "explosion_blast" in tags:
-        hit_idx = min(n - SAMPLE_RATE, int(min(3.0, duration_sec * 0.25) * SAMPLE_RATE))
+        hit_idx = min(n-1, int(impact * SAMPLE_RATE))
         blast_len = min(n - hit_idx, int(5.5 * SAMPLE_RATE))
         if blast_len > 1000:
             tb = np.linspace(0.0, blast_len / SAMPLE_RATE, blast_len, endpoint=False, dtype=np.float32)
@@ -147,7 +152,7 @@ def synthesize_sfx_for_shot(
             right[hit_idx : hit_idx + blast_len] += np.roll(blast, 180) * 0.95
 
     if "metal_tear" in tags:
-        hit_idx = min(n - SAMPLE_RATE, int(min(3.6, duration_sec * 0.32) * SAMPLE_RATE))
+        hit_idx = min(n-1, int(cues.get("metal_tear", impact + .08) * SAMPLE_RATE))
         m_len = min(n - hit_idx, int(3.0 * SAMPLE_RATE))
         if m_len > 500:
             tm = np.linspace(0.0, m_len / SAMPLE_RATE, m_len, endpoint=False, dtype=np.float32)
@@ -187,7 +192,7 @@ def synthesize_sfx_for_shot(
 
     if "sonar_ping" in tags:
         ping_interval = 3.4
-        cur = 0.8
+        cur = cues.get("sonar_ping", .8)
         while cur < duration_sec - 0.8:
             idx = int(cur * SAMPLE_RATE)
             plen = min(n - idx, int(2.4 * SAMPLE_RATE))
@@ -233,7 +238,7 @@ def synthesize_sfx_for_shot(
         right += drone * swell
 
     if "water_whoosh" in tags:
-        for w_time in [duration_sec * 0.28, duration_sec * 0.68]:
+        for w_time in ([cues["water_whoosh"]] if "water_whoosh" in cues else [duration_sec * 0.28, duration_sec * 0.68]):
             idx = int(w_time * SAMPLE_RATE)
             wlen = min(n - idx, int(1.6 * SAMPLE_RATE))
             if wlen > 500:
@@ -246,7 +251,7 @@ def synthesize_sfx_for_shot(
 
     # 7. PBY Catalina Twin Propeller Aircraft Approach
     if "propeller_plane" in tags:
-        start_idx = n // 3
+        start_idx = int(cues.get("propeller_plane", duration_sec / 3) * SAMPLE_RATE)
         plen = n - start_idx
         if plen > 1000:
             tp = np.linspace(0.0, plen / SAMPLE_RATE, plen, endpoint=False)
@@ -269,8 +274,8 @@ def synthesize_sfx_for_shot(
         right[:plen] += rustle * 0.8
 
     if "pen_scratch" in tags:
-        cur = 0.7
-        while cur < duration_sec - 2.2:
+        cur = cues.get("quote", .7)
+        while cur < cues.get("underline", duration_sec - 2.2):
             slen = int(rng.uniform(0.12, 0.34) * SAMPLE_RATE)
             idx = int(cur * SAMPLE_RATE)
             end_s = min(n, idx + slen)
@@ -288,7 +293,7 @@ def synthesize_sfx_for_shot(
             cur += float(rng.uniform(0.18, 0.45))
 
     if "pen_underline" in tags:
-        idx = max(0, int((duration_sec - 2.0) * SAMPLE_RATE))
+        idx = max(0, int(cues.get("underline", duration_sec - 2.0) * SAMPLE_RATE))
         ulen = min(n - idx, int(0.85 * SAMPLE_RATE))
         if ulen > 200:
             tu = np.linspace(0.0, ulen / SAMPLE_RATE, ulen, endpoint=False)
@@ -299,7 +304,7 @@ def synthesize_sfx_for_shot(
 
     # 9. Warm Research Ship Horn (Calypso)
     if "ship_horn" in tags:
-        idx = int(min(1.0, duration_sec * 0.1) * SAMPLE_RATE)
+        idx = int(cues.get("ship_horn", min(1.0, duration_sec * .1)) * SAMPLE_RATE)
         hlen = min(n - idx, int(2.8 * SAMPLE_RATE))
         if hlen > 500:
             th = np.linspace(0.0, hlen / SAMPLE_RATE, hlen, endpoint=False)

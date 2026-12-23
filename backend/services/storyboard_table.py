@@ -64,6 +64,20 @@ def _graphic(visual: str) -> str:
     return "other"
 
 
+def illustration_fields() -> dict:
+    return dict(image_queries=array(TEXT), cut_phrases=array(TEXT),
+                sound_cues=array(obj(tag=TEXT, phrase=TEXT)))
+
+
+DIRECTION_RULES = (
+    "For illustrations give image_queries, one concrete 2-5 word English visual search per image, "
+    "subject plus action, no style, no camera instructions. cut_phrases: for each picture AFTER the first copy its first "
+    "2-6 spoken words VERBATIM in the requested narration language, in order. "
+    "sound_cues: for timed effects pair the exact sfx tag with its verbatim spoken trigger. "
+    "Use empty arrays when none. Never include timestamps in these fields. "
+)
+
+
 def _direction(row: list[str], source: str, lang: str) -> dict:
     fields = {}
     for code in sorted({lang, "vi"} - {source}):
@@ -83,6 +97,7 @@ def _direction(row: list[str], source: str, lang: str) -> dict:
                           quote_text=TEXT, labels=array(TEXT), stat_value=TEXT, coordinates=TEXT)
     else:
         transition = re.search(r"chuyển cảnh sang|cắt sang cảnh|cut to|dissolve to", row[3], re.I)
+        fields.update(illustration_fields())
         fields["art_prompts_en"] = array(TEXT, 2 if transition else 1, 3)
         if "signal_network" in row[3]:
             fields["labels"] = array(TEXT, 2, 6)
@@ -126,8 +141,8 @@ def _assemble(row: list[str], direction: dict, source: str, lang: str) -> dict:
         shot["motion_graphic"] = spec
     else:
         prompts = [p.strip() for p in direction["art_prompts_en"] if p.strip()]
-        if not prompts:
-            raise ValueError(f"Cảnh {sid} thiếu mô tả ảnh.")
+        prompts = prompts or [visual]
+        shot.update({k: direction.get(k, []) for k in illustration_fields()})
         template = next((t for t in get_args(SceneTemplate) if t != "none" and t in visual), "none")
         shot.update(art_prompt_en=prompts[0], scene_template=template, atmosphere_vfx=direction["atmosphere_vfx"])
         if template != "none":
@@ -160,12 +175,12 @@ async def direct_table(source: str, rows: list[list[str]], lang: str, style: str
             f"Write labels, title and SEO in {'Vietnamese' if lang == 'vi' else 'English'}. "
             "narration_vi and narration_en mean faithful Vietnamese and English versions of the spoken column. "
             "art_prompts_en: concise English illustration prompts, 25 words per image. One per distinct action, "
-            "use two for a scene change or rescue. Keep the same characters, setting and era. No lettering. "
-            "continuity: short shared visual details in English. Never invent quotes or numbers. "
+            "use two for a scene change. Keep the same characters, setting and era. No lettering. "
+            "continuity: only recurring character and object identifiers, no time, lighting or setting. Never invent quotes or numbers. "
             "sfx_tags: choose only from night_waves, torpedo_whine, explosion_blast, metal_tear, sinking_bubbles, "
             "ocean_churn, sonar_ping, ship_horn, open_ocean_wind, radio_static, dry_wind, heartbeat, water_whoosh, "
             "sub_bass_drone, propeller_plane, pen_scratch, page_turn, pen_underline, tension_riser, clock_tick. "
-            "Use [] for silence. " + language_rule
+            "Use [] for silence. " + DIRECTION_RULES + language_rule
         )
         text = await call_llm(system_prompt=prompt, user_prompt=json.dumps(
             dict(style=style, brief=brief, continuity=board.get("continuity", ""), rows=batch, language=language_rule), ensure_ascii=False),

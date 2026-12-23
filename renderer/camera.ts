@@ -214,9 +214,9 @@ export function handheldDrift(
 export function impactShake(
   frame: number,
   durationInFrames: number,
+  start = Math.floor(durationInFrames * 0.22),
 ): ResolvedFraming {
-  const start = Math.floor(durationInFrames * 0.22);
-  const end = Math.floor(durationInFrames * 0.52);
+  const end = start + Math.min(32, Math.floor(durationInFrames * 0.3));
   if (frame < start || frame > end) {
     return { scale: 1, x: 0, y: 0, rot: 0 };
   }

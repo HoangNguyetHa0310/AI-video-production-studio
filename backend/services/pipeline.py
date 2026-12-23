@@ -15,8 +15,11 @@ from typing import get_args
 
 from backend.config import CHROME_BIN, FFMPEG_BIN, PROJECTS_DIR, ROOT_DIR, find_executable, get_settings
 from backend.models import MotionGraphicSpec, Project, SceneContent, SceneTemplate, SeoMetadata, Shot, SubShot, VisualBeat
+from backend.services.art_library import artwork_key, inspect_image, select_art, subject_query
 from backend.services.beat_analyzer import align_shot_cuts_to_music, analyze_audio_beats
 from backend.services.llm_director import build_storyboard_from_input, schedule_sub_shots, shorten_narration
+from backend.services.speech_timing import event_times
+from backend.services.voice_engine import align_recording
 from backend.services.sfx_engine import build_master_soundtrack, pick_licensed_music_track, synthesize_sfx_for_shot
 from backend.services.storyboard_table import read_table
 from backend.services.race_table import apply_scores, read_scores
@@ -413,8 +416,12 @@ def validate_storyboard(parsed: dict, raw_input: str = "", input_mode: str = "sc
 
 def _configure_illustrations(project: Project) -> None:
     project.visual_notice = ""
-    if project.visual_provider not in ("mflux", "svg_2d") and not illustration_available(get_settings()):
-        project.visual_notice = "Thiếu nguồn ảnh raster. Cảnh minh họa dùng vector 2D dự phòng."
+    if project.visual_provider == "svg_2d":
+        project.visual_notice = "Vector chỉ dùng phác thảo. Thay ảnh trước khi xuất."
+    elif project.visual_provider in ("library", "archive"):
+        project.visual_notice = "Dùng tư liệu sẵn có. Duyệt nội dung và nguồn ảnh trước khi xuất."
+    elif project.visual_provider != "mflux" and not illustration_available(get_settings()):
+        project.visual_notice = "Thiếu nguồn ảnh. Có thể chọn ảnh từ máy. Studio không tự chuyển sang vector."
 
 
 def _preset(project: Project):
@@ -553,6 +560,11 @@ async def step1_parse_storyboard(project_id: str) -> Project:
                 camera_motion=cam,  # type: ignore[arg-type]
                 camera_description_vi=str(sdata.get("camera_description_vi") or ""),
                 sfx_description_vi=str(sdata.get("sfx_description_vi") or ""),
+                cut_phrases=[str(v) for v in (sdata.get("cut_phrases") or [])],
+                image_queries=[subject_query(str(v)) for v in (sdata.get("image_queries") or [])],
+                cue_phrases={v["tag"]: v["phrase"] for v in (sdata.get("sound_cues") or [])
+                             if isinstance(v, dict) and isinstance(v.get("tag"), str)
+                             and isinstance(v.get("phrase"), str)},
                 sfx_tags=[str(t) for t in (sdata.get("sfx_tags") or [])],
                 motion_graphic=mg,
                 sub_shots=_authored_subs(sdata) if shot_type == "2d_cinematic" else [],
@@ -613,6 +625,19 @@ async def _record(project: Project, shot: Shot) -> None:
     shot.sfx_url = shot.preview_url = None
 
 
+async def _align_existing(project: Project, shot: Shot) -> None:
+    if shot.review_status == "locked" or not shot.voice_url:
+        return
+    if shot.word_timestamps and any(w.source != "estimated" for w in shot.word_timestamps):
+        return
+    path = _local_asset(project, shot.voice_url)
+    if path and path.is_file():
+        lang = _project_language(project)
+        duration = shot.duration_sec - .70 - float(shot.asset_manifest.get("rest_sec", 0))
+        shot.word_timestamps = await asyncio.to_thread(
+            align_recording, path, get_spoken_narration(shot, lang), max(duration, .1), lang)
+
+
 def _schedule(project: Project, shot: Shot) -> None:
     if shot.review_status == "locked":
         return
@@ -620,7 +645,7 @@ def _schedule(project: Project, shot: Shot) -> None:
         _fit_beats_to_duration(shot)
     preset = _preset(project)
     max_cut = min(8, preset.max_cut_sec if preset else 7.5)
-    if shot.duration_sec <= max_cut and not shot.sub_shots:
+    if shot.duration_sec <= max_cut and not shot.sub_shots and len(shot.image_queries) < 2:
         return
     old = {sub.sub_shot_id: sub for sub in shot.sub_shots}
     items = schedule_sub_shots(shot, min_cut_sec=preset.min_cut_sec if preset else 2, max_cut_sec=max_cut)
@@ -631,12 +656,13 @@ def _schedule(project: Project, shot: Shot) -> None:
 async def _make_sfx(project: Project, shot: Shot, index: int) -> None:
     spec = shot.motion_graphic.data_race if shot.motion_graphic.template == "star_trail_race" else None
     events = [k.model_dump() for k in spec.keyframes] if spec else []
-    version = hashlib.sha256(json.dumps([shot.duration_sec, shot.sfx_tags, events], sort_keys=True).encode()).hexdigest()[:16]
+    cues = event_times(shot)
+    version = hashlib.sha256(json.dumps([shot.duration_sec, shot.sfx_tags, events, cues], sort_keys=True).encode()).hexdigest()[:16]
     if shot.asset_manifest.get("sound_version") == version and _exists(project, shot.sfx_url):
         return
     path = project_dir(project.id) / "assets" / f"shot_{shot.shot_id}_sfx_{version}.wav"
     await asyncio.to_thread(synthesize_sfx_for_shot, shot.sfx_tags, shot.duration_sec, path,
-                            seed=index * 53 + 17, race_keyframes=events)
+                            seed=index * 53 + 17, race_keyframes=events, cues=cues)
     shot.sfx_url = _asset_url(project, path)
     shot.asset_manifest.update(sound_version=version, sfx=shot.sfx_url)
 
@@ -652,46 +678,131 @@ async def _artwork(project: Project, shot: Shot, ratio: str, *, regenerate: bool
     slug = ratio.replace(":", "x")
     assets = project_dir(project.id) / "assets"
     preset = _preset(project)
-    suffix = " ".join(filter(None, [project.continuity, preset.style_bible_suffix if preset else ""]))
+    provider = project.visual_provider
+    settings = get_settings()
+    model_info = [str(getattr(settings, name, "")) for name in
+                  ("gemini_image_model", "openai_image_model", "llm_model", "llm_provider")]
+    items = shot.sub_shots or [shot]
     old_url = shot.image_url
-    cache: dict[str, tuple[str, str]] = {}
+    used = set()
     warnings = []
-    # The first authored illustration is also the parent thumbnail.
-    for idx, item in enumerate(shot.sub_shots or [shot]):
+    for idx, item in enumerate(items):
+        previous = item.image_url
+        source = item.visual_source
+        # Keep local overrides and locked art independent of AI model selection.
+        if shot.review_status == "locked":
+            if not _exists(project, previous):
+                raise RuntimeError(f"Cảnh {shot.shot_id} đã khóa và thiếu ảnh.")
+            continue
+        selected = source == "upload" or shot.asset_manifest.get(f"selected_{idx}") == previous
+        if selected and _exists(project, previous) and not regenerate:
+            used.add(shot.asset_manifest.get(f"credit_{idx}", ""))
+            continue
+        query = shot.image_queries[idx] if idx < len(shot.image_queries) else ""
+        if not query and shot.image_queries:
+            query = shot.image_queries[-1]
+        query = subject_query(query)
         prompt = (item.art_prompt_en or shot.art_prompt_en).strip()
-        if prompt not in cache:
-            previous = item.image_url or (shot.image_url if prompt == shot.art_prompt_en else None)
-            source = item.visual_source or shot.visual_source
-            key = "art_" + slug + "_" + hashlib.sha256(prompt.encode()).hexdigest()[:16]
-            if _exists(project, shot.asset_manifest.get(key)):
-                previous = shot.asset_manifest[key]
-                source = shot.asset_manifest.get(key + "_source", source)
-            if (not regenerate and _exists(project, previous) and
-                    (slug in Path(previous).stem or shot.review_status == "locked")):
-                cache[prompt] = previous, source
-            else:
-                if shot.review_status == "locked":
-                    raise RuntimeError(f"Cảnh {shot.shot_id} đã khóa và thiếu ảnh {ratio}.")
-                nonce = uuid.uuid4().int % 2147483647
-                dst = assets / f"shot_{shot.shot_id}_{idx}_{slug}_{nonce}.png"
-                _, source, warning = await generate_visual_for_shot(
-                    shot=shot, out_png=dst, aspect_ratio=ratio, visual_style=project.visual_style,
-                    visual_provider=project.visual_provider, variation_nonce=nonce,
-                    prompt_override=f"{prompt}. {suffix}" if suffix else prompt)
-                cache[prompt] = _asset_url(project, dst), source
-                if warning:
-                    warnings.append(warning)
-            shot.asset_manifest[key], shot.asset_manifest[key + "_source"] = cache[prompt]
-        item.image_url, item.visual_source = cache[prompt]
-    first_url, first_source = next(iter(cache.values()))
+        # Repeated or style-only directions cannot replace the authoritative row.
+        repeated = sum(i.art_prompt_en == prompt for i in items) > 1
+        if repeated or any(other is not shot and other.art_prompt_en == prompt for other in project.shots):
+            prompt = f"{shot.visual_description_vi}. {query}. {item.camera_motion}. View {idx+1} of {len(items)}."
+        elif query:
+            prompt = f"Required subject and action: {query}. {prompt}"
+        suffix = " ".join(filter(None, [project.continuity, preset.style_bible_suffix if preset else ""]))
+        prompt = f"{prompt}. {suffix}" if suffix else prompt
+        retrieval = provider in ("library", "archive")
+        key = artwork_key(ratio, provider, [idx, query] if retrieval else
+                          [idx, prompt, shot.visual_description_vi, model_info, project.visual_style, project.reference_brief])
+        cached = shot.asset_manifest.get(key)
+        credit_key = f"credit_{idx}"
+        if not regenerate and _exists(project, cached):
+            item.image_url = cached
+            item.visual_source = shot.asset_manifest.get(key + "_source", "")
+            if retrieval:
+                shot.asset_manifest[credit_key] = shot.asset_manifest.get(key + "_credit", "")
+                used.add(shot.asset_manifest[credit_key])
+            continue
+        nonce = uuid.uuid4().int % 2147483647
+        dst = assets / f"shot_{shot.shot_id}_{idx}_{slug}_{nonce}.png"
+        if retrieval:
+            if regenerate:
+                used.add(shot.asset_manifest.get(credit_key, ""))
+            try:
+                source, credit = await select_art(query, dst, ratio, provider == "archive", used)
+            except (ValueError, RuntimeError) as exc:
+                if regenerate:
+                    raise
+                # A missing picture must not lose speech, other images, or trigger paid fallback.
+                warnings.append(f"Ảnh {idx+1} · {exc}")
+                item.image_url = None
+                item.visual_source = ""
+                shot.asset_manifest.pop(credit_key, None)
+                continue
+            shot.asset_manifest[key + "_credit"] = shot.asset_manifest[credit_key] = credit
+            shot.review_status = "review"
+            used.add(credit)
+        else:
+            _, source, warning = await generate_visual_for_shot(
+                shot=shot, out_png=dst, aspect_ratio=ratio, visual_style=project.visual_style,
+                visual_provider=provider, variation_nonce=nonce, prompt_override=prompt)
+            shot.asset_manifest.pop(credit_key, None)
+            if warning:
+                warnings.append(warning)
+        item.image_url, item.visual_source = _asset_url(project, dst), source
+        shot.asset_manifest[key], shot.asset_manifest[key + "_source"] = item.image_url, source
+    first_url, first_source = items[0].image_url, items[0].visual_source
     if first_url != old_url or regenerate:
         shot.hero_enabled = False
         shot.hero_video_url = shot.preview_url = None
         shot.visual_warning = ""
     shot.image_url, shot.visual_source = first_url, first_source
-    if warnings:
+    if warnings or provider in ("library", "archive"):
         shot.visual_warning = " ".join(dict.fromkeys(warnings))
-    shot.asset_manifest["image"] = first_url
+    shot.asset_manifest["image"] = first_url or ""
+
+
+def check_artwork(project: Project) -> list[str]:
+    """Review every source before rendering. Approvals cannot bypass invalid pixels."""
+    blocked = []
+    seen = {}
+    for shot in project.shots:
+        if shot.shot_type != "2d_cinematic" or shot.scene_template != "none":
+            continue
+        for item in shot.sub_shots or [shot]:
+            label = getattr(item, "sub_shot_id", shot.shot_id)
+            path = _local_asset(project, item.image_url)
+            try:
+                if not path:
+                    raise ValueError("Thiếu ảnh.")
+                fingerprint, warning = inspect_image(path)
+                if item.visual_source.endswith("_vector") or item.visual_source == "procedural_svg":
+                    raise ValueError("Hình phác thảo. Hãy thay ảnh trước khi xuất.")
+                if fingerprint in seen:
+                    warning = f"Ảnh trùng với {seen[fingerprint]}."
+                seen[fingerprint] = label
+                if item.visual_source in ("library", "openverse") and not warning:
+                    warning = "Đối chiếu ảnh tư liệu và nguồn với lời bình."
+                if warning and shot.review_status not in ("approved", "locked"):
+                    raise ValueError(warning)
+            except ValueError as exc:
+                message = f"{label} · {exc}"
+                if message not in shot.review_notes:
+                    shot.review_notes.append(message)
+                blocked.append(shot.shot_id)
+    return list(dict.fromkeys(blocked))
+
+
+async def _pause_for_art(project: Project) -> bool:
+    blocked = await asyncio.to_thread(check_artwork, project)
+    if not blocked:
+        return False
+    project.status = "needs_review"
+    ids = ", ".join(blocked)
+    project.quality_checks.update(artwork_ok=False, review_shots=ids, editorial_ok=False)
+    _set_stage(project, "review", f"Dừng trước khi xuất. Kiểm tra ảnh cảnh {ids}.")
+    save_project(project)
+    return True
 
 
 async def _subtitles(project: Project) -> None:
@@ -722,13 +833,20 @@ async def step2_generate_assets(project_id: str) -> Project:
                     shot.generation_attempt += 1
                     if not _exists(project, shot.voice_url):
                         await _record(project, shot)
+                    else:
+                        await _align_existing(project, shot)
                 else:
                     _schedule(project, shot)
                     await _make_sfx(project, shot, index)
                     await _artwork(project, shot, project.aspect_ratio)
                     shot.asset_manifest["voice"] = shot.voice_url or ""
                     shot.asset_manifest.pop("pending", None)
-                    shot.status = "ready"
+                    if (shot.shot_type == "2d_cinematic" and shot.scene_template == "none"
+                            and any(not item.image_url for item in shot.sub_shots or [shot])):
+                        shot.status = "draft"
+                        shot.asset_manifest["pending"] = "1"
+                    else:
+                        shot.status = "ready"
                     if shot.review_status != "approved":
                         shot.review_status = "review"
                     done = sum(s.status == "ready" for _, s in active)
@@ -781,6 +899,8 @@ async def step2_generate_assets(project_id: str) -> Project:
 
     await _subtitles(project)
     project.quality_checks = review_project(project, assets, project.aspect_ratio)
+    if await _pause_for_art(project):
+        return project
     project.status = "assets_ready"
     _set_stage(project, "review", "Đã tạo tài nguyên. Bạn có thể xem thử hoặc xuất video.")
     project.progress_percent = 68
@@ -850,6 +970,7 @@ def composition_props(project: Project, single: Shot | None = None) -> dict:
                 "end_sec": shot.duration_sec if single else shot.end_sec,
                 "asset_rel_path": rel_asset,
                 "hero_rel_path": hero_path,
+                "event_times": event_times(shot),
                 "word_timestamps": [w.model_dump() for w in shot.word_timestamps],
                 "motion_graphic": render_graphic(project, shot).model_dump(),
                 "limit_zoom": limit_zoom,
@@ -909,9 +1030,16 @@ async def _step3_render_video_unlocked(
     for idx, shot in enumerate(project.shots):
         if shot.asset_manifest.get("pending"):
             raise ValueError(f"Cảnh {shot.shot_id} chưa cập nhật. Hãy tiếp tục sản xuất trước khi xuất.")
-        if shot.motion_graphic.data_race and shot.review_status != "locked":
+        if shot.review_status != "locked":
+            await _align_existing(project, shot)
+            # Export is read-only with respect to imagery. Never spend quota or change
+            # the reviewed selection because a legacy cache key or ratio changed.
+            if shot.sub_shots and shot.shot_type == "2d_cinematic" and shot.scene_template == "none":
+                original = shot.sub_shots
+                _schedule(project, shot)
+                if len(shot.sub_shots) != len(original):
+                    shot.sub_shots = original
             await _make_sfx(project, shot, idx)
-        await _artwork(project, shot, target_ratio)
 
     _recompute_timeline_and_chapters(project)
 
@@ -925,6 +1053,9 @@ async def _step3_render_video_unlocked(
         project.outputs["srt"] = f"/media/{project.id}/exports/subtitles_en.srt"
     project.quality_checks = review_project(project, assets_dir, target_ratio)
     save_project(project)
+
+    if await _pause_for_art(project):
+        return project
 
     # 1. Build Master Audio Track (VO + Foley SFX + Dark Documentary Score + Audio Ducking)
     shot_timings = []
@@ -1122,6 +1253,8 @@ async def run_full_production_pipeline(project_id: str) -> Project:
             shot.status != "ready" and shot.review_status != "locked" for shot in project.shots
         ):
             project = await step2_generate_assets(project_id)
+        if project.status == "needs_review":
+            return project
         if project.status not in ("assets_ready", "completed"):
             raise RuntimeError(project.progress_message or "Asset generation did not complete")
         if project.status != "completed":

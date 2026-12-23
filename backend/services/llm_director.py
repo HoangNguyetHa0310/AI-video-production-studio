@@ -7,6 +7,8 @@ import re
 from typing import Any, get_args
 
 from backend.config import get_settings
+from backend.services.storyboard_table import illustration_fields, DIRECTION_RULES
+from backend.services.speech_timing import event_times
 from backend.services.llm_client import call_llm, Progress
 from backend.models import SceneTemplate, Shot, ShotCamera, ShotAtmosphere
 from backend.services.graphic_ideas import direct_graphic_idea
@@ -115,6 +117,9 @@ JSON SCHEMA TO RETURN:
       "camera_description_vi": "Vietnamese camera direction",
       "sfx_description_vi": "Vietnamese SFX description",
       "sfx_tags": [],
+      "image_queries": [],
+      "cut_phrases": [],
+      "sound_cues": [],
       "beats": [
         {
           "at_sec": 6.5,
@@ -208,7 +213,8 @@ def schedule_sub_shots(
     min_cut = max(1.5, float(min_cut_sec))
     max_cut = min(8.0, max(min_cut + 0.5, float(max_cut_sec)))
 
-    if duration <= max_cut and len(existing) <= 1:
+    requested = len(getattr(shot, "image_queries", []))
+    if duration <= max_cut and max(len(existing), requested) <= 1:
         base = existing[0] if existing else None
         return [{
             "sub_shot_id": getattr(base, "sub_shot_id", f"{shot_id}a"),
@@ -220,7 +226,7 @@ def schedule_sub_shots(
             "shot_type": getattr(base, "shot_type", getattr(shot, "shot_type", "2d_cinematic")),
         }]
 
-    count = max(len(existing), math.ceil(duration / max_cut))
+    count = max(len(existing), requested, math.ceil(duration / max_cut))
     # Keep every authored beat, even for a very short take.
     min_cut = min(min_cut, duration / count)
 
@@ -232,6 +238,9 @@ def schedule_sub_shots(
         if (getattr(w, "end_ms", w.get("end_ms", 0) if isinstance(w, dict) else 0)) > 0
     })
 
+    cues = event_times(shot) if hasattr(shot, "sfx_tags") else {}
+    # Keep every authored image in order. Prefer a verbatim speech anchor to an even split.
+    anchors = {i: cues[f"cut_{i}"] for i in range(1, count) if f"cut_{i}" in cues}
     for idx in range(1, count):
         ideal = duration * idx / count
         remaining = count - idx
@@ -239,6 +248,15 @@ def schedule_sub_shots(
         upper = min(boundaries[-1] + max_cut, duration - remaining * min_cut)
         candidates = [t for t in word_ends if lower <= t <= upper]
         chosen = min(candidates, key=lambda t: abs(t - ideal)) if candidates else min(upper, max(lower, ideal))
+        anchor = anchors.get(idx)
+        if anchor is not None and lower <= anchor <= upper:
+            chosen = anchor
+        elif words:
+            starts = [w.start_ms/1000 for prev, w in zip(words, words[1:])
+                      if hasattr(w, "start_ms") and w.start_ms - prev.end_ms >= 160
+                      and lower <= w.start_ms/1000 <= upper]
+            if starts:
+                chosen = min(starts, key=lambda t: abs(t - ideal))
         boundaries.append(round(chosen, 2))
     boundaries.append(round(duration, 2))
 
@@ -309,7 +327,7 @@ def build_director_system_prompt(language: str = "en") -> str:
 def _idea_schema(low: int, high: int) -> dict:
     common = dict(narration_en=TEXT, narration_vi=TEXT, visual_description_vi=TEXT,
                   camera_motion={"enum": list(get_args(ShotCamera))}, sfx_tags=array(TEXT))
-    art = obj(shot_type={"const": "2d_cinematic"}, **common, art_prompt_en=TEXT,
+    art = obj(shot_type={"const": "2d_cinematic"}, **common, **illustration_fields(), art_prompt_en=TEXT,
               atmosphere_vfx={"enum": list(get_args(ShotAtmosphere))},
               scene_template={"enum": list(get_args(SceneTemplate))},
               scene_content=obj(lighting={"enum": ["day", "night", "dusk"]},
@@ -404,6 +422,7 @@ async def build_storyboard_from_input(
                 "ocean_churn, sonar_ping, ship_horn, open_ocean_wind."
             )
 
+    user_msg += DIRECTION_RULES
     user_msg += (
         "\nAdd top-level continuity (short English visual identifiers to repeat for recurring subjects). "
         "For each illustrated shot longer than 8s include sub_shots of 2-8s, each with sub_shot_id "

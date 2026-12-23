@@ -154,6 +154,14 @@ def review_project(project: Project, assets: Path, ratio: str) -> dict[str, str 
                 notes.append("Thiếu clip điểm nhấn. Cảnh dùng lại ảnh minh họa.")
             else:
                 templates.add("wan_image_to_video")
+        for sub in shot.sub_shots:
+            if sub.visual_source == "openverse" and sub.image_url and sub.image_url != shot.image_url:
+                try:
+                    with Image.open(assets / Path(sub.image_url).name) as img:
+                        original = img.info.get("cineboard_original_size", "chưa rõ")
+                    notes.append(f"{sub.sub_shot_id} · Ảnh tư liệu gốc {original}. Kiểm tra độ nét.")
+                except OSError:
+                    notes.append(f"{sub.sub_shot_id} · Thiếu ảnh tư liệu.")
         if shot.visual_source == "ollama_2d_vector":
             notes.append("Kiểm tra bản phác thảo SVG của Ollama có đúng chủ thể và hành động trong kịch bản.")
         if shot.visual_warning:
@@ -394,6 +402,10 @@ async def run_vision_self_qa(
         return result
 
     settings = get_settings()
+    if project and project.visual_provider in ("library", "archive"):
+        result["vision_verdict"] = "skipped"
+        result["vision_summary"] = "Chỉ kiểm tra pixel cục bộ trong chế độ tư liệu."
+        return result
     if not settings.gemini_api_key:
         result["vision_verdict"] = "skipped"
         result["vision_summary"] = "Chưa có GEMINI_API_KEY; mới chạy kiểm tra pixel cơ bản."

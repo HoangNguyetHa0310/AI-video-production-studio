@@ -113,7 +113,7 @@ async def search_openverse_images(
         if resp.status_code != 200:
             raise RuntimeError(f"Openverse Images API trả về HTTP {resp.status_code}")
         results = resp.json().get("results") or []
-    return [_normalize_image_item(r) for r in results if r.get("url")]
+    return [_normalize_image_item(r) for r in results if r.get("url") and r.get("license")]
 
 
 async def import_openverse_audio_to_library(

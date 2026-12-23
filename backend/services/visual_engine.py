@@ -435,12 +435,10 @@ def _try_mflux_local(prompt: str, width: int, height: int, out_png: Path, seed: 
 def _resolve_provider_order(visual_provider: str) -> list[str]:
     if visual_provider == "svg_2d":
         return []
-    if visual_provider == "mflux":
-        return ["mflux"]
-    if visual_provider == "openai":
-        return ["openai", "gemini", "fal", "mflux"]
-    if visual_provider == "gemini":
-        return ["gemini", "openai", "fal", "mflux"]
+    if visual_provider in ("mflux", "openai", "gemini"):
+        return [visual_provider]
+    if visual_provider in ("archive", "library"):
+        return []
     # "auto" or "ai_image": cloud APIs first, then local 0 USD mflux MLX if installed.
     return ["gemini", "openai", "fal", "mflux"]
 
@@ -459,7 +457,7 @@ async def generate_visual_for_shot(
       1. Gemini Native Image (`gemini-3.1-flash-image` -> `gemini-3-pro-image` -> `gemini-2.5-flash-image`)
       2. OpenAI Images (`gpt-image-1` -> `gpt-image-1-mini`)
       3. fal.ai Flux Schnell (if FAL_KEY configured)
-      4. Language model multi-layer 2D Vector Illustration + Chrome 1080p Rasterizer (offline/no-quota fallback)
+      4. Local MFLUX. Vector sketches require explicit selection.
     """
     width = 1080 if aspect_ratio == "9:16" else 1920
     height = 1920 if aspect_ratio == "9:16" else 1080
@@ -534,7 +532,11 @@ async def generate_visual_for_shot(
         reason = " · ".join(failed_notes) or "Không thấy CLI mflux-generate"
         raise RuntimeError(f"Chỉ dùng MFLUX cho ảnh. {reason}. Kiểm tra model và bộ nhớ máy.")
 
-    # Fallback: configured language model generates 2D Vector SVG illustration rasterized via Chrome Headless.
+    if visual_provider != "svg_2d":
+        reason = " · ".join(failed_notes) or "Chưa cấu hình nguồn ảnh khả dụng"
+        raise RuntimeError(f"{reason}. Chọn ảnh từ máy hoặc thử lại.")
+
+    # Sketch mode is explicit and cannot silently replace a production image.
     svg_shot = shot.model_copy(update={"art_prompt_en": raw_prompt}) if prompt_override else shot
     svg_code, procedural = await generate_svg_illustration_for_shot(
         shot=svg_shot,

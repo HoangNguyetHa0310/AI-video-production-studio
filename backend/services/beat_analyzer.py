@@ -203,7 +203,7 @@ def align_shot_cuts_to_music(
 
         # 2. Snap internal SubShot boundaries (keeping sub_shots contiguous)
         sub_shots = getattr(shot, "sub_shots", None) or []
-        if len(sub_shots) >= 2:
+        if len(sub_shots) >= 2 and not getattr(shot, "cut_phrases", []):
             for idx in range(len(sub_shots) - 1):
                 cur = sub_shots[idx]
                 nxt = sub_shots[idx + 1]

@@ -29,7 +29,7 @@ const state = {
   hasFal: false, projectId: '', project: null, projects: [], pollTimer: null,
   referenceBrief: '', referenceRequest: null, previewRatio: '', shotSnapshot: '',
   shotDrafts: new Map(), actionPending: false, routeVersion: 0,
-  initializedRatio: false, preview: null, stylePresets: [], templateVideos: [], selectedPresetId: 'star_trail_race',
+  initializedRatio: false, preview: null, stylePresets: [], templateVideos: [], selectedPresetId: 'dark_documentary_2d',
 };
 
 async function api(path, { method = 'GET', body, signal } = {}) {
@@ -776,8 +776,9 @@ function renderProject(project) {
   setText('projMeta', metaParts.join(' · '));
 
   const review = project.quality_checks?.review_shots;
-  setText('visualNotice', project.visual_notice || '');
-  el('visualNotice').hidden = !project.visual_notice;
+  const notice = project.quality_checks?.artwork_ok === false ? project.progress_message : project.visual_notice;
+  setText('visualNotice', notice || '');
+  el('visualNotice').hidden = !notice;
   el('reviewNotice').hidden = project.status !== 'needs_review';
   setText('reviewNotice', review ? 'Cần xem lại ' + review.split(',').length + ' cảnh  →' : 'Xem kết quả kiểm duyệt  →');
   el('progressBox').hidden = ['completed', 'needs_review'].includes(project.status);
@@ -793,7 +794,8 @@ function renderProject(project) {
     : '';
   setText('progressMessageText', [project.progress_message, qualityMessage].filter(Boolean).join(' '));
   el('retryFailedBtn').hidden = project.status !== 'error';
-  el('resumeProjectBtn').hidden = !['error', 'ready_to_generate', 'assets_ready'].includes(project.status);
+  el('resumeProjectBtn').hidden = !['error', 'ready_to_generate', 'assets_ready'].includes(project.status)
+    && !(project.status === 'needs_review' && project.shots.some(shot => shot.asset_manifest?.pending));
   el('resumeProjectBtn').textContent = 'Tiếp tục sản xuất';
   el('resumeProjectBtn').classList.add('button-soft');
   el('resumeProjectBtn').classList.remove('button-primary');
@@ -813,7 +815,9 @@ function renderProject(project) {
   }
 
   const seo = project.seo || {};
-  setText('ytSeoBox', [seo.youtube_title, seo.youtube_description, project.quality_checks?.music_credit, seo.chapters?.join('\n')].filter(Boolean).join('\n\n') || 'Nội dung sẽ hiện khi kịch bản đã được chia cảnh.');
+  const credits = [...new Set(project.shots.flatMap(s => Object.entries(s.asset_manifest || {})
+    .filter(([k, v]) => /^credit_\d+$/.test(k) && v.includes('https://')).map(([, v]) => v)))];
+  setText('ytSeoBox', [seo.youtube_title, seo.youtube_description, ...credits, project.quality_checks?.music_credit, seo.chapters?.join('\n')].filter(Boolean).join('\n\n') || 'Nội dung sẽ hiện khi kịch bản đã được chia cảnh.');
   setText('socialSeoBox', [
     seo.tiktok_caption && `TikTok / Shorts\n${seo.tiktok_caption}`,
     seo.facebook_caption && `Facebook Reels\n${seo.facebook_caption}`,
@@ -929,9 +933,13 @@ function renderShots(project) {
     const image = mediaPath(shot.preview_url || shot.image_url);
     const voice = mediaPath(shot.voice_url);
     const notes = new Set(shot.review_notes || []);
+    if (shot.word_timestamps?.some(w => ['estimated', 'phrase_estimate'].includes(w.source))) {
+      notes.add('Phụ đề theo cụm lời. Mốc từng từ là ước lượng.');
+    }
     if (shot.visual_warning && !templatePreview) notes.add(shot.visual_warning);
     const hero = !templatePreview && !motion && mediaPath(shot.hero_video_url);
     const locked = shot.review_status === 'locked';
+    if (shot.error_message) notes.add(shot.error_message);
     if (shot.asset_manifest?.pending) notes.add('Cảnh vừa sửa cần cập nhật tài nguyên trước khi xuất.');
     const approved = shot.review_status === 'approved';
     const draft = state.shotDrafts.get(shotDraftKey(project.id, shot.shot_id));
@@ -954,6 +962,19 @@ function renderShots(project) {
           ${template === 'signal_network' && shot.scene_content?.labels?.length
             ? `<p class="shot-meta">${escapeHtml(shot.scene_content.labels.join(' · '))}</p>` : ''}
           ${subShots.length ? `<div class="subshot-pills">${subShots.map((s) => `<span class="subshot-pill">${escapeHtml(s.sub_shot_id)} (${number.format(s.start_sec)}–${number.format(s.end_sec)}s)</span>`).join('')}</div>` : ''}
+          ${!motion && !templatePreview ? (subShots.length ? subShots : [shot]).map((part, i) => `
+            <div class="art-choice" data-index="${i}">
+              ${mediaPath(part.image_url) ? `<img loading="lazy" alt="Ảnh ${i+1}" src="${escapeHtml(mediaPath(part.image_url))}">` : ''}
+              <div><small>Ảnh ${i+1} · ${escapeHtml(shot.asset_manifest?.['credit_'+i] || part.visual_source || 'Chưa có tư liệu')}</small>
+              ${locked ? '' : `<input aria-label="Từ khóa ảnh ${i+1} cảnh ${id}" name="query" maxlength="100" placeholder="Từ khóa chủ thể" value="${escapeHtml(shot.image_queries?.[i] || '')}">
+              <div class="button-row">
+                <button type="button" class="button button-small" data-action="local">Tìm trên máy</button>
+                <button type="button" class="button button-small" data-action="archive" title="Gửi từ khóa tới Openverse nếu không có ảnh trên máy">Tìm Openverse</button>
+                <button type="button" class="button button-small button-soft" data-action="choose">Chọn ảnh</button>
+                <input hidden name="image" type="file" accept="image/png,image/jpeg,image/webp" data-action="upload">
+              </div>`}
+              </div>
+            </div>`).join('') : ''}
           <label class="field" for="narration-${id}">Lời bình tiếng ${vi ? 'Việt' : 'Anh'}
             <textarea id="narration-${id}" name="narration" rows="3" lang="${vi ? 'vi' : 'en'}" ${locked ? 'data-locked disabled' : ''}>${escapeHtml(draft ?? spokenText(project, shot))}</textarea>
           </label>
@@ -975,7 +996,7 @@ function renderShots(project) {
             <button id="shot-save-${id}" type="button" class="button button-small button-soft" data-action="save" ${locked ? 'data-locked disabled' : ''}>Lưu lời bình</button>
             ${locked ? '' : `<button id="shot-review-${id}" type="button" class="button button-small" data-action="review" aria-pressed="${approved}">${approved ? 'Bỏ duyệt' : 'Duyệt cảnh'}</button>`}
             <button id="shot-lock-${id}" type="button" class="button button-small" data-action="lock" ${!locked && (shot.asset_manifest?.pending || shot.status !== 'ready') ? 'data-locked disabled title="Cập nhật tài nguyên trước khi khóa"' : ''}>${locked ? 'Mở khóa' : 'Khóa cảnh'}</button>
-            ${!motion && !locked && !templatePreview ? `<button id="shot-visual-${id}" type="button" class="button button-small" data-action="visual">Tạo lại ảnh</button>` : ''}
+            ${!motion && !locked && !templatePreview ? `<button id="shot-visual-${id}" type="button" class="button button-small" data-action="visual">${['library','archive'].includes(project.visual_provider) ? 'Tìm lại ảnh' : 'Tạo lại ảnh'}</button>` : ''}
             <button id="shot-still-${id}" type="button" class="button button-small" data-action="still">Xem 1 Frame</button>
             ${!locked && image && !motion && !templatePreview && (state.hasFal || hero)
               ? `<button type="button" class="button button-small" data-action="hero">${shot.hero_enabled ? 'Tắt clip điểm nhấn' : hero ? 'Dùng lại clip' : 'Tạo clip 5 giây · Có phí'}</button>` : ''}
@@ -1032,9 +1053,29 @@ async function projectAction(operation) {
 function handleShot(button) {
   const shotId = button.closest('[data-shot]').dataset.shot;
   const action = button.dataset.action;
+  const choice = button.closest('.art-choice');
+  if (action === 'choose') {
+    choice.querySelector('[name=image]').click();
+    return;
+  }
   void projectAction(async (project, projectId) => {
     const path = `${project}/shots/${encodeURIComponent(shotId)}`;
     const shot = state.project.shots.find((item) => item.shot_id === shotId);
+    if (choice) {
+      const body = new FormData();
+      if (action === 'upload') {
+        if (!button.files?.length) return null;
+        body.append('file', button.files[0]);
+        button.value = '';
+      } else {
+        const query = choice.querySelector('[name=query]').value.trim();
+        if (!query) throw new Error('Nhập từ khóa tìm ảnh.');
+        body.append('query', query);
+        body.append('online', String(action === 'archive'));
+      }
+      await api(`${path}/art/${choice.dataset.index}`, {method:'POST', body});
+      return 'Đã thay ảnh. Giọng đọc và các đoạn khác được giữ nguyên.';
+    }
     if (action === 'save') {
       const draftKey = shotDraftKey(projectId, shotId);
       const text = el(`narration-${shotId}`).value;
@@ -1122,7 +1163,7 @@ async function checkConnection() {
     const { llm, voices, languages, mflux } = await api('/api/health');
     state.hasFal = Boolean(llm?.fal_configured);
     const hasRasterProvider = state.hasFal || Boolean(llm?.gemini_configured) || Boolean(llm?.openai_configured);
-    setText('sourceNotice', 'Chưa có khóa tạo ảnh (Gemini/OpenAI/fal). Studio sẽ dùng vector 2D / Data Race bằng code cho các cảnh mới.');
+    setText('sourceNotice', 'Bạn có thể dùng kho ảnh, Openverse và đồ họa bằng code mà không cần khóa tạo ảnh.');
     el('sourceNotice').hidden = hasRasterProvider || Boolean(mflux?.weights_detected);
     const mfluxOption = el('providerSelect').querySelector('[value="mflux"]');
     mfluxOption.disabled = !mflux?.configured || (!mflux.weights_detected && !mflux.generated);
@@ -1133,7 +1174,7 @@ async function checkConnection() {
     const local = llm?.provider === 'ollama';
     const name = local ? `Ollama · ${llm.model}` : llm?.model || 'AI';
     setText('llmStatusText', llm?.online ? name : (local && llm.error) || `${name} chưa kết nối`);
-    el('providerSelect').querySelector('[value="svg_2d"]').textContent = `Vector 2D · ${name}`;
+    el('providerSelect').querySelector('[value="svg_2d"]').textContent = `Bản phác thảo · ${name}`;
     el('quotaLink').hidden = !llm?.quota_check_url;
     if (llm?.quota_check_url?.startsWith('https://')) el('quotaLink').href = llm.quota_check_url;
     if (languages?.length && el('languageSelect')) {
@@ -1373,7 +1414,7 @@ function init() {
     }
   });
   el('shotsGrid').addEventListener('change', (event) => {
-    if (event.target.name === 'template') handleShot(event.target);
+    if (['template', 'image'].includes(event.target.name)) handleShot(event.target);
   });
   el('shotsGrid').addEventListener('click', (event) => {
     const button = event.target.closest('button[data-action]');

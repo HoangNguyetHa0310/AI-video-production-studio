@@ -153,3 +153,14 @@ test('long race labels keep both halves of English and Vietnamese names', () => 
     assert.equal(lines.join('').replaceAll(' ', ''), text.replaceAll(' ', ''));
   }
 });
+
+test('phrase estimates preserve pauses and strip Markdown in both display and SRT', () => {
+  const line = 'It looks like *fresh snow* on the hill.';
+  const timed = words(line.replaceAll('*', '')).map((w, i) => ({
+    ...w, source: 'phrase_estimate', start_ms: w.start_ms + (i >= 3 ? 400 : 0), end_ms: w.end_ms + (i >= 3 ? 400 : 0),
+  }));
+  const cues = groupCaptions(timed, line);
+  assert.equal(textOf(cues[0]), 'It looks like');
+  assert.equal(textOf(cues[1]), 'fresh snow on the hill.');
+  assert.equal(cues[1].startMs, timed[3].start_ms);
+});

@@ -37,6 +37,9 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
   const durationInFrames = Math.round(durationSec * fps);
   const progress = Math.min(1, frame / (durationSec * fps));
 
+  const impact = Math.round((shot.event_times?.impact ?? Math.min(3, durationSec * .25)) * fps);
+  const approach = Math.round((shot.event_times?.approach ?? 0) * fps);
+  const blast = shot.atmosphere_vfx === 'explosion_fire' || shot.event_times?.impact != null;
   const active = shot.sub_shots?.find(s => frame/fps >= s.start_sec && frame/fps < s.end_sec);
   const motion = active?.camera_motion || shot.camera_motion;
   const local = motion !== shot.camera_motion && active;
@@ -54,7 +57,7 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
   const rig = combine(
     combine(camera, handheldDrift(frame, fps, seedFromString(shot.shot_id))),
     // 2. Explosion shockwave shake (only for the blast preset)
-    shot.camera_motion === 'shake_push_in' ? impactShake(frame, durationInFrames) : FLAT_FRAMING,
+    (blast || shot.camera_motion === 'shake_push_in') ? impactShake(frame, durationInFrames, impact) : FLAT_FRAMING,
   );
 
   // 2.5 Resolve active SubShot artwork (if the shot has multi-image sub-shots)
@@ -74,7 +77,7 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
     activeAsset = currentSub.asset_rel_path || shot.asset_rel_path;
     if (activeIdx > 0) {
       const elapsedInSub = Math.max(0, currentSec - currentSub.start_sec);
-      if (elapsedInSub < 0.35) {
+      if (elapsedInSub < 0.35 && !(blast && Math.abs(currentSub.start_sec * fps - impact) < 1)) {
         prevAsset = subShots[activeIdx - 1].asset_rel_path || shot.asset_rel_path;
         crossFadeOpacity = prevAsset === activeAsset ? 1 : interpolate(elapsedInSub, [0, 0.35], [0, 1], {
           extrapolateLeft: 'clamp',
@@ -86,8 +89,8 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
 
   // 3. Explosion Flash Overlay if explosion_fire
   let blastFlash = 0;
-  if (shot.atmosphere_vfx === 'explosion_fire') {
-    const peak = Math.floor(durationInFrames * 0.24);
+  if (blast) {
+    const peak = impact;
     if (frame >= peak - 4 && frame <= peak + 22) {
       blastFlash = interpolate(frame, [peak - 4, peak, peak + 22], [0, 0.55, 0], {
         extrapolateLeft: 'clamp',
@@ -142,6 +145,24 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
         )}
       </AbsoluteFill>
 
+      {blast && shot.event_times?.approach != null && frame >= approach && frame < impact && (
+        <svg viewBox="0 0 1600 900" preserveAspectRatio="none"
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
+          {[0, 1].map(i => {
+            const t = (frame - approach) / Math.max(1, impact - approach);
+            const x = 70 + 490 * t + 210 * i;
+            const y = 922 - 346 * t - 15 * i;
+            return <g key={i} transform={`translate(${x} ${y}) rotate(-35)`}>
+              <path d="M0 0 L-540 -30 L-540 30 Z" fill="#a4e5ef" opacity=".26"/>
+              {Array.from({length: 48}, (_, j) => (
+                <ellipse key={j} cx={-j * 11} cy={Math.sin(j * 8 + frame * .5) * (1 + j * .57)}
+                  rx={9 + j * .2} ry={2 + j * .03} fill="#e6ffff" opacity={.95 - j / 53}/>
+              ))}
+            </g>;
+          })}
+        </svg>
+      )}
+
       {/* Subtle Cinematic Light Sweep Sheen */}
       <AbsoluteFill
         style={{
@@ -152,7 +173,7 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
       />
 
       {/* Atmospheric Particle & Lighting VFX Overlays */}
-      {shot.atmosphere_vfx === 'explosion_fire' && (
+      {blast && frame >= impact - 4 && (
         <AbsoluteFill style={{ pointerEvents: 'none' }}>
           {/* Fiery Blast Flash */}
           <AbsoluteFill
@@ -182,7 +203,7 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
                   backgroundColor: idx % 2 === 0 ? '#FB923C' : '#FDE047',
                   boxShadow: '0 0 12px #F97316',
                   transform: `translateX(${xDrift}px)`,
-                  opacity: 0.72,
+                  opacity: frame >= impact ? 0.72 : 0,
                 }}
               />
             );
@@ -190,7 +211,9 @@ export const Cinematic2DShot: React.FC<Props> = ({ shot }) => {
         </AbsoluteFill>
       )}
 
-      {(shot.atmosphere_vfx === 'underwater_abyss' || shot.atmosphere_vfx === 'ocean_sharks') && (
+      {(shot.atmosphere_vfx === 'underwater_abyss' || shot.atmosphere_vfx === 'ocean_sharks') &&
+        currentSec < (shot.event_times?.propeller_plane ?? durationSec) &&
+        !(shot.camera_motion === 'split_pan_down_up' && active && active.start_sec > 0) && (
         <AbsoluteFill style={{ pointerEvents: 'none' }}>
           {/* Volumetric Underwater Sunbeams */}
           <AbsoluteFill

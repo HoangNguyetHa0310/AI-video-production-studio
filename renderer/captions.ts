@@ -12,7 +12,7 @@ const normalize = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu
 // Use the original spelling only where the audio agrees. One written token
 // ("don't", "well-known") may span several speech boundaries.
 export function alignWords(words: WordTimestamp[], narration: string): Caption[] {
-  const tokens = narration.trim().split(/\s+/).filter(Boolean);
+  const tokens = narration.replace(/\*{1,2}([^*\n]+?)\*{1,2}/g, '$1').trim().split(/\s+/).filter(Boolean);
   const result: Caption[] = [];
   let cursor = 0;
   for (let i = 0; i < words.length; i++) {
@@ -79,8 +79,13 @@ export function groupCaptions(words: WordTimestamp[], narration: string, ratio: 
   let start = 0;
   while (start < aligned.length) {
     let end = start + 1;
-    while (end < aligned.length && !sentenceEnd(aligned[end - 1].text)
-        && aligned[end].startMs - aligned[end - 1].endMs < 650) end++;
+    while (end < aligned.length && !sentenceEnd(aligned[end - 1].text)) {
+      const gap = aligned[end].startMs - aligned[end - 1].endMs;
+      if (gap >= 650) break;
+      const measuredPause = words[0]?.source === 'phrase_estimate' && gap >= 160;
+      if (measuredPause && end - start >= 3 && aligned.length - end >= 2) break;
+      end++;
+    }
     while (start < end) {
       // Balance the tail instead of leaving a single word on the next page.
       const remaining = end - start;
@@ -101,6 +106,9 @@ export function groupCaptions(words: WordTimestamp[], narration: string, ratio: 
         size--;
       }
       while (size > 1 && lengthOf(aligned.slice(start, start + size)) > (limit === 5 ? 48 : 64)) size--;
+      // Avoid breaking a proper name between two capitalised words.
+      if (size > 2 && size < remaining && /^\p{Lu}/u.test(aligned[start+size-1].text)
+          && /^\p{Lu}/u.test(aligned[start+size].text)) size--;
       const chunk = aligned.slice(start, start + size);
       start += size;
       const last = chunk[chunk.length - 1];

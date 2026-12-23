@@ -1,5 +1,6 @@
 export interface WordTimestamp {
   word: string;
+  source?: string;
   start_ms: number;
   end_ms: number;
 }
@@ -90,6 +91,7 @@ export interface SceneContent {
 }
 
 export interface ShotProps {
+  event_times?: Partial<Record<'approach' | 'impact' | 'propeller_plane' | 'quote' | 'underline', number>>;
   voice_url?: string | null;
   sfx_url?: string | null;
   shot_id: string;

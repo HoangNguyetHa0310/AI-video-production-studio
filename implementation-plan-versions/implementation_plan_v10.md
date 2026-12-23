@@ -1,6 +1,6 @@
 # V10 · Làm lại hình minh họa và căn nhịp theo giọng đọc
 
-**Trạng thái đề xuất, chưa triển khai.** Mốc nghiệm thu đầu tiên là bản thử 24,04 giây gồm 1.1 và 1.2. Giữ bản gốc để so sánh. Chỉ dựng tiếp khi người xem nhận ra chuyện gì đang xảy ra ngay cả khi tắt tiếng.
+**Đã triển khai phần dùng chung và dựng thử. Còn cần nghiệm thu nghệ thuật và độ chính xác từng từ.** Mốc nghiệm thu đầu tiên là bản thử 24,04 giây gồm 1.1 và 1.2. Giữ bản gốc để so sánh. Chỉ dựng tiếp khi người xem nhận ra chuyện gì đang xảy ra ngay cả khi tắt tiếng.
 
 ## Kết quả kiểm tra bản xuất
 
@@ -56,3 +56,15 @@ Thời gian tính từ đầu MP4, đơn vị giây. Mốc lời đọc là ư�
 4. Bổ sung kiểm thử hồi quy cho ảnh đơn sắc 1.5, chỉ dẫn trùng, đổi nguồn ảnh, khoảng đệm 0,25 giây, năm 1956, nhịp chữ 1.7 và giới hạn xuất bản khi còn lỗi. Chạy kiểm thử Python, TypeScript, xem lại bản nháp rồi mới xuất 1080p và kiểm tra MP4 cuối.
 
 Phạm vi kiểm tra lần này là chất lượng bản dựng. Các số liệu lịch sử, phát biểu gán cho Cousteau và chi tiết cứu hộ cần đối chiếu nguồn trước khi phát hành.
+
+
+## Cập nhật ngày 23/12/2026 theo ưu tiên dùng lại cho nhiều kịch bản
+
+Mục tiêu là tránh sửa mã và tránh tạo tranh mới mỗi khi đổi chủ đề. Phần mềm lấy từ khóa hình, cụm lời đánh dấu chuyển cảnh và điểm phát hiệu ứng trong lượt phân tích văn bản. Các ví dụ ở bảng trên chỉ là dữ liệu kiểm tra. Không dùng mã cảnh, tên nhân vật hay câu thoại riêng của phim để chọn thời gian.
+
+1. Mặc định dùng kho ảnh máy. Tùy chọn Openverse chỉ gửi từ khóa khi thiếu tư liệu phù hợp. Lưu tệp gốc nhận được cùng nguồn, dùng lại cho kịch bản khác và tỉ lệ khác. Không tự gọi dịch vụ sinh ảnh khi tìm tư liệu hoặc xuất video.
+2. Đối chiếu từ khóa với tên tệp hoặc tiêu đề, loại ảnh thiếu dữ liệu hoặc gần đơn sắc trước khi ghép phụ đề. Tạm dừng ở ảnh cần duyệt. Người làm phim có thể sửa từ khóa, tìm lại hay nhập ảnh riêng cho một đoạn. Giữ giọng và hình đã chọn ở đoạn khác.
+3. Dùng thời điểm phát âm có sẵn hoặc đo khoảng nghỉ trên đường giọng riêng. Dò cụm lời được chỉ định trong kịch bản. Phụ đề, chuyển ảnh và các hiệu ứng được hỗ trợ lấy cùng mốc cục bộ. Nếu không tìm được cụm, áp dụng cách chia cảnh dự phòng.
+4. Kiểm tra với hai kịch bản độc lập về điện mặt trời và gấu trúc đỏ. Chặn gọi mô hình tạo ảnh, kiểm tra dùng lại tư liệu khi không có mạng, kiểm tra ảnh đơn sắc sau cắt dọc. Bản dựng thử phim biển dùng bốn tranh đã tạo và các mốc cụm lời được đánh dấu thủ công trong bản sao.
+
+Chưa có kiểm chứng tự động rằng ảnh đúng mọi chi tiết kịch bản. Chưa đạt nghiệm thu căn từng từ trên 20 mốc và chưa dựng lại toàn bộ phim mẫu. Tư liệu lưu trữ không bảo đảm đồng nhất nét vẽ giữa các cảnh. Xem hướng dẫn sử dụng trong README.

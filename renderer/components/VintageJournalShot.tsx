@@ -1,13 +1,14 @@
 import React from 'react';
 import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
-import { MotionGraphicSpec } from '../types';
+import { MotionGraphicSpec, ShotProps } from '../types';
 
 interface Props {
   spec: MotionGraphicSpec;
+  cues?: ShotProps['event_times'];
   aspectRatio: '16:9' | '9:16';
 }
 
-export const VintageJournalShot: React.FC<Props> = ({ spec, aspectRatio }) => {
+export const VintageJournalShot: React.FC<Props> = ({ spec, aspectRatio, cues }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
 
@@ -21,18 +22,18 @@ export const VintageJournalShot: React.FC<Props> = ({ spec, aspectRatio }) => {
   const scale = interpolate(frame, [0, durationInFrames], [1.03, 1.13]);
   const translateY = interpolate(frame, [0, durationInFrames], [18, -16]);
 
-  // Progressive ink handwriting reveal from 8% to 66% of shot
-  const revealEnd = Math.max(20, Math.floor(durationInFrames * 0.64));
+  const revealStart = Math.round((cues?.quote ?? .4) * fps);
+  const revealEnd = Math.max(revealStart + 1, Math.round(cues?.underline != null
+    ? cues.underline * fps : durationInFrames * .64));
   const charsShown = Math.floor(
-    interpolate(frame, [Math.floor(fps * 0.4), revealEnd], [0, quote.length], {
+    interpolate(frame, [revealStart, revealEnd], [0, quote.length], {
       extrapolateLeft: 'clamp',
       extrapolateRight: 'clamp',
     })
   );
   const visibleQuote = quote.slice(0, charsShown);
 
-  // Decisive crimson underline stroke starting at 68% of shot
-  const underlineStart = Math.floor(durationInFrames * 0.67);
+  const underlineStart = cues?.underline != null ? revealEnd : Math.floor(durationInFrames * .67);
   const underlineProgress = spring({
     frame: Math.max(0, frame - underlineStart),
     fps,
@@ -41,7 +42,7 @@ export const VintageJournalShot: React.FC<Props> = ({ spec, aspectRatio }) => {
 
   const attrOpacity = interpolate(
     frame,
-    [Math.floor(durationInFrames * 0.58), Math.floor(durationInFrames * 0.75)],
+    [0, Math.max(1, Math.round(fps * .7))],
     [0, 1],
     { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
   );

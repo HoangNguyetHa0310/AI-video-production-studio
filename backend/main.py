@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 import base64
 import os
 import re
@@ -13,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.config import DOCS_DIR, FRONTEND_DIR, PROJECTS_DIR, VIDEO_TEMPLATE_DIR, get_settings, update_env_settings
+from backend.services.art_library import import_image, select_art, MAX_BYTES
 from backend.services.hero_video import generate_hero_video
 from backend.models import CreateProjectRequest, HeroVideoRequest, RenderRequest, ReviewShotRequest, StylePreset, UpdateShotRequest
 from backend.services.llm_client import check_llm_status
@@ -421,6 +423,62 @@ async def api_update_shot(project_id: str, shot_id: str, req: UpdateShotRequest)
 
     save_project(proj)
     return proj.model_dump()
+
+
+@app.post("/api/projects/{project_id}/shots/{shot_id}/art/{index}")
+async def api_replace_art(project_id: str, shot_id: str, index: int, file: UploadFile | None = File(None),
+                          query: str = Form(""), online: bool = Form(False)) -> dict:
+    """Replace just one picture. No TTS, storyboard regeneration or generative image request."""
+    reserve_project(project_id)
+    try:
+        project = load_project(project_id)
+        shot = next((s for s in project.shots if s.shot_id == shot_id), None)
+        if not shot or shot.shot_type != "2d_cinematic" or shot.scene_template != "none":
+            raise HTTPException(404, "Không có cảnh minh họa này.")
+        if shot.review_status == "locked":
+            raise HTTPException(409, "Mở khóa cảnh trước khi thay hình.")
+        items = shot.sub_shots or [shot]
+        if not 0 <= index < len(items):
+            raise HTTPException(404, "Không có đoạn hình này.")
+        name = f"art_{uuid.uuid4().hex}_{project.aspect_ratio.replace(':', 'x')}.png"
+        dst = PROJECTS_DIR / project_id / "assets" / name
+        query = " ".join(query.split()[:6])[:100]
+        if file:
+            source = "upload"
+            raw = await file.read(MAX_BYTES + 1)
+            await asyncio.to_thread(import_image, raw, dst, project.aspect_ratio)
+            credit = Path(file.filename or "Ảnh tải lên").name
+        else:
+            used = {v for k, v in shot.asset_manifest.items() if k.startswith("credit_")}
+            source, credit = await select_art(query, dst, project.aspect_ratio, online, used)
+            while len(shot.image_queries) <= index:
+                shot.image_queries.append("")
+            shot.image_queries[index] = query
+        # Explicit picks survive subsequent production retries.
+        items[index].image_url = f"/media/{project_id}/assets/{name}"
+        items[index].visual_source = source
+        shot.asset_manifest[f"selected_{index}"] = items[index].image_url
+        shot.asset_manifest[f"credit_{index}"] = credit
+        shot.image_url, shot.visual_source = items[0].image_url, items[0].visual_source
+        shot.asset_manifest["image"] = shot.image_url or ""
+        shot.hero_enabled = False
+        shot.hero_video_url = shot.preview_url = None
+        shot.visual_warning = shot.error_message = ""
+        shot.review_notes.clear()
+        shot.review_status = "review"
+        if shot.voice_url and shot.sfx_url and all(item.image_url for item in items):
+            shot.status = "ready"
+            shot.asset_manifest.pop("pending", None)
+        else:
+            shot.status = "draft"
+            shot.asset_manifest["pending"] = "1"
+        invalidate_outputs(project)
+        save_project(project)
+        return {"image": items[index].image_url, "credit": credit}
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    finally:
+        _active_projects.discard(project_id)
 
 
 @app.post("/api/projects/{project_id}/shots/{shot_id}/review")

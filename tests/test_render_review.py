@@ -22,12 +22,15 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         ])
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(pipeline, "PROJECTS_DIR", Path(directory)), \
+             patch.object(pipeline, "generate_visual_for_shot", side_effect=AssertionError("export regenerated art")), \
              patch.object(pipeline, "build_master_soundtrack"), \
              patch.object(pipeline.subprocess, "run", return_value=pipeline.subprocess.CompletedProcess([], 0)), \
              patch.object(pipeline, "inspect_render", return_value={"file_ok": True}):
             folder = pipeline.project_dir(project.id)
             (folder / "assets").mkdir(parents=True)
-            Image.new("RGB", (1280, 720)).save(folder / "assets/a_16x9.png")
+            image = Image.new("RGB", (1280, 720), "navy")
+            image.paste("orange", (200, 150, 850, 560))
+            image.save(folder / "assets/a_16x9.png")
             pipeline.save_project(project)
             await pipeline.step3_render_video(project.id)
             saved = pipeline.load_project(project.id)

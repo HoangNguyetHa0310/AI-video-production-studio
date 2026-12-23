@@ -24,7 +24,7 @@ OLLAMA_BASE_URL=http://127.0.0.1:11434
 
 - Ollama xử lý ý tưởng, phân cảnh, rút gọn lời và vẽ SVG. Studio tắt suy luận dài cho từng yêu cầu và hiển thị số ký tự đã nhận. Mỗi lượt chờ và sinh có giới hạn tổng cộng 5 phút. Nếu mất kết nối khi phân cảnh, mở lại Ollama rồi bấm **Tiếp tục sản xuất**. Studio không tự chuyển sang Claude.
 - Với bảng Markdown hoặc văn bản phân cột bằng tab, ghi rõ **Lời bình tiếng Việt** hoặc **Lời bình tiếng Anh** ở cột 3 để giữ nguyên lời khi đọc cùng ngôn ngữ. Mẫu tài liệu 2D xử lý tối đa 4 cảnh mỗi lượt. Bảng dính cột dùng bộ phân tích tổng quát. Với ý tưởng đua dữ liệu, dán bảng điểm để Studio dùng đúng dữ liệu và đọc kết quả từ bảng. Cần duyệt bản dịch, các nhãn, lời bình và số liệu minh họa.
-- Nguồn ảnh **Tự động**, giọng Edge và Vision có thể dùng mạng. Muốn ưu tiên xử lý trên Mac, chọn giọng đã cài như Kokoro, chọn mẫu dựng bằng code hoặc nguồn **Vector 2D**, và kiểm tra cấu hình Vision riêng. Hình SVG do Qwen phác thảo có thể sai chủ thể.
+- Chọn **Kho ảnh trên máy**, Ollama và giọng cục bộ đã cài nếu muốn dựng từ tư liệu của mình. Edge, các nhà cung cấp ảnh trên mạng và Vision có thể dùng mạng. Chế độ kho ảnh và Openverse bỏ qua Gemini Vision khi xuất tự động.
 - Nếu chủ động muốn dùng lại API từ xa, đặt `LLM_PROVIDER=nhubcode` và `NHUBCODE_API_KEY` trong `.env`. Khi `ALLOW_RUNTIME_SETTINGS=false`, cửa sổ **Cài đặt API** chỉ hiển thị cấu hình. Không đưa `.env` vào Git.
 
 ## Duyệt bản dựng v6
@@ -93,7 +93,12 @@ Nếu MLX Whisper chưa cài hoặc model chưa tải, hệ thống tự quay v�
 
 Trước khi tạo tài nguyên, Studio kiểm tra thứ tự mã cảnh và màu từ bảng Markdown. Đồ họa thiếu dữ liệu sẽ báo mã cảnh cần sửa. Ví dụ, `timeline` cần ít nhất hai mốc, `quote_card` cần nguyên văn trích dẫn và `network` cần 2–6 nhãn. `map_focus` hiển thị lưới tọa độ minh họa và chỉ đặt điểm khi có cặp vĩ độ, kinh độ dạng số.
 
-Khi không có nguồn ảnh raster, Studio dùng mô hình ngôn ngữ đang chọn để tạo SVG. Nếu vẽ thất bại, cảnh hiện hình khối trung tính kèm cảnh báo. Ảnh đã có của dự án cũ vẫn được giữ.
+### Dùng lại tư liệu cho nhiều kịch bản
+
+- **Kho ảnh trên máy** là mặc định cho dự án mới. Đặt ảnh có quyền sử dụng vào `image_library/` ở gốc dự án, đặt tên theo chủ thể, chẳng hạn `solar-panels-roof.jpg`. Studio khớp từ khóa với tên tệp, không phân tích ngữ nghĩa của pixel. Hỗ trợ JPG, PNG, WebP tối đa 16 MiB và 32 megapixel. Các mẫu hoạt hình và đồ họa bằng mã vẫn hoạt động riêng.
+- **Kho máy + Openverse** tìm trong kho và bộ nhớ đệm trước. Khi thiếu, Studio gửi cụm từ tìm ảnh tới Openverse, lọc kết quả được gắn CC0 hoặc PDM và tải từ các máy chủ được hỗ trợ. Nếu ảnh gốc không truy cập được, ảnh xem trước có thể có độ phân giải thấp. Xem ghi chú từng cảnh và kiểm tra nguồn, quyền sử dụng, chủ thể và độ nét trước khi duyệt. Tư liệu tải về nằm trong `image_library/.archive/` và có thể dùng lại ngoại tuyến với cùng từ khóa.
+- Trong từng cảnh, sửa cụm từ rồi chọn **Tìm trên máy**, **Tìm Openverse** hoặc **Chọn ảnh**. Studio giữ giọng đọc và các ảnh khác. Dùng **Duyệt cảnh** sau khi kiểm tra các ảnh được đề xuất. Bộ kiểm tra dừng trước khi xuất nếu thiếu ảnh, ảnh gần đơn sắc hoặc còn bản phác thảo SVG. **Xuất video** dùng lại hình đã chọn, kể cả khi đổi tỉ lệ. Kiểm tra khung cắt dọc ở bản nháp.
+- Các chế độ sinh ảnh và vẽ SVG phải được chọn riêng. **Sinh ảnh tự động** có thể lần lượt gọi nhiều dịch vụ tính phí. Kho ảnh và Openverse không gọi mô hình sinh ảnh. Ollama vẫn phân tích văn bản. Phụ đề dùng mốc phát âm khi có, hoặc khớp khoảng nghỉ trong bản thu và ước lượng từ bên trong cụm.
 
 Trước khi báo hoàn tất, Studio kiểm tra các nguồn minh họa, độ phân giải gốc nếu biết, nội dung đồ họa, luồng hình, tiếng, thời lượng và SRT. Xem từng mã cảnh ở trạng thái **Cần kiểm tra**. Với dự án cũ dùng radar ngoài ngữ cảnh, bản xuất chuyển sang sơ đồ liên kết và đánh dấu cảnh để duyệt. Đối chiếu từ khóa có thể bỏ sót lỗi hoặc báo nhầm khi câu được diễn đạt lại. Người dựng vẫn cần kiểm tra dữ kiện và xem phim trước khi đăng.
 

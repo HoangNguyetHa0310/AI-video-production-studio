@@ -36,7 +36,7 @@ class StoryboardTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(source, call.await_args.kwargs["user_prompt"])
         self.assertIn("Preserve any supplied hex colors", call.await_args.kwargs["user_prompt"])
 
-    async def test_no_image_key_keeps_full_prompt_and_uses_only_vector(self):
+    async def test_explicit_sketch_keeps_full_prompt_and_uses_only_vector(self):
         shot = Shot(shot_id="1.1", art_prompt_en="subject " * 30 + "distinctive amber palette")
         with TemporaryDirectory() as folder, patch.object(visual_engine, "get_settings") as settings, \
              patch.object(visual_engine, "_is_mflux_available", return_value=False), \
@@ -45,7 +45,7 @@ class StoryboardTests(unittest.IsolatedAsyncioTestCase):
              patch.object(visual_engine, "generate_svg_illustration_for_shot", return_value=("<svg/>", False)) as draw:
             settings.return_value.gemini_api_key = settings.return_value.fal_key = ""
             for ratio, size in [("16:9", (1920, 1080)), ("9:16", (1080, 1920))]:
-                _, tag, _ = await visual_engine.generate_visual_for_shot(shot, Path(folder) / "scene.png", ratio)
+                _, tag, _ = await visual_engine.generate_visual_for_shot(shot, Path(folder) / "scene.png", ratio, visual_provider="svg_2d")
                 self.assertEqual(tag, "ollama_2d_vector")
                 args = draw.await_args.kwargs
                 self.assertEqual((args["width"], args["height"]), size)

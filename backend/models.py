@@ -183,6 +183,10 @@ class Shot(BaseModel):
     camera_description_vi: str = ""
     sfx_description_vi: str = ""
     sfx_tags: list[str] = Field(default_factory=list)
+    # Verbatim phrases selected by the director, never guessed absolute seconds.
+    cue_phrases: dict[str, str] = Field(default_factory=dict)
+    cut_phrases: list[str] = Field(default_factory=list)
+    image_queries: list[str] = Field(default_factory=list)
     motion_graphic: MotionGraphicSpec = Field(default_factory=MotionGraphicSpec)
     beats: list[VisualBeat] = Field(default_factory=list)
     sub_shots: list[SubShot] = Field(default_factory=list)
@@ -237,7 +241,7 @@ class Project(BaseModel):
     qa_events: list[dict] = Field(default_factory=list)
     target_duration_sec: Optional[int] = None
     thumbnail_url: Optional[str] = None
-    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d", "mflux"] = "auto"
+    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d", "mflux", "library", "archive"] = "auto"
     subtitles_enabled: bool = True
     status: Literal[
         "created",
@@ -275,7 +279,7 @@ class CreateProjectRequest(BaseModel):
     visual_style: str = "dark_historical_2d"
     style_preset_id: str = ""
     target_duration_sec: Optional[int] = Field(default=None, ge=30, le=1800)
-    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d", "mflux"] = "auto"
+    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d", "mflux", "library", "archive"] = "library"
     subtitles_enabled: bool = True
     auto_run_full_pipeline: bool = True
 

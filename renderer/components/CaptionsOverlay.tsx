@@ -18,7 +18,7 @@ export const CaptionsOverlay: React.FC<Props> = ({ words, narration, aspectRatio
   const portrait = aspectRatio === '9:16';
   const maxWidth = width * (portrait ? 0.81 : 0.78);
   const longest = Math.max(...current.cue.lines.map(line => line.map(w => w.text).join(' ').length));
-  const fontSize = Math.min(portrait ? 42 : 34, (maxWidth - 64) / (longest * 0.66));
+  const fontSize = Math.min(46, (maxWidth - 64) / (longest * 0.66));
   return (
     <AbsoluteFill style={{
       justifyContent: 'flex-end', alignItems: 'center', paddingBottom: portrait ? 264 : 54,
@@ -33,7 +33,7 @@ export const CaptionsOverlay: React.FC<Props> = ({ words, narration, aspectRatio
         {current.cue.lines.map((line, row) => (
           <div key={row}>
             {line.map((word, i) => (
-              <span key={i} style={{ color: word === current.active ? '#FBBF24' : '#F8FAFC' }}>
+              <span key={i} style={{ color: word === current.active && !['estimated', 'phrase_estimate'].includes(words[0]?.source ?? '') ? '#FBBF24' : '#F8FAFC' }}>
                 {i > 0 ? ' ' : ''}{word.text}
               </span>
             ))}

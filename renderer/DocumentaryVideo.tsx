@@ -47,7 +47,7 @@ const ShotContainer: React.FC<{
         case 'naval_radar_map':
           return <NavalRadarMapShot spec={shot.motion_graphic} aspectRatio={aspectRatio} />;
         case 'vintage_journal_quote':
-          return <VintageJournalShot spec={shot.motion_graphic} aspectRatio={aspectRatio} />;
+          return <VintageJournalShot cues={shot.event_times} spec={shot.motion_graphic} aspectRatio={aspectRatio} />;
         case 'data_stat_card':
           return <DataInfographicShot spec={shot.motion_graphic} aspectRatio={aspectRatio} />;
         case 'explainer_card':
