@@ -164,3 +164,13 @@ test('phrase estimates preserve pauses and strip Markdown in both display and SR
   assert.equal(textOf(cues[1]), 'fresh snow on the hill.');
   assert.equal(cues[1].startMs, timed[3].start_ms);
 });
+
+import {lineAt} from '../renderer/lineTiming.ts';
+
+test('line art changes gesture on the speech boundary and clamps overlap frames', () => {
+  const beats = [{at_sec: 0, action: 'walk'}, {at_sec: 1.9, action: 'wave'}];
+  assert.equal(lineAt(beats, 1.89, 4).beat.action, 'walk');
+  assert.deepEqual(lineAt(beats, 1.9, 4), {beat: beats[1], t: 0, p: 0});
+  assert.equal(lineAt(beats, 4.3, 4).p, 1);
+  assert.equal(lineAt([], 0, 4), null);
+});

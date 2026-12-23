@@ -236,6 +236,7 @@ def _normalize_tts_text(text: str) -> str:
 
 
 _VIENEU_INSTANCE = None
+_VIENEU_LOCK = asyncio.Lock()
 
 
 def _get_vieneu_tts():
@@ -286,7 +287,8 @@ async def synthesize_voiceover_for_shot(
     if voice_cfg.get("provider") == "vieneu":
         if _is_vieneu_available():
             try:
-                return await asyncio.to_thread(_synthesize_with_vieneu, tts_text, out_audio_path, voice_id)
+                async with _VIENEU_LOCK:
+                    return await asyncio.to_thread(_synthesize_with_vieneu, tts_text, out_audio_path, voice_id)
             except Exception as exc:
                 # Fall back cleanly to edge-tts Vietnamese voice if VieNeu runtime fails.
                 print(f"[voice_engine] VieNeu-TTS lỗi ({exc}), tự chuyển sang edge-tts NamMinh.")
@@ -346,7 +348,8 @@ async def synthesize_voiceover_for_shot(
     if voice_cfg.get("language") == "vi" and _is_vieneu_available():
         try:
             print(f"[voice_engine] edge-tts lỗi 3 lần ({last_exc}), tự chuyển sang VieNeu-TTS local.")
-            return await asyncio.to_thread(_synthesize_with_vieneu, tts_text, out_audio_path, "vieneu:default")
+            async with _VIENEU_LOCK:
+                return await asyncio.to_thread(_synthesize_with_vieneu, tts_text, out_audio_path, "vieneu:default")
         except Exception as fallback_exc:
             last_exc = fallback_exc
 

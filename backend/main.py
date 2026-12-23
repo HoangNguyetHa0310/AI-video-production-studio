@@ -254,19 +254,10 @@ async def api_create_project(req: CreateProjectRequest, background_tasks: Backgr
     if not req.raw_input.strip():
         raise HTTPException(status_code=400, detail="Vui lòng nhập kịch bản hoặc ý tưởng.")
 
-    proj = create_project_record(
-        raw_input=req.raw_input,
-        reference_brief=req.reference_brief,
-        input_mode=req.input_mode,
-        aspect_ratio=req.aspect_ratio,
-        language=req.language,
-        voice_id=req.voice_id,
-        visual_style=req.visual_style,
-        style_preset_id=req.style_preset_id,
-        target_duration_sec=req.target_duration_sec,
-        visual_provider=req.visual_provider,
-        subtitles_enabled=req.subtitles_enabled,
-    )
+    try:
+        proj = create_project_record(**req.model_dump(exclude={"auto_run_full_pipeline"}))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     reserve_project(proj.id)
     operation = run_full_production_pipeline if req.auto_run_full_pipeline else step1_parse_storyboard
@@ -398,6 +389,13 @@ async def api_update_shot(project_id: str, shot_id: str, req: UpdateShotRequest)
         return proj.model_dump()
     if get_spoken_narration(shot, language) != get_spoken_narration(original, language):
         shot.voice_url = shot.sfx_url = None
+        if shot.scene_template == "line_art":
+            if shot.visual_description_vi == get_spoken_narration(original, language):
+                shot.visual_description_vi = get_spoken_narration(shot, language)
+            shot.line_beats.clear()
+            if req.sfx_tags is None:
+                shot.sfx_tags = [tag for tag in shot.sfx_tags if tag not in {*shot.cue_phrases, "night_waves"}]
+            shot.cue_phrases.clear()
         shot.word_timestamps.clear()
         shot.asset_manifest.pop("voice", None)
     if shot.sfx_tags != original.sfx_tags:

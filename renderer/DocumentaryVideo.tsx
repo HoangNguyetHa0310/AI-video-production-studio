@@ -1,3 +1,4 @@
+import { LineArtShot } from './components/LineArtShot';
 import React from 'react';
 import { AbsoluteFill, Sequence, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
 import { DocumentaryCompositionProps, ShotProps } from './types';
@@ -60,6 +61,7 @@ const ShotContainer: React.FC<{
           return <Cinematic2DShot shot={shot} aspectRatio={aspectRatio} />;
       }
     }
+    if (shot.scene_template === 'line_art') return <LineArtShot shot={shot} />;
     if (['signal_network', 'orbital_system', 'control_room'].includes(shot.scene_template ?? '')) {
       return <AnimatedScene shot={shot} />;
     }
@@ -80,7 +82,7 @@ const ShotContainer: React.FC<{
   };
 
   return (
-    <AbsoluteFill style={{ opacity: opacityIn * opacityOut }}>
+    <AbsoluteFill style={{ opacity: shot.scene_template === 'line_art' ? 1 : opacityIn * opacityOut }}>
       {renderVisual()}
       {subtitlesEnabled && <CaptionsOverlay narration={shot.narration_en} words={shot.word_timestamps} aspectRatio={aspectRatio} />}
     </AbsoluteFill>

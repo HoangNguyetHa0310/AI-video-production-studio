@@ -202,6 +202,11 @@ def review_project(project: Project, assets: Path, ratio: str) -> dict[str, str 
                     shot.review_notes.append("Ảnh minh họa lặp quá 8 giây. Đổi hành động hoặc tạo ảnh con khác.")
                     break
                 last_url = url
+        if shot.scene_template == "line_art":
+            if not shot.line_beats:
+                shot.review_notes.append("Thiếu chuyển động cho cảnh nét vẽ.")
+            prev_template = "none"
+            continue
         limit = 8.0 if shot.shot_type == "2d_cinematic" and shot.scene_template == "none" else 12.0
         if shot.duration_sec > limit and not shot.sub_shots:
             shot.review_notes.append(
@@ -402,9 +407,9 @@ async def run_vision_self_qa(
         return result
 
     settings = get_settings()
-    if project and project.visual_provider in ("library", "archive"):
+    if project and project.visual_provider in ("library", "archive", "line_art"):
         result["vision_verdict"] = "skipped"
-        result["vision_summary"] = "Chỉ kiểm tra pixel cục bộ trong chế độ tư liệu."
+        result["vision_summary"] = "Đã kiểm tra khung hình trên máy."
         return result
     if not settings.gemini_api_key:
         result["vision_verdict"] = "skipped"

@@ -101,44 +101,32 @@
           <div>
             <span class="hero-kicker">CineBoard Studio</span>
             <h1 id="createTitle" tabindex="-1">Tạo video mới</h1>
-            <p>Chọn phong cách, thêm kịch bản và thiết lập bản xuất.</p>
+            <p>Dán kịch bản. Studio tự chia cảnh, vẽ hoạt hình, đọc lời và xuất MP4.</p>
           </div>
         </header>
-
-        <section class="preset-strip" aria-labelledby="presetStripTitle">
-          <div class="section-row">
-            <div>
-              <h2 id="presetStripTitle">1. Phong cách video</h2>
-              <p>Chọn mẫu để áp dụng màu sắc và nhịp chuyển cảnh.</p>
-            </div>
-            <button id="refreshPresetsBtn" type="button" class="button button-small button-plain">Làm mới</button>
-          </div>
-          <div id="stylePresetGrid" class="preset-grid" role="radiogroup" aria-label="Danh sách Style Preset"></div>
-        </section>
 
         <form id="productionForm" class="production-layout" novalidate>
           <section class="panel editor" aria-labelledby="editorTitle">
             <div class="panel-header">
               <div>
-                <h2 id="editorTitle">2. Nội dung</h2>
-                <p>Nhập ý tưởng hoặc dán kịch bản.</p>
+                <h2 id="editorTitle">Kịch bản của bạn</h2>
+                <p>Dùng văn bản thường hoặc bảng 6 cột.</p>
               </div>
               <div class="button-row">
-                <button id="loadRaceSampleBtn" type="button" class="button button-small button-soft"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"/></svg> Mẫu Cuộc đua AI</button>
-                <button id="loadSampleBtn" type="button" class="button button-small"><svg class="icon" aria-hidden="true"><use href="#i-script"/></svg> Mẫu Tài liệu 2D</button>
+                <button id="loadSampleBtn" type="button" class="button button-small">Thử kịch bản mẫu</button>
               </div>
             </div>
 
             <fieldset class="segmented">
               <legend class="sr-only">Loại nội dung</legend>
-              <label><input type="radio" name="inputMode" value="idea" checked><span><svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg> Ý tưởng nhanh</span></label>
-              <label><input type="radio" name="inputMode" value="script"><span><svg class="icon" aria-hidden="true"><use href="#i-script"/></svg> Kịch bản 6 cột</span></label>
+              <label><input type="radio" name="inputMode" value="script" checked><span><svg class="icon" aria-hidden="true"><use href="#i-script"/></svg> Kịch bản</span></label>
+              <label><input type="radio" name="inputMode" value="idea"><span><svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg> Ý tưởng nhanh</span></label>
             </fieldset>
 
             <label id="rawInputLabel" class="sr-only" for="rawInput">Nội dung kịch bản</label>
-            <textarea id="rawInput" name="script" rows="10" required aria-describedby="inputHint productionError" placeholder="Ví dụ: Video 3 phút phân tích 4 năm cạnh tranh AI (2022–2026) với 16 lần đổi ngôi số 1 giữa OpenAI, Anthropic, Google và DeepSeek..."></textarea>
+            <textarea id="rawInput" name="script" rows="12" required aria-describedby="inputHint productionError" placeholder="Dán lời bình vào đây…"></textarea>
             <div class="editor-footer">
-              <span id="inputHint">Nhập chủ đề và thời lượng mong muốn — Đạo diễn AI tự chia cảnh &amp; SubShot</span>
+              <span id="inputHint">Mặc định Studio đọc nguyên lời bình của bạn.</span>
               <span id="inputCount">0 ký tự</span>
             </div>
             <details id="raceTableHint" class="advanced" hidden>
@@ -176,13 +164,13 @@
           <section class="panel production-options" aria-labelledby="optionsTitle">
             <div class="panel-header">
               <div>
-                <h2 id="optionsTitle">3. Thiết lập video</h2>
-                <p>Chốt thời lượng, khung hình và âm thanh.</p>
+                <h2 id="optionsTitle">Hoạt hình nét vẽ 2D</h2>
+                <p id="lineHint">Giọng đọc và thời lượng theo kịch bản.</p>
               </div>
-              <span class="feature-icon"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></span>
             </div>
+            <img id="lineExample" alt="Khung hình mẫu với nhân vật nét trắng dưới ánh sao" width="960" height="540" src="/static/line-art-preview.jpg">
 
-            <fieldset class="duration-picker">
+            <fieldset class="duration-picker" hidden>
               <legend>Thời lượng mục tiêu</legend>
               <div class="duration-pills">
                 <label><input type="radio" name="targetDuration" value="30"><span>30 giây</span></label>
@@ -202,30 +190,33 @@
               </div>
             </fieldset>
 
-            <label class="field" for="languageSelect">Ngôn ngữ video
-              <select id="languageSelect" name="language">
-                <option value="vi">Tiếng Việt (Vietnamese)</option>
-                <option value="en" selected>English (US/UK)</option>
-              </select>
-            </label>
+            <details class="advanced" id="createSettings">
+              <summary>Giọng đọc, phụ đề và cách tạo hình</summary>
+              <label class="field" for="languageSelect">Ngôn ngữ video
+                <select id="languageSelect" name="language">
+                  <option value="auto" selected>Tự nhận diện tiếng Việt hoặc tiếng Anh</option>
+                  <option value="vi">Tiếng Việt (Vietnamese)</option>
+                  <option value="en">English (US/UK)</option>
+                </select>
+              </label>
 
-            <label class="field" for="voiceSelect">Giọng đọc
-              <select id="voiceSelect" name="voice"><option value="en-US-ChristopherNeural">Christopher (Mỹ)</option></select>
-            </label>
+              <label class="field" for="voiceSelect">Giọng đọc
+                <select id="voiceSelect" name="voice"><option value="auto">Tự chọn theo ngôn ngữ</option></select>
+              </label>
 
-            <label class="field" for="styleSelect">Phong cách minh họa 2D
-              <select id="styleSelect" name="style">
-                <option value="dark_historical_2d">2D điện ảnh tương phản cao</option>
-                <option value="kurzgesagt_vector">2D vector hiện đại</option>
-                <option value="noir_thriller_2d">2D trinh thám noir</option>
-              </select>
-            </label>
+              <label class="field" for="styleSelect">Phong cách minh họa 2D
+                <select id="styleSelect" name="style">
+                  <option value="dark_historical_2d">2D điện ảnh tương phản cao</option>
+                  <option value="kurzgesagt_vector">2D vector hiện đại</option>
+                  <option value="noir_thriller_2d">2D trinh thám noir</option>
+                </select>
+              </label>
 
-            <p id="sourceNotice" class="shot-meta notice-banner" hidden></p>
+              <p id="sourceNotice" class="shot-meta notice-banner" hidden></p>
 
-            <div class="advanced">
               <label class="field" for="providerSelect">Chế độ tạo hình
                 <select id="providerSelect" name="provider">
+                  <option value="line_art" selected>Hoạt hình nét vẽ 2D · Tự động</option>
                   <option value="library">Kho ảnh trên máy · Không sinh ảnh</option>
                   <option value="archive">Kho máy + Openverse · Gửi từ khóa tìm ảnh</option>
                   <option value="auto">Sinh ảnh tự động · Gemini, OpenAI, fal, MFLUX · Có thể tính phí</option>
@@ -235,16 +226,28 @@
                   <option value="svg_2d">Vector 2D · Chỉ xem nháp</option>
                 </select>
               </label>
-              <p class="shot-meta">Đặt ảnh JPG, PNG hoặc WebP trong image_library/ theo tên chủ thể. Chọn Openverse để tìm thêm tư liệu trên mạng. Duyệt ảnh trước khi xuất.</p>
-            </div>
+              <label class="check-row subtitles-option"><input type="checkbox" id="subtitlesCheck" name="subtitles" checked><span><strong>Phụ đề tự động</strong><small>Theo cụm lời, tô từng từ khi có mốc đọc</small></span></label>
 
-            <label class="check-row subtitles-option"><input type="checkbox" id="subtitlesCheck" name="subtitles" checked><span><strong>Phụ đề tự động</strong><small>Theo cụm lời, tô từng từ khi có mốc đọc</small></span></label>
-
+            </details>
             <button id="startProductionBtn" type="submit" class="button button-primary produce-button">
               <svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Sản xuất video</span>
             </button>
           </section>
         </form>
+        <details class="advanced more-presets">
+          <summary>Phong cách khác và mẫu đồ họa</summary>
+          <section class="preset-strip" aria-labelledby="presetStripTitle">
+            <div class="section-row">
+              <div>
+                <h2 id="presetStripTitle">Phong cách video</h2>
+                <p>Chọn mẫu để áp dụng màu sắc và nhịp chuyển cảnh.</p>
+              </div>
+              <button id="loadRaceSampleBtn" type="button" class="button button-small button-soft">Mẫu Cuộc đua AI</button>
+              <button id="refreshPresetsBtn" type="button" class="button button-small button-plain">Làm mới</button>
+            </div>
+            <div id="stylePresetGrid" class="preset-grid" role="radiogroup" aria-label="Danh sách Style Preset"></div>
+          </section>
+        </details>
       </section>
 
       <!-- PROJECT STUDIO VIEW -->

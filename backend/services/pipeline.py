@@ -17,6 +17,7 @@ from backend.config import CHROME_BIN, FFMPEG_BIN, PROJECTS_DIR, ROOT_DIR, find_
 from backend.models import MotionGraphicSpec, Project, SceneContent, SceneTemplate, SeoMetadata, Shot, SubShot, VisualBeat
 from backend.services.art_library import artwork_key, inspect_image, select_art, subject_query
 from backend.services.beat_analyzer import align_shot_cuts_to_music, analyze_audio_beats
+from backend.services.line_story import default_voice, detect_language, direct_lines, render_beats, script_board
 from backend.services.llm_director import build_storyboard_from_input, schedule_sub_shots, shorten_narration
 from backend.services.speech_timing import event_times
 from backend.services.voice_engine import align_recording
@@ -187,16 +188,21 @@ def create_project_record(
     reference_brief: str = "",
     input_mode: str = "script",
     aspect_ratio: str = "16:9",
-    language: str = "en",
-    voice_id: str = "en-US-ChristopherNeural",
+    language: str = "auto",
+    voice_id: str = "auto",
     visual_style: str = "dark_historical_2d",
-    visual_provider: str = "auto",
+    visual_provider: str = "line_art",
     subtitles_enabled: bool = True,
     style_preset_id: str = "",
     target_duration_sec: int | None = None,
 ) -> Project:
     pid = dt.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     now = _now_iso()
+    language = (language or "auto").lower().split("-")[0]
+    if language == "auto":
+        language = detect_language(raw_input)
+    if not voice_id or voice_id == "auto":
+        voice_id = default_voice(language)
     proj = Project(
         id=pid,
         title="Dự án Video AI mới",
@@ -416,6 +422,8 @@ def validate_storyboard(parsed: dict, raw_input: str = "", input_mode: str = "sc
 
 def _configure_illustrations(project: Project) -> None:
     project.visual_notice = ""
+    if project.visual_provider == "line_art":
+        return
     if project.visual_provider == "svg_2d":
         project.visual_notice = "Vector chỉ dùng phác thảo. Thay ảnh trước khi xuất."
     elif project.visual_provider in ("library", "archive"):
@@ -464,24 +472,29 @@ async def step1_parse_storyboard(project_id: str) -> Project:
 
     def parsing_progress(message: str) -> None:
         project.progress_message = f"{model} · {message}"
-        batch = re.match(r"Cảnh (\d+)–\d+/(\d+)", message)
+        batch = re.match(r"(?:Cảnh|Chọn chuyển động) (\d+)–\d+/(\d+)", message)
         if batch:
             project.progress_percent = 9 + int(10 * (int(batch[1]) - 1) / int(batch[2]))
         else:
             project.progress_percent = max(9, project.progress_percent)
         save_project(project)
 
-    parsed = await build_storyboard_from_input(
-        progress=parsing_progress,
-        raw_input=project.raw_input,
-        input_mode=project.input_mode,
-        visual_style=project.visual_style,
-        reference_brief=project.reference_brief,
-        target_duration_sec=project.target_duration_sec,
-        style_preset=preset_obj.model_dump() if preset_obj else None,
-        voice_id=project.voice_id,
-        language=effective_lang,
-    )
+    parsed = None
+    if (project.visual_provider == "line_art" and project.input_mode == "script"
+            and (not preset_obj or preset_obj.visual_mode not in ("motion_graphic_ui", "data_race"))):
+        parsed = script_board(project.raw_input, effective_lang)
+    if parsed is None:
+        parsed = await build_storyboard_from_input(
+            progress=parsing_progress,
+            raw_input=project.raw_input,
+            input_mode=project.input_mode,
+            visual_style=project.visual_style,
+            reference_brief=project.reference_brief,
+            target_duration_sec=project.target_duration_sec,
+            style_preset=preset_obj.model_dump() if preset_obj else None,
+            voice_id=project.voice_id,
+            language=effective_lang,
+        )
     if project.input_mode == "script":
         _preserve_script_rows(parsed, project.raw_input, effective_lang)
     validate_storyboard(parsed, project.raw_input, project.input_mode)
@@ -585,6 +598,8 @@ async def step1_parse_storyboard(project_id: str) -> Project:
         hashtags=[str(h) for h in (seo_raw.get("hashtags") or [])],
     )
     project.shots = shots
+    if project.visual_provider == "line_art":
+        await direct_lines(project.shots, effective_lang, parsing_progress)
     _configure_illustrations(project)
     _recompute_timeline_and_chapters(project)
     project.status = "ready_to_generate"
@@ -641,6 +656,8 @@ async def _align_existing(project: Project, shot: Shot) -> None:
 def _schedule(project: Project, shot: Shot) -> None:
     if shot.review_status == "locked":
         return
+    if shot.scene_template == "line_art":
+        return
     if shot.scene_template == "none":
         _fit_beats_to_duration(shot)
     preset = _preset(project)
@@ -671,6 +688,8 @@ async def _artwork(project: Project, shot: Shot, ratio: str, *, regenerate: bool
     if shot.shot_type == "motion_graphic":
         shot.visual_source = f"remotion_{shot.motion_graphic.template}"
         return
+    if project.visual_provider == "line_art" and shot.scene_template == "none":
+        await direct_lines([shot], _project_language(project), lambda _: None)
     if shot.scene_template != "none":
         if not shot.image_url:
             shot.visual_source = f"remotion_{shot.scene_template}"
@@ -881,10 +900,15 @@ async def step2_generate_assets(project_id: str) -> Project:
                     if shot.shot_id in revised:
                         shot.narration_en, shot.narration_vi = revised[shot.shot_id]
                         shot.voice_url = None
+                        shot.line_beats.clear()
                 save_project(project)
                 await asyncio.gather(*(process(i, s, True) for i, s in active if not s.voice_url))
                 _recompute_timeline_and_chapters(project)
             _normalize_data_race_continuity(project.shots, _project_language(project))
+            if project.visual_provider == "line_art":
+                missing = [s for _, s in active if s.scene_template == "line_art" and not s.line_beats]
+                if missing:
+                    await direct_lines(missing, _project_language(project), lambda _: None)
             _set_stage(project, "visual", f"Giọng và khoảng nghỉ dài {project.total_duration_sec:.1f}s. Đang tạo hình và SFX.")
             project.progress_percent = 40
             save_project(project)
@@ -959,6 +983,7 @@ def composition_props(project: Project, single: Shot | None = None) -> dict:
                 "visual_description_vi": shot.visual_description_vi,
                 "shot_type": shot.shot_type,
                 "scene_template": shot.scene_template,
+                "line_beats": render_beats(shot, effective_lang),
                 "scene_content": shot.scene_content.model_dump(),
                 "art_prompt_en": shot.art_prompt_en,
                 "atmosphere_vfx": shot.atmosphere_vfx,
@@ -1001,6 +1026,42 @@ def composition_props(project: Project, single: Shot | None = None) -> dict:
     }
 
 
+def _line_previews(project: Project, movie: Path) -> None:
+    """Timeline thumbnails are actual frames. They are never inputs to the animation."""
+    for shot in project.shots:
+        if shot.scene_template != "line_art":
+            continue
+        thumb = project_dir(project.id) / "assets" / f"line_{shot.shot_id}.jpg"
+        try:
+            subprocess.run([FFMPEG_BIN, "-y", "-ss", str(shot.start_sec + shot.duration_sec * .45),
+                            "-i", str(movie), "-frames:v", "1", "-vf", "scale=480:-2",
+                            "-q:v", "3", str(thumb)], check=True, capture_output=True, timeout=8)
+            if thumb.is_file():
+                shot.preview_url = _asset_url(project, thumb) + f"?v={thumb.stat().st_mtime_ns}"
+        except (OSError, subprocess.SubprocessError):
+            shot.preview_url = None
+
+
+def _render_frames(cmd: list[str], project: Project) -> None:
+    # The noninteractive Remotion CLI emits one line per frame. Save only percent changes.
+    log_tail = ""
+    with subprocess.Popen(cmd, cwd=str(ROOT_DIR), stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, errors="replace") as proc:
+        for line in proc.stdout:
+            log_tail = (log_tail + line)[-1200:]
+            match = re.search(r"Rendered (\d+)/(\d+)", line)
+            if not match:
+                continue
+            done, total = map(int, match.groups())
+            percent = 80 + int(14 * done / max(1, total))
+            if project.progress_percent < percent <= 94:
+                project.progress_percent = percent
+                project.progress_message = f"Đã dựng {done}/{total} khung hình ({project.aspect_ratio})."
+                save_project(project)
+    if proc.returncode:
+        raise RuntimeError(f"Remotion render thất bại:\n{log_tail}")
+
+
 async def _step3_render_video_unlocked(
     project_id: str,
     aspect_ratio: str | None = None,
@@ -1028,6 +1089,8 @@ async def _step3_render_video_unlocked(
     project.subtitles_enabled = subs_on
     _normalize_data_race_continuity(project.shots, _project_language(project))
     for idx, shot in enumerate(project.shots):
+        if shot.scene_template == "line_art" and not shot.line_beats:
+            raise ValueError(f"Cảnh {shot.shot_id} thiếu chuyển động. Hãy tiếp tục sản xuất trước khi xuất.")
         if shot.asset_manifest.get("pending"):
             raise ValueError(f"Cảnh {shot.shot_id} chưa cập nhật. Hãy tiếp tục sản xuất trước khi xuất.")
         if shot.review_status != "locked":
@@ -1135,9 +1198,14 @@ async def _step3_render_video_unlocked(
         ]
         if any(shot.scene_template == "cretaceous_coast" for shot in project.shots):
             cmd.append("--gl=swangle")
-        proc = subprocess.run(cmd, cwd=str(ROOT_DIR), capture_output=True, text=True)
-        if proc.returncode != 0:
-            raise RuntimeError(f"Remotion render thất bại:\n{proc.stderr[-800:]}\n{proc.stdout[-400:]}")
+        if project.visual_provider == "line_art" and all(
+            s.scene_template != "none" or s.shot_type == "motion_graphic" for s in project.shots
+        ):
+            # These scenes contain no staticFile references. Avoid copying older projects into Chrome.
+            with tempfile.TemporaryDirectory() as empty:
+                _render_frames([*cmd, f"--public-dir={empty}"], project)
+        else:
+            _render_frames(cmd, project)
 
     await asyncio.to_thread(_run_remotion)
 
@@ -1173,6 +1241,9 @@ async def _step3_render_video_unlocked(
     await asyncio.to_thread(_mux_final)
 
     project.quality_checks.update(inspect_render(final_mp4, target_ratio, project.total_duration_sec, exports_dir / "subtitles_en.srt", subs_on))
+
+    if project.visual_provider == "line_art":
+        await asyncio.to_thread(_line_previews, project, final_mp4)
 
     # 5. Automated Render Self-QA + Gemini Vision QA (contact sheet)
     try:
@@ -1232,6 +1303,11 @@ async def step3_render_video(
     subtitles_enabled: bool | None = None,
 ) -> Project:
     """Serialize expensive browser/FFmpeg renders within this process."""
+    if _RENDER_LOCK.locked():
+        queued = load_project(project_id)
+        queued.status = "rendering"
+        _set_stage(queued, "render", "Đang chờ lượt xuất. Studio sẽ tự tiếp tục khi máy dựng xong video trước.")
+        save_project(queued)
     async with _RENDER_LOCK:
         return await _step3_render_video_unlocked(
             project_id=project_id,
@@ -1288,6 +1364,9 @@ async def regenerate_shot_asset(
         raise ValueError("Loại tài nguyên không hợp lệ.")
     invalidate_outputs(project)
     shot.preview_url = None
+    if shot.scene_template == "line_art":
+        await direct_lines([shot], _project_language(project), lambda _: None)
+        shot.sfx_url = None
     if target in ("audio", "all"):
         await _record(project, shot)
         _schedule(project, shot)
@@ -1295,6 +1374,8 @@ async def regenerate_shot_asset(
         _normalize_data_race_continuity(project.shots, _project_language(project))
         await _make_sfx(project, shot, project.shots.index(shot))
         shot.asset_manifest["voice"] = shot.voice_url
+    if shot.scene_template == "line_art" and target == "visual":
+        await _make_sfx(project, shot, project.shots.index(shot))
     if target in ("visual", "all"):
         await _artwork(project, shot, project.aspect_ratio, regenerate=True)
     elif shot.image_url and any(not sub.image_url for sub in shot.sub_shots):

@@ -437,7 +437,7 @@ def _resolve_provider_order(visual_provider: str) -> list[str]:
         return []
     if visual_provider in ("mflux", "openai", "gemini"):
         return [visual_provider]
-    if visual_provider in ("archive", "library"):
+    if visual_provider in ("archive", "library", "line_art"):
         return []
     # "auto" or "ai_image": cloud APIs first, then local 0 USD mflux MLX if installed.
     return ["gemini", "openai", "fal", "mflux"]

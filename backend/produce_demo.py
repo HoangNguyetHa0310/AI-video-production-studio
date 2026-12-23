@@ -16,9 +16,9 @@ async def main() -> None:
         raw_input=sample_text,
         input_mode="script",
         aspect_ratio="16:9",
-        voice_id="en-US-ChristopherNeural",
+        voice_id="auto",
         visual_style="dark_historical_2d",
-        visual_provider="auto",
+        visual_provider="line_art",
         subtitles_enabled=True,
     )
     print(f"[1/3] Created project {proj.id}. Parsing storyboard...")
@@ -27,7 +27,7 @@ async def main() -> None:
     for s in proj.shots:
         print(f"         Shot {s.shot_id} [{s.shot_type} | {s.camera_motion}]: {s.narration_en[:75]}...")
 
-    print("[2/3] Generating English voiceovers, word timestamps, 2D illustrations & SFX...")
+    print("[2/3] Preparing narration, timing, animation and sound...")
     proj = await step2_generate_assets(proj.id)
     print(f"      -> Total duration: {proj.total_duration_sec}s")
     for s in proj.shots:

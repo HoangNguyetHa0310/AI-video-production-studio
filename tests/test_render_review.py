@@ -23,6 +23,7 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(pipeline, "PROJECTS_DIR", Path(directory)), \
              patch.object(pipeline, "generate_visual_for_shot", side_effect=AssertionError("export regenerated art")), \
+             patch.object(pipeline, "_render_frames"), \
              patch.object(pipeline, "build_master_soundtrack"), \
              patch.object(pipeline.subprocess, "run", return_value=pipeline.subprocess.CompletedProcess([], 0)), \
              patch.object(pipeline, "inspect_render", return_value={"file_ok": True}):

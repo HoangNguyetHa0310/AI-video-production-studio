@@ -2,9 +2,19 @@
 
 Hệ thống sản xuất video AI tự động khép kín chạy ngay trên máy Mac Apple Silicon của bạn, thiết kế riêng cho người tập trung vào **ý tưởng & kịch bản** (không cần kỹ năng dựng phim hay cắt ghép).
 
+## Từ kịch bản đến MP4 · v11
+
+Mở [Studio](http://127.0.0.1:8000/), dán lời bình tiếng Việt hoặc tiếng Anh rồi bấm **Sản xuất video**. Mặc định Studio tự chọn giọng đọc, chia cảnh, vẽ hoạt hình nét trắng trên nền tối, thêm phụ đề và hòa âm. Khi xuất xong, bấm **Tải MP4**. Khung ngang 16:9 được chọn sẵn. Có thể chuyển sang 9:16 trước khi bắt đầu.
+
+- Văn bản thường được tách theo câu và ngắt đoạn. Tiêu đề Markdown cấp 1 dùng để đặt tên. Bảng Markdown hoặc bảng phân cách bằng tab dùng lời bình ở cột thứ ba. Trong chế độ kịch bản, thời lượng đi theo bản thu.
+- Remotion vẽ nhân vật, cử chỉ, cảnh nền và đạo cụ bằng SVG. Một số đạo cụ dùng [Lucide](https://github.com/lucide-icons/lucide) theo [giấy phép đi kèm](docs/licenses/lucide-static.txt). Hình thu nhỏ trên dòng thời gian lấy từ phim đã xuất. Chế độ này không cần kho ảnh, bước duyệt ảnh hay API tạo ảnh.
+- Với lời bình thông thường, Ollama chọn chuyển động từ danh sách có sẵn. Khi mô hình không trả lời, Studio chọn theo từ khóa. Chủ đề lạ có thể chỉ được minh họa tượng trưng. Chế độ ý tưởng, dịch, bảng không chuẩn và một số đồ họa đặc biệt vẫn dùng bộ phân tích kịch bản đầy đủ.
+- Studio ưu tiên VieNeu cho tiếng Việt và Kokoro cho tiếng Anh nếu có trên máy. Tải mô hình lần đầu hoặc dùng Edge có thể cần mạng. Nếu không có mốc nhận dạng từng từ, Studio căn theo khoảng ngắt trong bản thu và ước lượng thời điểm trong cụm.
+- API tạo phim nhận `POST /api/projects` với `{"raw_input":"Vì sao ngôi sao trên đỉnh núi vẫn sáng?"}`. Theo dõi `GET /api/projects/{id}` và lấy đường dẫn trong `outputs["16:9"]`. Các chế độ tư liệu và ảnh cũ nằm trong **Giọng đọc, phụ đề và cách tạo hình**. Dự án cũ giữ cấu hình đã lưu.
+
 ## Giao diện Studio · v9
 
-Khi cập nhật từ v8, chạy `npm ci` và `npm run build:preview` để tạo gói giao diện và trình xem trước. Sau đó chạy `./start.sh` hoặc tải lại trang nếu Studio đang mở. Bản dựng dùng phông Inter, [SweetAlert2](https://github.com/sweetalert2/sweetalert2) cho xác nhận và nhập nhãn, [Toastify JS](https://github.com/apvarun/toastify-js) cho thông báo. Trình duyệt tải các tệp từ Studio.
+Khi cài mới hoặc cập nhật các gói phụ thuộc, chạy `npm ci` và `npm run build:preview` để tạo gói giao diện và trình xem trước. Sau đó chạy `./start.sh` hoặc tải lại trang nếu Studio đang mở. Bản dựng dùng phông Inter, [SweetAlert2](https://github.com/sweetalert2/sweetalert2) cho xác nhận và nhập nhãn, [Toastify JS](https://github.com/apvarun/toastify-js) cho thông báo. Trình duyệt tải các tệp từ Studio.
 
 - Tìm tên dự án có dấu hoặc không dấu ở thanh bên. Trên màn hình nhỏ, bấm biểu tượng góc trái để mở danh sách.
 - Trong **Cảnh phim**, bấm từng cảnh để tua video hoặc bản nháp. Bấm bút để sửa. **Kiểm duyệt** hiển thị các lưu ý. **Đăng tải** chứa ảnh bìa và nội dung để sao chép. Bấm **Xuất video** để chọn ngang hoặc dọc.
@@ -95,7 +105,7 @@ Trước khi tạo tài nguyên, Studio kiểm tra thứ tự mã cảnh và mà
 
 ### Dùng lại tư liệu cho nhiều kịch bản
 
-- **Kho ảnh trên máy** là mặc định cho dự án mới. Đặt ảnh có quyền sử dụng vào `image_library/` ở gốc dự án, đặt tên theo chủ thể, chẳng hạn `solar-panels-roof.jpg`. Studio khớp từ khóa với tên tệp, không phân tích ngữ nghĩa của pixel. Hỗ trợ JPG, PNG, WebP tối đa 16 MiB và 32 megapixel. Các mẫu hoạt hình và đồ họa bằng mã vẫn hoạt động riêng.
+- **Kho ảnh trên máy** là lựa chọn riêng khi muốn dựng từ ảnh có sẵn. Đặt ảnh có quyền sử dụng vào `image_library/` ở gốc dự án, đặt tên theo chủ thể, chẳng hạn `solar-panels-roof.jpg`. Studio khớp từ khóa với tên tệp, không phân tích ngữ nghĩa của pixel. Hỗ trợ JPG, PNG, WebP tối đa 16 MiB và 32 megapixel. Các mẫu hoạt hình và đồ họa bằng mã vẫn hoạt động riêng.
 - **Kho máy + Openverse** tìm trong kho và bộ nhớ đệm trước. Khi thiếu, Studio gửi cụm từ tìm ảnh tới Openverse, lọc kết quả được gắn CC0 hoặc PDM và tải từ các máy chủ được hỗ trợ. Nếu ảnh gốc không truy cập được, ảnh xem trước có thể có độ phân giải thấp. Xem ghi chú từng cảnh và kiểm tra nguồn, quyền sử dụng, chủ thể và độ nét trước khi duyệt. Tư liệu tải về nằm trong `image_library/.archive/` và có thể dùng lại ngoại tuyến với cùng từ khóa.
 - Trong từng cảnh, sửa cụm từ rồi chọn **Tìm trên máy**, **Tìm Openverse** hoặc **Chọn ảnh**. Studio giữ giọng đọc và các ảnh khác. Dùng **Duyệt cảnh** sau khi kiểm tra các ảnh được đề xuất. Bộ kiểm tra dừng trước khi xuất nếu thiếu ảnh, ảnh gần đơn sắc hoặc còn bản phác thảo SVG. **Xuất video** dùng lại hình đã chọn, kể cả khi đổi tỉ lệ. Kiểm tra khung cắt dọc ở bản nháp.
 - Các chế độ sinh ảnh và vẽ SVG phải được chọn riêng. **Sinh ảnh tự động** có thể lần lượt gọi nhiều dịch vụ tính phí. Kho ảnh và Openverse không gọi mô hình sinh ảnh. Ollama vẫn phân tích văn bản. Phụ đề dùng mốc phát âm khi có, hoặc khớp khoảng nghỉ trong bản thu và ước lượng từ bên trong cụm.

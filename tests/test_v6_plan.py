@@ -63,7 +63,7 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
         for lang in ("en", "vi"):
             self.spoken.clear()
             self.images.clear()
-            project = p.create_project_record("script", language=lang)
+            project = p.create_project_record("script", language=lang, visual_provider="auto")
             first = "Tàu chìm long" if lang == "vi" else "Sinking long"
             subs = [dict(sub_shot_id="1.1" + name, art_prompt_en=name, visual_focus="move " + name,
                          camera_motion="closeup_pan") for name in ("A", "B")]
@@ -126,7 +126,7 @@ class StudioTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Edited long", p._local_asset(new, new.outputs["srt"]).read_text())
 
     async def test_all_artwork_and_ratio_cache(self):
-        project = p.create_project_record("script")
+        project = p.create_project_record("script", visual_provider="auto")
         (p.project_dir(project.id) / "assets").mkdir()
         shot = Shot(shot_id="1.1", sub_shots=[
             {"sub_shot_id": str(i), "art_prompt_en": str(i)} for i in range(6)])

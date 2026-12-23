@@ -167,6 +167,14 @@ ShotAtmosphere = Literal[
 ]
 
 
+class LineBeat(BaseModel):
+    word_index: int = Field(ge=0)
+    world: Literal["peak", "space", "city", "forest", "sea", "deep", "room"]
+    action: Literal["wonder", "walk", "run", "point", "reach", "celebrate", "sad", "wave", "sit", "swim"]
+    subject: Literal["person", "pair", "ship", "wreck", "shark", "plane", "planet", "rocket", "tree", "sun"]
+    symbol: str = Field(default="", max_length=60)
+
+
 class Shot(BaseModel):
     shot_id: str
     timing_hint: str = ""
@@ -174,7 +182,8 @@ class Shot(BaseModel):
     narration_en: str = ""
     visual_description_vi: str = ""
     shot_type: Literal["2d_cinematic", "motion_graphic"] = "2d_cinematic"
-    scene_template: SceneTemplate = "none"
+    scene_template: SceneTemplate | Literal["line_art"] = "none"
+    line_beats: list[LineBeat] = Field(default_factory=list)
     scene_content: SceneContent = Field(default_factory=SceneContent)
     review_notes: list[str] = Field(default_factory=list)
     art_prompt_en: str = ""
@@ -241,7 +250,7 @@ class Project(BaseModel):
     qa_events: list[dict] = Field(default_factory=list)
     target_duration_sec: Optional[int] = None
     thumbnail_url: Optional[str] = None
-    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d", "mflux", "library", "archive"] = "auto"
+    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d", "mflux", "library", "archive", "line_art"] = "auto"
     subtitles_enabled: bool = True
     status: Literal[
         "created",
@@ -274,12 +283,12 @@ class CreateProjectRequest(BaseModel):
     reference_brief: str = Field(default="", max_length=12000)
     input_mode: Literal["script", "idea"] = "script"
     aspect_ratio: Literal["16:9", "9:16"] = "16:9"
-    language: str = "en"
-    voice_id: str = "en-US-ChristopherNeural"
+    language: str = "auto"
+    voice_id: str = "auto"
     visual_style: str = "dark_historical_2d"
     style_preset_id: str = ""
     target_duration_sec: Optional[int] = Field(default=None, ge=30, le=1800)
-    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d", "mflux", "library", "archive"] = "library"
+    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d", "mflux", "library", "archive", "line_art"] = "line_art"
     subtitles_enabled: bool = True
     auto_run_full_pipeline: bool = True
 

@@ -81,7 +81,9 @@ function updateActivePresetBadge() {
   if (!badge) return;
   const preset = state.projectId ? state.project?.style_snapshot : state.stylePresets.find(p => p.id === state.selectedPresetId);
   if (preset) {
-    badge.textContent = presetName(preset);
+    const provider = state.projectId ? state.project?.visual_provider : el('providerSelect').value;
+    badge.textContent = provider === 'line_art' && !['motion_graphic_ui', 'data_race'].includes(preset.visual_mode)
+      ? 'Hoạt hình nét vẽ 2D' : presetName(preset);
     badge.hidden = false;
   } else {
     badge.hidden = true;
@@ -143,8 +145,8 @@ function renderStylePresets() {
   if (selected && grid.scrollWidth > grid.clientWidth) {
     grid.scrollLeft += selected.getBoundingClientRect().left - grid.getBoundingClientRect().left - 3;
   }
+  updateDrawingMode();
   el('raceTableHint').hidden = !state.stylePresets.some(p => p.id === state.selectedPresetId && p.visual_mode === 'data_race');
-  updateActivePresetBadge();
 }
 
 function selectPreset(presetId) {
@@ -196,15 +198,30 @@ async function extractPresetFromTemplate(filename, button) {
 }
 
 /* ── Create Form ──────────────────────────────────────────────────────────── */
+function updateDrawingMode() {
+  const mode = el('providerSelect').value;
+  const line = mode === 'line_art';
+  const preset = state.stylePresets.find(p => p.id === state.selectedPresetId);
+  const graphic = ['data_race', 'motion_graphic_ui'].includes(preset?.visual_mode);
+  el('lineExample').hidden = el('lineHint').hidden = !line || graphic;
+  el('optionsTitle').textContent = graphic ? presetName(preset) : line ? 'Hoạt hình nét vẽ 2D' : 'Thiết lập video';
+  el('styleSelect').closest('label').hidden = line;
+  el('sourceNotice').hidden = !['library', 'archive'].includes(mode);
+  setText('sourceNotice', 'Chế độ tư liệu cần ảnh phù hợp và duyệt ảnh trước khi xuất.');
+  updateActivePresetBadge();
+}
+
 function updateEditor() {
   const idea = el('productionForm').elements.inputMode.value === 'idea';
+  document.querySelector('.duration-picker').hidden = !idea;
+  el('lineHint').textContent = idea ? 'Studio sẽ viết lời và dựng theo thời lượng bạn chọn.' : 'Giọng đọc và thời lượng theo kịch bản.';
   el('rawInputLabel').textContent = idea ? 'Nội dung ý tưởng' : 'Nội dung kịch bản';
   el('rawInput').placeholder = idea
     ? 'Ví dụ: Video 3 phút phân tích 4 năm cạnh tranh AI (2022–2026) với 16 lần đổi ngôi số 1 giữa OpenAI, Anthropic, Google và DeepSeek...'
-    : 'Dán kịch bản 6 cột hoặc văn bản thô từ Word, Google Docs hay Sheets…';
+    : 'Dán lời bình vào đây…\n\nVí dụ\nVì sao ngôi sao trên đỉnh núi vẫn sáng? Anh bước qua rừng thông. Khi bình minh lên, anh giơ tay chào mặt trời.';
   el('inputHint').textContent = idea
     ? 'Studio sẽ chia cảnh theo thời lượng bạn chọn.'
-    : 'Kịch bản 6 cột hoặc văn bản thô';
+    : 'Mặc định Studio đọc nguyên lời bình của bạn.';
   el('inputCount').textContent = `${number.format(el('rawInput').value.length)} ký tự`;
 }
 
@@ -331,18 +348,19 @@ async function startProduction(event) {
         voice_id: el('voiceSelect').value,
         visual_style: el('styleSelect').value,
         style_preset_id: state.selectedPresetId || '',
-        target_duration_sec: targetDur,
+        target_duration_sec: form.elements.inputMode.value === 'idea' ? targetDur : null,
         visual_provider: el('providerSelect').value,
         subtitles_enabled: el('subtitlesCheck').checked,
         auto_run_full_pipeline: true,
       },
     });
-    el('referenceFile').value = '';
-    el('referenceUrl').value = '';
-    el('referenceRightsCheck').checked = false;
     el('referencePanel').open = false;
     resetReference();
-    el('rawInput').value = '';
+    // A previous advanced or paid mode must never be carried into the next script.
+    form.reset();
+    selectPreset('dark_documentary_2d');
+    populateVoicesForLanguage(el('languageSelect').value);
+    el('createSettings').open = false;
     updateEditor();
     location.hash = projectLink(project.id);
     void refreshProjects();
@@ -927,8 +945,9 @@ function renderShots(project) {
     const id = escapeHtml(shot.shot_id);
     const motion = shot.shot_type === 'motion_graphic';
     const template = shot.scene_template || 'none';
+    const line = template === 'line_art';
     const templatePreview = templatePreviews[template];
-    const beats = !motion && !templatePreview ? shot.beats || [] : [];
+    const beats = !line && !motion && !templatePreview ? shot.beats || [] : [];
     const subShots = shot.sub_shots || [];
     const image = mediaPath(shot.preview_url || shot.image_url);
     const voice = mediaPath(shot.voice_url);
@@ -955,14 +974,14 @@ function renderShots(project) {
           ? `<img src="${templatePreview.src}" width="640" height="360" loading="lazy" alt="${templatePreview.alt}">`
           : !motion && image
           ? `<img src="${escapeHtml(image)}" width="640" height="320" loading="lazy" alt="Minh họa cảnh ${id}">`
-          : `<span>${motion ? motionLabel : 'Chưa có ảnh minh họa'}</span>`}</div>
+          : `<span>${motion ? motionLabel : line ? 'Hoạt hình nét vẽ 2D' : 'Chưa có ảnh minh họa'}</span>`}</div>
         <div class="shot-body">
-          <div class="shot-heading"><h3>Cảnh ${id}</h3><span class="shot-meta">${number.format(shot.duration_sec || 0)} giây · ${reviewLabels[shot.review_status] || reviewLabels.draft}</span></div>
+          <div class="shot-heading"><h3>Cảnh ${id}</h3><span class="shot-meta">${number.format(shot.duration_sec || 0)} giây · ${line && !locked ? 'Hoạt hình 2D' : reviewLabels[shot.review_status] || reviewLabels.draft}</span></div>
           ${templatePreview ? `<p class="shot-meta">${escapeHtml(templatePreview.caption)}</p>` : ''}
           ${template === 'signal_network' && shot.scene_content?.labels?.length
             ? `<p class="shot-meta">${escapeHtml(shot.scene_content.labels.join(' · '))}</p>` : ''}
           ${subShots.length ? `<div class="subshot-pills">${subShots.map((s) => `<span class="subshot-pill">${escapeHtml(s.sub_shot_id)} (${number.format(s.start_sec)}–${number.format(s.end_sec)}s)</span>`).join('')}</div>` : ''}
-          ${!motion && !templatePreview ? (subShots.length ? subShots : [shot]).map((part, i) => `
+          ${!line && !motion && !templatePreview ? (subShots.length ? subShots : [shot]).map((part, i) => `
             <div class="art-choice" data-index="${i}">
               ${mediaPath(part.image_url) ? `<img loading="lazy" alt="Ảnh ${i+1}" src="${escapeHtml(mediaPath(part.image_url))}">` : ''}
               <div><small>Ảnh ${i+1} · ${escapeHtml(shot.asset_manifest?.['credit_'+i] || part.visual_source || 'Chưa có tư liệu')}</small>
@@ -987,18 +1006,18 @@ function renderShots(project) {
           ${[...notes].map((note) => `<p class="shot-warning">${escapeHtml(note)}</p>`).join('')}
           ${hero && shot.hero_enabled ? `<video controls muted playsinline preload="metadata" style="width:100%" src="${escapeHtml(hero)}"></video>` : ''}
           ${voice ? `<audio controls preload="none" src="${escapeHtml(voice)}" aria-label="Nghe lời bình cảnh ${id}"></audio>` : ''}
-          ${motion ? '' : `<label class="field" for="template-${id}">Nguồn hình
+          ${motion || line ? '' : `<label class="field" for="template-${id}">Nguồn hình
             <select id="template-${id}" name="template" data-action="template" ${locked ? 'data-locked disabled' : ''}>
               ${['none', ...Object.keys(templatePreviews)].map((value) => `<option value="${value}" ${template === value ? 'selected' : ''}>${templateOptions[value]}</option>`).join('')}
             </select>
           </label>`}
           <div class="button-row">
             <button id="shot-save-${id}" type="button" class="button button-small button-soft" data-action="save" ${locked ? 'data-locked disabled' : ''}>Lưu lời bình</button>
-            ${locked ? '' : `<button id="shot-review-${id}" type="button" class="button button-small" data-action="review" aria-pressed="${approved}">${approved ? 'Bỏ duyệt' : 'Duyệt cảnh'}</button>`}
+            ${locked || line ? '' : `<button id="shot-review-${id}" type="button" class="button button-small" data-action="review" aria-pressed="${approved}">${approved ? 'Bỏ duyệt' : 'Duyệt cảnh'}</button>`}
             <button id="shot-lock-${id}" type="button" class="button button-small" data-action="lock" ${!locked && (shot.asset_manifest?.pending || shot.status !== 'ready') ? 'data-locked disabled title="Cập nhật tài nguyên trước khi khóa"' : ''}>${locked ? 'Mở khóa' : 'Khóa cảnh'}</button>
-            ${!motion && !locked && !templatePreview ? `<button id="shot-visual-${id}" type="button" class="button button-small" data-action="visual">${['library','archive'].includes(project.visual_provider) ? 'Tìm lại ảnh' : 'Tạo lại ảnh'}</button>` : ''}
+            ${!line && !motion && !locked && !templatePreview ? `<button id="shot-visual-${id}" type="button" class="button button-small" data-action="visual">${['library','archive'].includes(project.visual_provider) ? 'Tìm lại ảnh' : 'Tạo lại ảnh'}</button>` : ''}
             <button id="shot-still-${id}" type="button" class="button button-small" data-action="still">Xem 1 Frame</button>
-            ${!locked && image && !motion && !templatePreview && (state.hasFal || hero)
+            ${!line && !locked && image && !motion && !templatePreview && (state.hasFal || hero)
               ? `<button type="button" class="button button-small" data-action="hero">${shot.hero_enabled ? 'Tắt clip điểm nhấn' : hero ? 'Dùng lại clip' : 'Tạo clip 5 giây · Có phí'}</button>` : ''}
             ${locked ? '' : `<button id="shot-audio-${id}" type="button" class="button button-small" data-action="audio">Thu âm lại</button>`}
           </div>
@@ -1143,8 +1162,8 @@ function populateVoicesForLanguage(lang) {
   const select = el('voiceSelect');
   const prevValue = select.value;
   const filtered = allVoices.filter((v) => !v.language || v.language === lang);
-  const list = filtered.length ? filtered : allVoices;
-  select.replaceChildren(...list.map((voice) => {
+  const list = lang === 'auto' ? [] : filtered;
+  select.replaceChildren(new Option('Tự chọn theo ngôn ngữ', 'auto'), ...list.map((voice) => {
     const base = voice.label.split(' — ')[0];
     const suffix = voice.available === false ? ' (cần cài)' : '';
     const option = new Option(`${base}${suffix}`, voice.id);
@@ -1153,8 +1172,6 @@ function populateVoicesForLanguage(lang) {
   }));
   if (list.some((v) => v.id === prevValue && v.available !== false)) {
     select.value = prevValue;
-  } else if (list.length) {
-    select.value = (list.find(v => v.available !== false) || list[0]).id;
   }
 }
 
@@ -1162,9 +1179,7 @@ async function checkConnection() {
   try {
     const { llm, voices, languages, mflux } = await api('/api/health');
     state.hasFal = Boolean(llm?.fal_configured);
-    const hasRasterProvider = state.hasFal || Boolean(llm?.gemini_configured) || Boolean(llm?.openai_configured);
-    setText('sourceNotice', 'Bạn có thể dùng kho ảnh, Openverse và đồ họa bằng code mà không cần khóa tạo ảnh.');
-    el('sourceNotice').hidden = hasRasterProvider || Boolean(mflux?.weights_detected);
+    updateDrawingMode();
     const mfluxOption = el('providerSelect').querySelector('[value="mflux"]');
     mfluxOption.disabled = !mflux?.configured || (!mflux.weights_detected && !mflux.generated);
     mfluxOption.textContent = 'MFLUX · Chỉ tạo ảnh trên Mac · ' + (mflux?.generated ? 'Đã sinh thử' :
@@ -1180,7 +1195,7 @@ async function checkConnection() {
     if (languages?.length && el('languageSelect')) {
       const langSel = el('languageSelect');
       const curLang = langSel.value;
-      langSel.replaceChildren(...languages.map((l) => new Option(l.label, l.code)));
+      langSel.replaceChildren(new Option('Tự nhận diện tiếng Việt hoặc tiếng Anh', 'auto'), ...languages.map((l) => new Option(l.label, l.code)));
       if (languages.some((l) => l.code === curLang)) langSel.value = curLang;
     }
     if (voices?.length) {
@@ -1392,6 +1407,7 @@ function init() {
       event.target.value = '';
     }
   });
+  el('providerSelect').addEventListener('change', updateDrawingMode);
   el('languageSelect')?.addEventListener('change', (e) => {
     populateVoicesForLanguage(e.target.value);
   });

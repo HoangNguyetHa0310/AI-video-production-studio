@@ -90,7 +90,18 @@ export interface SceneContent {
   labels?: string[];
 }
 
+export interface LineBeat {
+  word_index: number;
+  at_sec: number;
+  world: 'peak' | 'sea' | 'deep' | 'room' | 'city' | 'forest' | 'space';
+  subject: 'person' | 'pair' | 'ship' | 'wreck' | 'shark' | 'plane' | 'planet' | 'rocket' | 'tree' | 'sun';
+  action: 'walk' | 'run' | 'swim' | 'wonder' | 'point' | 'reach' | 'wave' | 'sit' | 'celebrate' | 'sad';
+  symbol: string;
+  nodes: [string, Record<string, string>][];
+}
+
 export interface ShotProps {
+  line_beats?: LineBeat[];
   event_times?: Partial<Record<'approach' | 'impact' | 'propeller_plane' | 'quote' | 'underline', number>>;
   voice_url?: string | null;
   sfx_url?: string | null;
@@ -100,7 +111,7 @@ export interface ShotProps {
   narration_en: string;
   visual_description_vi: string;
   shot_type: '2d_cinematic' | 'motion_graphic';
-  scene_template?: 'none' | 'cretaceous_coast' | 'parallax_city_walk' | 'control_room' | 'signal_network' | 'orbital_system';
+  scene_template?: 'line_art' | 'none' | 'cretaceous_coast' | 'parallax_city_walk' | 'control_room' | 'signal_network' | 'orbital_system';
   scene_content?: SceneContent;
   art_prompt_en: string;
   atmosphere_vfx:
