@@ -30,6 +30,15 @@ Tiêu chí chất lượng bắt buộc:
 | **v7** | [Đạo diễn cục bộ](./implementation_plan_v7.md) | **Đã triển khai và thử trên Mac** | `6785497` | Mặc định Ollama Qwen3 4B cho kịch bản, rút gọn lời và SVG. NHUBCODE chỉ hoạt động khi chọn rõ. Tách bảng sáu cột theo nhóm bốn cảnh và báo tiến độ khi nhận dữ liệu. |
 | **v8** | [Tránh khởi động trùng](./implementation_plan_v8.md) | **Đã kiểm tra trên Mac** | `89e2afe` | Kiểm tra cổng trước khi chạy Uvicorn. Khi Studio đang chạy, in đường dẫn rồi thoát thành công. Với dịch vụ khác, báo cổng bận và giữ nguyên tiến trình cũ. |
 | **v9** | [Duyệt và chỉnh video trong Studio](./implementation_plan_v9.md) | **Đã kiểm tra trên Chrome** | `0938f98` | Tích hợp SweetAlert2, Toastify JS và Inter cục bộ. Danh sách cảnh, tua MP4 và bản nháp, tìm dự án, thanh bên thu gọn, nhóm lệnh xuất và bố cục di động. |
+| **v10** | [Kho tư liệu và căn nhịp lời đọc](./implementation_plan_v10.md) | **Đã triển khai phần dùng chung, còn nghiệm thu** | `fe7211f` | Dùng lại ảnh cục bộ, Openverse tùy chọn, thay ảnh con, kiểm tra trước khi xuất và đánh dấu chuyển cảnh theo cụm lời. |
+
+### Kiểm chứng v10 ngày 23/12/2026
+
+- Đã chạy 79 kiểm thử Python, 11 kiểm thử renderer, TypeScript, kiểm tra cú pháp JS, build preview và git diff. Chrome xác nhận chọn ảnh máy và thay ảnh trên bản sao tạm, không tràn ngang tại 390 và 1440 px.
+- Ollama Qwen3 4B phân tích hai kịch bản sáu cột ngắn về điện mặt trời và gấu trúc đỏ. Kokoro thu âm, Openverse trả tư liệu. Ảnh gốc Flickr không tải được nên hai ảnh thử chỉ đạt 600 × 400. Sau khi giả lập duyệt trên dữ liệu thử, đã xuất hai video 3,73 và 3,58 giây, kiểm tra pixel đạt. Dùng lại tệp khi chặn mạng và chặn sinh ảnh. Chưa kiểm chứng độ phù hợp tự động trên cả kịch bản dài.
+- Bản sao USS Indianapolis `20261223-090840-6748b5` dựng lại hai cảnh đầu từ bốn tranh tạo riêng trước khi đổi hướng, giọng gốc và cụm lời đánh dấu thủ công. Bản thử dài 24,04 giây, 720 khung hình được kiểm tra. Cần duyệt vì ảnh nguồn 1672 × 941 nhỏ hơn khung xuất. Chưa chạy MLX Whisper, Gemini Vision hay MFLUX thật trong lần này. Các tệp xuất nằm cục bộ ở `output/review-v10/`.
+- Bài học v10. Tách xuất video khỏi tạo ảnh để tránh tốn hạn mức khi đổi tỉ lệ hoặc mở dự án cũ. Một kiểm thử dự án cũ ban đầu chạm Gemini và OpenAI và bị từ chối hạn mức. Nay đã chặn sinh ảnh trong đường xuất và thêm kiểm thử. Tách góc máy khỏi từ khóa tìm ảnh. Dùng tên tệp và tiêu đề để đề xuất, luôn cho kiểm tra tư liệu và nguồn. Không đưa câu thoại hoặc chủ thể của kịch bản mẫu vào quy tắc tính mốc.
+
 
 ### Kiểm chứng v9 ngày 22/12/2026
 
