@@ -31,6 +31,16 @@ Tiêu chí chất lượng bắt buộc:
 | **v8** | [Tránh khởi động trùng](./implementation_plan_v8.md) | **Đã kiểm tra trên Mac** | `89e2afe` | Kiểm tra cổng trước khi chạy Uvicorn. Khi Studio đang chạy, in đường dẫn rồi thoát thành công. Với dịch vụ khác, báo cổng bận và giữ nguyên tiến trình cũ. |
 | **v9** | [Duyệt và chỉnh video trong Studio](./implementation_plan_v9.md) | **Đã kiểm tra trên Chrome** | `0938f98` | Tích hợp SweetAlert2, Toastify JS và Inter cục bộ. Danh sách cảnh, tua MP4 và bản nháp, tìm dự án, thanh bên thu gọn, nhóm lệnh xuất và bố cục di động. |
 | **v10** | [Kho tư liệu và căn nhịp lời đọc](./implementation_plan_v10.md) | **Đã triển khai phần dùng chung, còn nghiệm thu** | `fe7211f` | Dùng lại ảnh cục bộ, Openverse tùy chọn, thay ảnh con, kiểm tra trước khi xuất và đánh dấu chuyển cảnh theo cụm lời. |
+| **v11** | [Từ kịch bản đến MP4](./implementation_plan_v11.md) | **Đã xuất và xem khung hình trên Mac** | `d535899` | Kịch bản và hoạt hình nét vẽ là mặc định. Tự chọn tiếng Việt hoặc Anh, dựng hình theo nhịp lời và xuất MP4. Kho ảnh chỉ là tùy chọn. |
+
+### Kiểm chứng v11 ngày 23/12/2026
+
+- Khi tạo dự án mới, chỉ cần dán kịch bản và bấm **Sản xuất video**. Mặc định giữ lời bình, dựng bằng Remotion và đo lại thời lượng theo tệp thu. Mẫu hình nét trắng trên nền tối đến từ yêu cầu của chủ dự án. Không phụ thuộc ảnh tải lên hoặc API tạo ảnh. Dự án v10 không bị đổi nguồn hình.
+- Chrome đã tạo hai dự án thật từ văn bản thường. Bản tiếng Việt về ngôi sao, rừng thông và bình minh dài 7,70 giây, 1920×1080. Bản tiếng Anh về tên lửa và hành tinh dài khoảng 6 giây, 1080×1920. Bảng mẫu 8 cảnh gửi qua API chỉ với trường `raw_input` đã xuất phim ngang 83,56 giây. Cả ba có H.264, AAC, SRT, không dùng ảnh đầu vào, không có thao tác duyệt ảnh. Đã kiểm tra khung hình trích từ MP4 và trình phát Studio. Không xác minh dữ kiện lịch sử.
+- Bản thử thứ tư chạy tách biệt với lỗi kết nối Ollama giả lập và chặn hai hàm lấy ảnh. Máy vẫn xuất 7,96 giây có cảnh đọc sách, đồng hồ và chạy trong thành phố. Đã kiểm tra lại sau khi bổ sung ghế và điều chỉnh vị trí sách. Thanh tiến độ cập nhật theo số khung dựng được. Có trạng thái chờ khi nhiều phim xếp hàng.
+- Đạt 88 kiểm thử Python, 12 kiểm thử renderer, TypeScript, cú pháp JS, build preview và kiểm tra Chrome ở 390 px cùng màn hình máy tính. Kiểm tra đặt lại tùy chọn tính phí trên trình duyệt dùng yêu cầu POST giả lập.
+- Giới hạn hiện tại gồm 7 kiểu bối cảnh, 10 nhóm chủ thể, 10 động tác và đạo cụ Lucide. Hình có thể lặp hoặc chưa diễn tả sát chủ đề lạ. Bản thu thử dùng mốc theo cụm lời, bên trong cụm vẫn ước lượng. Chế độ ý tưởng, dịch, bảng không chuẩn và đồ họa nâng cao còn dùng bộ phân tích đầy đủ.
+- Bài học v11. Kiểm tra quy trình từ lúc dán kịch bản đến lúc nhận MP4 với nhiều chủ đề. Tránh biến việc tự kiếm, chọn và duyệt ảnh thành yêu cầu của luồng mặc định. Không khắc phục bằng tài nguyên vẽ riêng, điều kiện theo mã dự án hoặc hạ tiêu chuẩn kiểm tra ảnh của chế độ tư liệu.
 
 ### Kiểm chứng v10 ngày 23/12/2026
 
