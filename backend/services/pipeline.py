@@ -386,11 +386,12 @@ def validate_storyboard(parsed: dict, raw_input: str = "", input_mode: str = "sc
         if sid in ids:
             raise ValueError(f"Mã cảnh bị trùng: {sid}")
         ids.append(sid)
-        kind = shot["shot_type"]
+        kind = str(shot.get("shot_type") or "").strip().lower()
         if kind not in ("2d_cinematic", "motion_graphic"):
-            raise ValueError(f"Cảnh {sid} có loại hình ảnh không hợp lệ.")
+            kind = "motion_graphic" if any(k in kind for k in ("motion", "graphic", "chart", "radar", "journal")) else "2d_cinematic"
+            shot["shot_type"] = kind
         if kind == "2d_cinematic" and not str(shot.get("art_prompt_en") or "").strip():
-            raise ValueError(f"Cảnh {sid} thiếu prompt minh họa.")
+            shot["art_prompt_en"] = str(shot.get("visual_description_vi") or shot.get("narration_en") or "").strip()
         if kind == "motion_graphic":
             mg = shot.get("motion_graphic")
             try:
