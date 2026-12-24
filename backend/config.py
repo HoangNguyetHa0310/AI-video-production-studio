@@ -75,7 +75,7 @@ class Settings:
     llm_provider: str = "gemini"
     gemini_llm_model: str = "gemini-4-hydrogen"
     ollama_base_url: str = "http://127.0.0.1:11434"
-    ollama_model: str = "qwen3:8b"
+    ollama_model: str = "qwen3:4b"
 
     @property
     def llm_model(self) -> str:
@@ -95,7 +95,7 @@ def get_settings() -> Settings:
         llm_provider=provider,
         gemini_llm_model=(vals.get("GEMINI_LLM_MODEL") or os.getenv("GEMINI_LLM_MODEL") or "gemini-4-hydrogen").strip(),
         ollama_base_url=(vals.get("OLLAMA_BASE_URL") or os.getenv("OLLAMA_BASE_URL") or "http://127.0.0.1:11434").strip().rstrip("/"),
-        ollama_model=(vals.get("OLLAMA_MODEL") or os.getenv("OLLAMA_MODEL") or "qwen3:8b").strip(),
+        ollama_model=(vals.get("OLLAMA_MODEL") or os.getenv("OLLAMA_MODEL") or "qwen3:4b").strip(),
         nhubcode_base_url=(vals.get("NHUBCODE_BASE_URL") or os.getenv("NHUBCODE_BASE_URL") or "https://api.nhubcode.io.vn/v1").rstrip("/"),
         nhubcode_model=(vals.get("NHUBCODE_MODEL") or os.getenv("NHUBCODE_MODEL") or "claude-sonet-5.5-high").strip(),
         nhubcode_api_key=(vals.get("NHUBCODE_API_KEY") or os.getenv("NHUBCODE_API_KEY") or "").strip(),
