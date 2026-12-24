@@ -712,13 +712,14 @@ async def api_style_preset_preview(preset_id: str):
     if preview_jpg.is_file():
         return FileResponse(preview_jpg, media_type="image/jpeg")
     bg = (preset.bg_color if preset else None) or "#14191f"
+    fg = (preset.text_color if preset else None) or "#f8fafc"
     accent = (preset.accent_color if preset else None) or "#8b5cf6"
     label = (preset.name if preset else preset_id)[:32].replace("&", "&amp;").replace("<", "&lt;")
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">'
         f'<rect width="640" height="360" fill="{bg}"/>'
-        f'<rect x="36" y="36" width="568" height="288" rx="18" fill="none" stroke="{accent}" stroke-width="4" opacity="0.65"/>'
-        f'<text x="320" y="190" text-anchor="middle" fill="#f8fafc" font-family="Inter,sans-serif" font-size="26" font-weight="700">{label}</text>'
+        f'<rect x="36" y="36" width="568" height="288" rx="18" fill="none" stroke="{accent}" stroke-width="4" opacity="0.75"/>'
+        f'<text x="320" y="190" text-anchor="middle" fill="{fg}" font-family="Inter,sans-serif" font-size="26" font-weight="700">{label}</text>'
         f'</svg>'
     )
     return Response(content=svg, media_type="image/svg+xml")
