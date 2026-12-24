@@ -1881,11 +1881,13 @@ if (window.CineUI) {
             <img src="/api/style-presets/${encodeURIComponent(p.id)}/preview" alt="${escapeHtml(p.name)}" onerror="this.style.display='none'">
           </div>
           <div class="style-studio-body">
-            <strong>${escapeHtml(p.name)}</strong>
+            <div class="style-title-row">
+              <strong class="style-card-title" data-style-title="${escapeHtml(p.id)}">${escapeHtml(p.name)}</strong>
+              <button type="button" class="inline-edit-icon" data-rename-style="${escapeHtml(p.id)}" data-style-name="${escapeHtml(p.name)}" title="Đổi tên Style" aria-label="Đổi tên Style">${icon('edit')}</button>
+            </div>
             <small>${escapeHtml(p.source_video || 'Video mẫu')} · ${escapeHtml(p.visual_mode || '2D')}</small>
             <div class="button-row">
               <button type="button" class="button button-tiny button-primary" data-use-style="${escapeHtml(p.id)}">Dùng Style này</button>
-              <button type="button" class="button button-tiny button-soft" data-rename-style="${escapeHtml(p.id)}" data-style-name="${escapeHtml(p.name)}">Đổi tên</button>
               <button type="button" class="button button-tiny button-danger-soft" data-del-style="${escapeHtml(p.id)}">Xóa</button>
             </div>
           </div>
@@ -1931,17 +1933,38 @@ if (window.CineUI) {
       if (renameBtn) {
         const pid = renameBtn.dataset.renameStyle;
         const curName = renameBtn.dataset.styleName || '';
-        const nextName = window.prompt('Nhập tên mới cho Style:', curName);
-        if (nextName === null) return;
-        const trimmed = nextName.trim();
-        if (!trimmed || trimmed === curName) return;
-        try {
-          await api(`/api/style-presets/${encodeURIComponent(pid)}`, { method: 'PATCH', body: { name: trimmed } });
-          toast(`Đã đổi tên Style thành "${trimmed}".`);
+        const row = renameBtn.closest('.style-title-row');
+        const titleEl = row?.querySelector('.style-card-title');
+        if (!row || !titleEl) return;
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'inline-rename-input';
+        input.value = curName;
+        input.maxLength = 100;
+        titleEl.replaceWith(input);
+        renameBtn.hidden = true;
+        input.focus();
+        input.select();
+        let done = false;
+        const finish = async (save) => {
+          if (done) return;
+          done = true;
+          const trimmed = input.value.trim();
+          if (save && trimmed && trimmed !== curName) {
+            try {
+              await api(`/api/style-presets/${encodeURIComponent(pid)}`, { method: 'PATCH', body: { name: trimmed } });
+              toast(`Đã đổi tên Style thành "${trimmed}".`);
+            } catch (err) {
+              toast(err.message || 'Không thể đổi tên Style.', 'error');
+            }
+          }
           await renderStyleStudioCards();
-        } catch (err) {
-          toast(err.message || 'Không thể đổi tên Style.', 'error');
-        }
+        };
+        input.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
+          if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
+        });
+        input.addEventListener('blur', () => finish(true));
         return;
       }
       const delBtn = e.target.closest('button[data-del-style]');
