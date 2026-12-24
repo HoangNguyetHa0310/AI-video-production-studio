@@ -1045,3 +1045,30 @@ dialog fieldset { min-width:0; margin-top:14px; }
   font-weight: 600;
   outline: none;
 }
+
+/* Dark Studio custom select styling on macOS */
+.style-gallery-select,
+.style-extractor-form select {
+  appearance: none;
+  -webkit-appearance: none;
+  color-scheme: dark;
+  background-color: #161b22;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  padding-right: 36px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  color: #f8fafc;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.style-gallery-select:hover,
+.style-extractor-form select:hover {
+  border-color: rgba(139, 92, 246, 0.6);
+}
+.style-gallery-select:focus,
+.style-extractor-form select:focus {
+  outline: none;
+  border-color: #8b5cf6;
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.22);
+}

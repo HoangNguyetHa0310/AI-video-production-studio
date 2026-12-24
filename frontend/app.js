@@ -1724,7 +1724,7 @@ if (window.CineUI) {
   async function syncCustomStyles(selectId = '') {
     try {
       const data = await api('/api/style-presets');
-      const builtins = new Set(['dark_documentary_2d', 'star_trail_race', 'tech_explainer_ui', 'bouzuu_comic_2d']);
+      const builtins = new Set(['dark_documentary_2d', 'star_trail_race', 'tech_explainer_ui', 'clean_explainer_ui', 'bouzuu_comic_2d']);
       customPresets = (data.presets || []).filter((p) => !builtins.has(p.id));
       const group = document.getElementById('customStyleGroup');
       if (group) {
@@ -1869,7 +1869,7 @@ if (window.CineUI) {
     if (!listEl) return;
     try {
       const data = await api('/api/style-presets');
-      const builtins = new Set(['dark_documentary_2d', 'star_trail_race', 'tech_explainer_ui', 'bouzuu_comic_2d']);
+      const builtins = new Set(['dark_documentary_2d', 'star_trail_race', 'tech_explainer_ui', 'clean_explainer_ui', 'bouzuu_comic_2d']);
       const items = (data.presets || []).filter((p) => !builtins.has(p.id));
       if (!items.length) {
         listEl.innerHTML = '<p class="library-empty">Chưa có style tự học nào. Hãy tải video mẫu ở cột bên trái để phân tích.</p>';
