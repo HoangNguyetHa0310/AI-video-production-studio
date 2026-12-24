@@ -367,6 +367,18 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 .provider-advanced summary { font-size: 11.5px; font-weight: 600; color: var(--ink-soft); list-style: none; }
 .provider-advanced summary::-webkit-details-marker { display: none; }
 .provider-advanced[open] summary { margin-bottom: 8px; color: var(--ink); }
+.version-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border);
+}
 
 /* ── Create View & Style Presets ──────────────────────────────────────────── */
 .studio-hero { margin-bottom: 24px; border: 1px solid var(--border); padding: 22px 26px; border-radius: 16px; background: linear-gradient(90deg,#121935 12%,transparent 85%), #121935 url("/static/studio-cover.webp") center right/cover no-repeat; }
