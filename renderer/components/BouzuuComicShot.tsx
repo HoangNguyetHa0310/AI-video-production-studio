@@ -283,7 +283,7 @@ export const BouzuuComicShot: React.FC<{ shot: ShotProps }> = ({ shot }) => {
 
   return (
     <svg
-      viewBox={portrait ? '360 0 880 900' : '0 0 1600 900'}
+      viewBox={portrait ? '547 0 506 900' : '0 0 1600 900'}
       preserveAspectRatio="xMidYMid slice"
       style={{ width: '100%', height: '100%', display: 'block', background: '#262d30' }}
     >
@@ -314,20 +314,20 @@ export const BouzuuComicShot: React.FC<{ shot: ShotProps }> = ({ shot }) => {
         {(layout === 'dialogue' || beat.subject === 'pair') ? (
           <g>
             <BouzuuActor
-              x={990} y={535} scale={1.12} t={t}
+              x={portrait ? 895 : 990} y={portrait ? 530 : 535} scale={portrait ? 0.88 : 1.12} t={t}
               emotion={beat.emotion || 'worried'} action={beat.action}
               shirtColor={shirt1} hairColor={hair1} hat={hat} talking
             />
             <BouzuuActor
-              x={475} y={605} scale={1.48} t={t + 0.4}
+              x={portrait ? 690 : 475} y={portrait ? 600 : 605} scale={portrait ? 1.04 : 1.48} t={t + 0.4}
               shirtColor={shirt2} hairColor={hair2} facingBack
             />
           </g>
         ) : (
           <BouzuuActor
-            x={layout === 'stat_callout' || layout === 'timeline' ? 520 : 800}
-            y={560}
-            scale={1.18}
+            x={portrait ? 800 : (layout === 'stat_callout' || layout === 'timeline' ? 520 : 800)}
+            y={portrait ? 565 : 560}
+            scale={portrait ? 0.96 : 1.18}
             t={t}
             emotion={beat.emotion || 'determined'}
             action={beat.action}
@@ -340,29 +340,38 @@ export const BouzuuComicShot: React.FC<{ shot: ShotProps }> = ({ shot }) => {
 
         {/* Comic info card for stat / timeline / comparison / title_card */}
         {(layout === 'stat_callout' || layout === 'timeline' || layout === 'title_card' || headline) && (() => {
-          const cardLines = wrapLines(headline || beat.stat_label || '', 26);
-          const isSide = layout === 'stat_callout' || layout === 'timeline';
-          const boxH = beat.stat_value ? 140 + cardLines.length * 42 : Math.max(96, 52 + cardLines.length * 44);
+          const cardLines = wrapLines(headline || beat.stat_label || '', portrait ? 20 : 26);
+          const isSide = !portrait && (layout === 'stat_callout' || layout === 'timeline');
+          const cardW = portrait ? 454 : (isSide ? 620 : 760);
+          const cardX = portrait ? 800 - cardW / 2 : (isSide ? 840 : 420);
+          const cardY = portrait ? 78 : (layout === 'title_card' ? 96 : 64);
+          const lineH = portrait ? 34 : 44;
+          const fontSize = portrait ? 24 : 32;
+          const statSize = portrait ? 46 : 62;
+          const boxH = beat.stat_value
+            ? (portrait ? 96 : 140) + cardLines.length * lineH
+            : Math.max(portrait ? 78 : 96, (portrait ? 44 : 52) + cardLines.length * lineH);
+          const centerX = cardX + cardW / 2;
           return (
             <g opacity={clamp(p * 4.5)}>
               <rect
-                x={isSide ? 840 : 420}
-                y={layout === 'title_card' ? 96 : 64}
-                width={isSide ? 620 : 760}
+                x={cardX}
+                y={cardY}
+                width={cardW}
                 height={boxH}
                 rx="14"
                 fill="rgba(242, 244, 243, 0.94)"
                 stroke={INK}
-                strokeWidth="7"
+                strokeWidth={portrait ? '5.5' : '7'}
               />
               {beat.stat_value && (
                 <text
-                  x={isSide ? 1150 : 800}
-                  y={148}
+                  x={centerX}
+                  y={cardY + (portrait ? 58 : 84)}
                   textAnchor="middle"
                   fill={ACCENT}
                   fontFamily={FONT}
-                  fontSize="62"
+                  fontSize={statSize}
                   fontWeight="900"
                 >
                   {beat.stat_value}
@@ -371,12 +380,12 @@ export const BouzuuComicShot: React.FC<{ shot: ShotProps }> = ({ shot }) => {
               {cardLines.map((line, i) => (
                 <text
                   key={i}
-                  x={isSide ? 1150 : 800}
-                  y={(beat.stat_value ? 202 : (layout === 'title_card' ? 148 : 118)) + i * 44}
+                  x={centerX}
+                  y={cardY + (beat.stat_value ? (portrait ? 102 : 138) : (portrait ? 46 : 54)) + i * lineH}
                   textAnchor="middle"
                   fill={INK}
                   fontFamily={FONT}
-                  fontSize="32"
+                  fontSize={fontSize}
                   fontWeight="800"
                 >
                   {line}
