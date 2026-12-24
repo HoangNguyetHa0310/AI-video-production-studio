@@ -705,6 +705,12 @@ async def _artwork(project: Project, shot: Shot, ratio: str, *, regenerate: bool
     used = set()
     warnings = []
     for idx, item in enumerate(items):
+        # For free Pollinations Flux, generate 1 high-detail 2D comic artwork per shot and reuse across sub-shots
+        # (different camera framing/zoom per sub-shot) to cut rate-limit load in half and keep scene continuity.
+        if provider == "pollinations" and idx > 0 and items[0].image_url and _exists(project, items[0].image_url) and not regenerate:
+            item.image_url = items[0].image_url
+            item.visual_source = items[0].visual_source or "pollinations_flux"
+            continue
         previous = item.image_url
         source = item.visual_source
         # Keep local overrides and locked art independent of AI model selection.
