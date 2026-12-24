@@ -202,9 +202,9 @@ def review_project(project: Project, assets: Path, ratio: str) -> dict[str, str 
                     shot.review_notes.append("Ảnh minh họa lặp quá 8 giây. Đổi hành động hoặc tạo ảnh con khác.")
                     break
                 last_url = url
-        if shot.scene_template == "line_art":
+        if shot.scene_template in ("line_art", "bouzuu_comic"):
             if not shot.line_beats:
-                shot.review_notes.append("Thiếu chuyển động cho cảnh nét vẽ.")
+                shot.review_notes.append("Thiếu chuyển động cho cảnh hoạt hình 2D.")
             prev_template = "none"
             continue
         limit = 8.0 if shot.shot_type == "2d_cinematic" and shot.scene_template == "none" else 12.0

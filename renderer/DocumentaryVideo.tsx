@@ -2,7 +2,8 @@ import { LineArtShot } from './components/LineArtShot';
 import { BouzuuComicShot } from './components/BouzuuComicShot';
 import React from 'react';
 import { AbsoluteFill, Sequence, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
-import { DocumentaryCompositionProps, ShotProps } from './types';
+import { DocumentaryCompositionProps, ShotProps, CharacterProfile } from './types';
+import { inferProjectFallbackCast } from './characterCast';
 import { Cinematic2DShot } from './components/Cinematic2DShot';
 import { NavalRadarMapShot } from './components/NavalRadarMapShot';
 import { VintageJournalShot } from './components/VintageJournalShot';
@@ -17,12 +18,13 @@ import { ParallaxWalk } from './components/ParallaxWalk';
 
 const ShotContainer: React.FC<{
   shot: ShotProps;
+  characters: CharacterProfile[];
   style?: DocumentaryCompositionProps['style'];
   aspectRatio: '16:9' | '9:16';
   subtitlesEnabled: boolean;
   isFirst: boolean;
   isLast: boolean;
-}> = ({ shot, style, aspectRatio, subtitlesEnabled, isFirst, isLast }) => {
+}> = ({ shot, characters, style, aspectRatio, subtitlesEnabled, isFirst, isLast }) => {
   const frame = useCurrentFrame();
   const { durationInFrames } = useVideoConfig();
 
@@ -62,8 +64,8 @@ const ShotContainer: React.FC<{
           return <Cinematic2DShot shot={shot} aspectRatio={aspectRatio} />;
       }
     }
-    if (shot.scene_template === 'bouzuu_comic') return <BouzuuComicShot shot={shot} />;
-    if (shot.scene_template === 'line_art') return <LineArtShot shot={shot} />;
+    if (shot.scene_template === 'bouzuu_comic') return <BouzuuComicShot shot={shot} characters={characters} />;
+    if (shot.scene_template === 'line_art') return <LineArtShot shot={shot} characters={characters} />;
     if (['signal_network', 'orbital_system', 'control_room'].includes(shot.scene_template ?? '')) {
       return <AnimatedScene shot={shot} />;
     }
@@ -100,12 +102,17 @@ const ShotContainer: React.FC<{
 
 export const DocumentaryVideo: React.FC<DocumentaryCompositionProps> = ({
   shots,
+  characters,
   style,
   aspectRatio,
   subtitlesEnabled,
 }) => {
   const { fps } = useVideoConfig();
   const overlapFrames = 10;
+  const lockedCast = React.useMemo(
+    () => (characters && characters.length ? characters : inferProjectFallbackCast(shots)),
+    [characters, shots],
+  );
 
   let cursorSec = 0;
 
@@ -121,6 +128,7 @@ export const DocumentaryVideo: React.FC<DocumentaryCompositionProps> = ({
           <Sequence key={shot.shot_id + '-' + idx} from={seqFrom} durationInFrames={seqDuration}>
             <ShotContainer
               shot={shot}
+              characters={lockedCast}
               style={style}
               aspectRatio={aspectRatio}
               subtitlesEnabled={subtitlesEnabled}

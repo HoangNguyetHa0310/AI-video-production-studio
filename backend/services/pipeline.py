@@ -17,6 +17,11 @@ from backend.config import CHROME_BIN, FFMPEG_BIN, PROJECTS_DIR, ROOT_DIR, find_
 from backend.models import MotionGraphicSpec, Project, SceneContent, SceneTemplate, SeoMetadata, Shot, SubShot, VisualBeat
 from backend.services.art_library import artwork_key, inspect_image, select_art, subject_query
 from backend.services.beat_analyzer import align_shot_cuts_to_music, analyze_audio_beats
+from backend.services.character_bible import (
+    build_shot_character_prompt,
+    compact_character_hint,
+    ensure_project_characters,
+)
 from backend.services.line_story import default_voice, detect_language, direct_lines, render_beats, script_board
 from backend.services.llm_director import build_storyboard_from_input, schedule_sub_shots, shorten_narration
 from backend.services.speech_timing import event_times
@@ -566,6 +571,7 @@ async def step1_parse_storyboard(project_id: str) -> Project:
                 visual_description_vi=str(sdata.get("visual_description_vi") or ""),
                 shot_type=shot_type,  # type: ignore[arg-type]
                 scene_template=scene_template,  # type: ignore[arg-type]
+                character_ids=[str(c) for c in (sdata.get("character_ids") or []) if isinstance(c, str)],
                 scene_content=content,
                 art_prompt_en=str(sdata.get("art_prompt_en") or ""),
                 atmosphere_vfx=vfx,  # type: ignore[arg-type]
@@ -603,6 +609,11 @@ async def step1_parse_storyboard(project_id: str) -> Project:
             for s in project.shots:
                 if s.scene_template == "line_art":
                     s.scene_template = "bouzuu_comic"
+    ensure_project_characters(
+        project,
+        llm_characters=parsed.get("characters") if isinstance(parsed, dict) else None,
+        force_rebuild=True,
+    )
     _configure_illustrations(project)
     _recompute_timeline_and_chapters(project)
     project.status = "ready_to_generate"
@@ -739,7 +750,12 @@ async def _artwork(project: Project, shot: Shot, ratio: str, *, regenerate: bool
             prompt = f"{shot.visual_description_vi}. {query}. {item.camera_motion}. View {idx+1} of {len(items)}."
         elif query:
             prompt = f"Required subject and action: {query}. {prompt}"
-        suffix = " ".join(filter(None, [project.continuity, preset.style_bible_suffix if preset else ""]))
+        if not project.characters:
+            ensure_project_characters(project)
+        prompt = build_shot_character_prompt(project, shot, prompt)
+        extra_style = preset.style_bible_suffix if preset else ""
+        # Only append generic continuity if no structured Character Bible already locked this shot.
+        suffix = " ".join(filter(None, ["" if shot.character_ids and project.characters else project.continuity, extra_style]))
         prompt = f"{prompt}. {suffix}" if suffix else prompt
         retrieval = provider in ("library", "archive")
         key = artwork_key(ratio, provider, [idx, query] if retrieval else
@@ -773,12 +789,44 @@ async def _artwork(project: Project, shot: Shot, ratio: str, *, regenerate: bool
             shot.review_status = "review"
             used.add(credit)
         else:
+            ref_images: list[tuple[str, bytes]] = []
+            char_by_id = {c.id: c for c in project.characters}
+            for cid in shot.character_ids[:2]:
+                ch = char_by_id.get(cid)
+                if ch and ch.reference_image_url:
+                    ref_path = _local_asset(project, ch.reference_image_url)
+                    if ref_path and ref_path.is_file():
+                        try:
+                            ref_images.append((ch.name, ref_path.read_bytes()))
+                        except OSError:
+                            pass
+            cast_seed = int(hashlib.sha256(f"{project.id}:{'-'.join(shot.character_ids[:2])}".encode()).hexdigest()[:6], 16)
             _, source, warning = await generate_visual_for_shot(
-                shot=shot, out_png=dst, aspect_ratio=ratio, visual_style=project.visual_style,
-                visual_provider=provider, variation_nonce=nonce, prompt_override=prompt)
+                shot=shot,
+                out_png=dst,
+                aspect_ratio=ratio,
+                visual_style=project.visual_style,
+                visual_provider=provider,
+                variation_nonce=nonce if regenerate else 0,
+                prompt_override=prompt,
+                reference_images=ref_images or None,
+                character_hint=compact_character_hint(project, shot),
+                consistency_seed=cast_seed,
+            )
             shot.asset_manifest.pop(credit_key, None)
             if warning:
                 warnings.append(warning)
+            # Lock the first clean solo illustration of a character as its visual reference for subsequent shots.
+            if (
+                len(shot.character_ids) == 1
+                and dst.is_file()
+                and source
+                and not source.endswith("_vector")
+                and source != "procedural_svg"
+            ):
+                lead_char = char_by_id.get(shot.character_ids[0])
+                if lead_char and not lead_char.reference_image_url:
+                    lead_char.reference_image_url = _asset_url(project, dst)
         item.image_url, item.visual_source = _asset_url(project, dst), source
         shot.asset_manifest[key], shot.asset_manifest[key + "_source"] = item.image_url, source
     first_url, first_source = items[0].image_url, items[0].visual_source
@@ -924,6 +972,7 @@ async def step2_generate_assets(project_id: str) -> Project:
                         for s in missing:
                             if s.scene_template == "line_art":
                                 s.scene_template = "bouzuu_comic"
+            ensure_project_characters(project)
             _set_stage(project, "visual", f"Giọng và khoảng nghỉ dài {project.total_duration_sec:.1f}s. Đang tạo hình và SFX.")
             project.progress_percent = 40
             save_project(project)
@@ -985,6 +1034,9 @@ def inspect_render(path: Path, ratio: str, duration: float, srt: Path, subtitles
 
 def composition_props(project: Project, single: Shot | None = None) -> dict:
     """Shared contract for stills, interactive previews and full exports."""
+    # Backfill locked character profiles for legacy projects without mutating locked shots.
+    if not project.characters or any(not s.character_ids for s in project.shots):
+        ensure_project_characters(project)
     assets_dir = project_dir(project.id) / "assets"
     preset = _preset(project)
     remotion_shots = []
@@ -1010,6 +1062,7 @@ def composition_props(project: Project, single: Shot | None = None) -> dict:
                 "visual_description_vi": shot.visual_description_vi,
                 "shot_type": shot.shot_type,
                 "scene_template": shot.scene_template,
+                "character_ids": list(shot.character_ids),
                 "line_beats": render_beats(shot, effective_lang),
                 "scene_content": shot.scene_content.model_dump(),
                 "art_prompt_en": shot.art_prompt_en,
@@ -1049,6 +1102,7 @@ def composition_props(project: Project, single: Shot | None = None) -> dict:
         "subtitlesEnabled": project.subtitles_enabled,
         "totalDurationSec": single.duration_sec if single else project.total_duration_sec,
         "style": preset.model_dump(include={"font_family", "bg_color", "text_color", "accent_color"}) if preset else None,
+        "characters": [c.model_dump() for c in project.characters],
         "shots": remotion_shots,
     }
 
@@ -1396,6 +1450,7 @@ async def regenerate_shot_asset(
         await direct_lines([shot], _project_language(project), lambda _: None)
         if target_tpl == "bouzuu_comic" and shot.scene_template == "line_art":
             shot.scene_template = "bouzuu_comic"
+        ensure_project_characters(project)
         shot.sfx_url = None
     if target in ("audio", "all"):
         await _record(project, shot)

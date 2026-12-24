@@ -185,9 +185,12 @@ async def _try_gemini_native_image(
     height: int,
     api_key: str,
     primary_model: str = "gemini-3.1-flash-image",
+    reference_images: list[tuple[str, bytes]] | None = None,
 ) -> tuple[bytes | None, str, str]:
     """Generate a raster image via Gemini Native Image Generation (`generateContent`).
 
+    When `reference_images` (prior shots containing the same character) are provided,
+    attaches them as inlineData so Gemini preserves exact face, gender, hair, and outfit.
     Returns `(image_bytes_or_None, source_tag, failure_note)`.
     """
     aspect = "9:16" if height > width else "16:9"
@@ -197,6 +200,32 @@ async def _try_gemini_native_image(
         ["gemini-3.1-flash-image", "gemini-3-pro-image", "gemini-2.5-flash-image"],
     )
 
+    parts: list[dict[str, Any]] = []
+    refs = list(reference_images or [])[:2]
+    if refs:
+        parts.append(
+            {
+                "text": (
+                    "CHARACTER IDENTITY REFERENCE: Keep the EXACT same face, gender, hairstyle, "
+                    "clothing colors, and 2D illustration style of the character(s) shown in the "
+                    "following reference image(s). Change ONLY the pose, expression, camera angle, "
+                    "and background to match the new scene below."
+                )
+            }
+        )
+        for label, img_data in refs:
+            if label:
+                parts.append({"text": f"Reference for {label}:"})
+            parts.append(
+                {
+                    "inlineData": {
+                        "mimeType": "image/png",
+                        "data": base64.b64encode(img_data).decode("ascii"),
+                    }
+                }
+            )
+    parts.append({"text": prompt})
+
     last_note = ""
     quota_hits = 0
     async with httpx.AsyncClient(timeout=60.0) as client:
@@ -204,14 +233,14 @@ async def _try_gemini_native_image(
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
             bodies = [
                 {
-                    "contents": [{"parts": [{"text": prompt}]}],
+                    "contents": [{"parts": parts}],
                     "generationConfig": {
                         "responseModalities": ["IMAGE"],
                         "imageConfig": {"aspectRatio": aspect},
                     },
                 },
                 {
-                    "contents": [{"parts": [{"text": prompt}]}],
+                    "contents": [{"parts": parts}],
                     "generationConfig": {"responseModalities": ["IMAGE"]},
                 },
             ]
@@ -453,18 +482,20 @@ async def _try_pollinations_flux(
     width: int,
     height: int,
     seed: int = 42,
+    character_hint: str = "",
 ) -> bytes | None:
     """Free, keyless 2D illustration generation via Pollinations.ai Flux (serialized to avoid 429 rate-limits)."""
     import urllib.parse
 
     gen_w = 576 if height > width else 1024
     gen_h = 1024 if height > width else 576
-    # Put concise style prefix FIRST so URL length limit never truncates the 2D comic style.
+    # Put concise style + locked character identity FIRST so URL length never drops character consistency.
     style_prefix = ""
     if "bouzuu" in art_prompt.lower() or "round-head" in art_prompt.lower():
-        style_prefix = "2D flat cartoon comic illustration, simple white round-head stickman characters, thick black ink outlines, muted dark 2D background, no text: "
+        style_prefix = "2D flat cartoon comic illustration, simple white round-head characters, thick black ink outlines, muted dark 2D background, no text: "
     scene_part = art_prompt.split("2D indie storytelling")[0].strip()
-    compact_prompt = (style_prefix + scene_part)[:380]
+    char_prefix = (character_hint.strip() + " ") if character_hint and character_hint.strip().lower() not in scene_part.lower() else ""
+    compact_prompt = (style_prefix + char_prefix + scene_part)[:680]
     encoded = urllib.parse.quote(compact_prompt, safe="")
     url = f"https://image.pollinations.ai/prompt/{encoded}?width={gen_w}&height={gen_h}&model=flux&nologo=true&seed={seed}"
     backoffs = (3.0, 6.0, 10.0, 15.0)
@@ -501,6 +532,9 @@ async def generate_visual_for_shot(
     visual_provider: str = "auto",
     variation_nonce: int = 0,
     prompt_override: str = "",
+    reference_images: list[tuple[str, bytes]] | None = None,
+    character_hint: str = "",
+    consistency_seed: int = 0,
 ) -> tuple[Path, str, str]:
     """
     Generates 1080p 2D artwork for a `2d_cinematic` shot (or SubShot) using a resilient multi-tier cascade:
@@ -530,7 +564,12 @@ async def generate_visual_for_shot(
                 continue
             try:
                 img_bytes, src_tag, note = await _try_gemini_native_image(
-                    art_prompt, width, height, gemini_key, gemini_model
+                    art_prompt,
+                    width,
+                    height,
+                    gemini_key,
+                    gemini_model,
+                    reference_images=reference_images,
                 )
                 if img_bytes:
                     return _save_and_upscale_image(img_bytes, out_png, width, height), src_tag, _fallback_warning(failed_notes)
@@ -564,8 +603,17 @@ async def generate_visual_for_shot(
 
         elif provider == "pollinations":
             try:
-                seed = abs(hash((shot.shot_id, variation_nonce, raw_prompt[:40]))) % 999999 + 1
-                img_bytes = await _try_pollinations_flux(art_prompt, width, height, seed=seed)
+                if consistency_seed > 0:
+                    seed = (consistency_seed + (variation_nonce % 17 if variation_nonce else 0)) % 999999 + 1
+                else:
+                    seed = abs(hash((shot.shot_id, variation_nonce, raw_prompt[:40]))) % 999999 + 1
+                img_bytes = await _try_pollinations_flux(
+                    art_prompt,
+                    width,
+                    height,
+                    seed=seed,
+                    character_hint=character_hint,
+                )
                 if img_bytes:
                     return _save_and_upscale_image(img_bytes, out_png, width, height), "pollinations_flux", _fallback_warning(failed_notes)
                 failed_notes.append("Pollinations Flux")

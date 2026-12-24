@@ -90,6 +90,44 @@ export interface SceneContent {
   labels?: string[];
 }
 
+export type CharacterHairStyle =
+  | 'short_neat'
+  | 'short_spiky'
+  | 'side_part'
+  | 'long_straight'
+  | 'long_wavy'
+  | 'ponytail'
+  | 'bob'
+  | 'bun'
+  | 'bald';
+
+export type CharacterAccessory =
+  | 'none'
+  | 'glasses'
+  | 'hat'
+  | 'bicorne'
+  | 'scarf'
+  | 'raincoat'
+  | 'tie'
+  | 'earrings';
+
+export interface CharacterProfile {
+  id: string;
+  name: string;
+  aliases?: string[];
+  role?: 'protagonist' | 'supporting' | 'antagonist' | 'narrator';
+  gender: 'female' | 'male' | 'neutral';
+  age_group?: 'child' | 'young_adult' | 'adult' | 'elder';
+  hair_style: CharacterHairStyle;
+  hair_color: string;
+  shirt_color: string;
+  accent_color?: string;
+  accessory?: CharacterAccessory;
+  outfit_summary?: string;
+  visual_anchor_en?: string;
+  reference_image_url?: string | null;
+}
+
 export interface LineBeat {
   word_index: number;
   at_sec: number;
@@ -106,10 +144,12 @@ export interface LineBeat {
   speech_text?: string;
   emotion?: 'neutral' | 'curious' | 'worried' | 'happy' | 'determined';
   items?: string[];
+  character_ids?: string[];
 }
 
 export interface ShotProps {
   line_beats?: LineBeat[];
+  character_ids?: string[];
   event_times?: Partial<Record<'approach' | 'impact' | 'propeller_plane' | 'quote' | 'underline', number>>;
   voice_url?: string | null;
   sfx_url?: string | null;
@@ -161,6 +201,7 @@ export type CompositionStyle = {
 
 export interface DocumentaryCompositionProps {
   style?: CompositionStyle | null;
+  characters?: CharacterProfile[];
   projectId: string;
   title: string;
   subtitle_en: string;

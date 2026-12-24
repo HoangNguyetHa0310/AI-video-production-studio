@@ -1,7 +1,8 @@
+import { resolveActiveCharacters, resolveSecondaryCharacter } from '../characterCast';
 import { lineAt } from '../lineTiming';
 import React from 'react';
 import { useCurrentFrame, useVideoConfig } from 'remotion';
-import type { ShotProps, LineBeat } from '../types';
+import type { CharacterProfile, ShotProps, LineBeat } from '../types';
 import { Actor, clamp, ember, move, Prop } from './LineActor';
 import { LineWorld, Pine, range, Waves } from './LineWorld';
 
@@ -33,7 +34,10 @@ function Vessel({wreck,t,p,impact,approach}: {wreck:boolean; t:number; p:number;
   </>;
 }
 
-const Subject: React.FC<{beat:LineBeat; t:number; p:number; shot:ShotProps; sec:number}> = ({beat,t,p,shot,sec}) => {
+const Subject: React.FC<{
+  beat:LineBeat; t:number; p:number; shot:ShotProps; sec:number;
+  primary?: CharacterProfile; secondary?: CharacterProfile; hasTwo?: boolean;
+}> = ({beat,t,p,shot,sec,primary,secondary,hasTwo}) => {
   const {subject,action,world} = beat;
   switch (subject) {
     case 'ship':
@@ -72,16 +76,17 @@ const Subject: React.FC<{beat:LineBeat; t:number; p:number; shot:ShotProps; sec:
       const swim = action === 'swim' || world==='deep';
       const walking = action==='walk' || action==='run';
       const hasProp = beat.symbol==='question' || beat.nodes?.length;
-      const x = subject==='pair' ? 666 : 800+(walking ? (p-.5)*231 : swim ? (p-.5)*114 : 0)-(hasProp?50:0);
+      const showPair = subject==='pair' || Boolean(hasTwo && !swim);
+      const x = showPair ? 666 : 800+(walking ? (p-.5)*231 : swim ? (p-.5)*114 : 0)-(hasProp?50:0);
       const afloat = world==='sea' || swim;
       return <>
         {!afloat && <path stroke="#dae3e3" strokeWidth="3" fill={ink} d={world==='peak' && !walking ?
           'M-100 1000L258 886 412 914 710 748 896 748 1072 883 1268 919 1490 882 1730 1020V1370H-100Z':
           'M-100 749H1730V1370H-100Z'}/>}
-        {subject==='pair' && <g transform="translate(929 748) scale(-.89 .89)"><Actor action="wave" t={t+.38} emotion={beat.emotion}/></g>}
+        {showPair && <g transform="translate(929 748) scale(-.89 .89)"><Actor action="wave" t={t+.38} emotion={beat.emotion} character={secondary}/></g>}
         <g transform={`translate(${x} ${afloat? 794+14*Math.sin(4*t) : 748})`}>
-          <Actor action={swim?'swim':action} t={t} emotion={beat.emotion}/>
-          {subject!=='pair' && <Prop beat={beat} t={t}/>}
+          <Actor action={swim?'swim':action} t={t} emotion={beat.emotion} character={primary}/>
+          {!showPair && <Prop beat={beat} t={t}/>}
         </g>
         {afloat && world!=='deep' && <Waves t={t} y={625}/>}
       </>;
@@ -216,7 +221,10 @@ const ComparisonLayout: React.FC<{beat: LineBeat; t: number; p: number; vertical
   </g>;
 };
 
-const DialogueLayout: React.FC<{beat: LineBeat; t: number; p: number; vertical: boolean}> = ({beat, t, p, vertical}) => {
+const DialogueLayout: React.FC<{
+  beat: LineBeat; t: number; p: number; vertical: boolean;
+  primary?: CharacterProfile; secondary?: CharacterProfile;
+}> = ({beat, t, p, vertical, primary, secondary}) => {
   const pop = clamp(p * 3.8);
   const lines = wrapLines(beat.speech_text || beat.headline || '?', 24);
   const boxH = 56 + lines.length * 42;
@@ -231,9 +239,12 @@ const DialogueLayout: React.FC<{beat: LineBeat; t: number; p: number; vertical: 
           fontFamily={font} fontSize="32" fontWeight="600">{line}</text>
       ))}
     </g>
-    <g transform="translate(760 748)">
-      <Actor action={beat.action} t={t} emotion={beat.emotion || 'curious'}/>
+    <g transform="translate(680 748)">
+      <Actor action={beat.action} t={t} emotion={beat.emotion || 'curious'} character={primary}/>
     </g>
+    {secondary && <g transform="translate(940 748) scale(-.92 .92)">
+      <Actor action="wonder" t={t + 0.35} emotion="neutral" character={secondary}/>
+    </g>}
   </g>;
 };
 
@@ -259,7 +270,7 @@ const IconStripLayout: React.FC<{beat: LineBeat; t: number; p: number; vertical:
   </g>;
 };
 
-export const LineArtShot: React.FC<{shot:ShotProps}> = ({shot}) => {
+export const LineArtShot: React.FC<{shot:ShotProps; characters?: CharacterProfile[]}> = ({shot, characters}) => {
   const frame = useCurrentFrame();
   const {fps,width,height} = useVideoConfig();
   const id = React.useId().replace(/\W/g,'');
@@ -270,6 +281,9 @@ export const LineArtShot: React.FC<{shot:ShotProps}> = ({shot}) => {
   const vertical = height > width;
   const zoom = 1+.042*clamp(sec/shot.duration_sec);
   const layout = beat.layout || 'minimal_stage';
+  const activeChars = resolveActiveCharacters(characters, shot, beat);
+  const primaryChar = activeChars[0];
+  const secondaryChar = activeChars[1] ?? (layout === 'dialogue' || beat.subject === 'pair' ? resolveSecondaryCharacter(characters, primaryChar) : undefined);
   return <svg width={width} height={height} viewBox={vertical ? '422 -210 756 1344' : '0 0 1600 900'}>
     <g transform={`translate(800 444) scale(${zoom}) translate(-800 -444)`}>
       <LineWorld beat={beat} id={id} t={sec}/>
@@ -278,7 +292,7 @@ export const LineArtShot: React.FC<{shot:ShotProps}> = ({shot}) => {
       ) : layout === 'comparison' ? (
         <ComparisonLayout beat={beat} t={t} p={p} vertical={vertical}/>
       ) : layout === 'dialogue' ? (
-        <DialogueLayout beat={beat} t={t} p={p} vertical={vertical}/>
+        <DialogueLayout beat={beat} t={t} p={p} vertical={vertical} primary={primaryChar} secondary={secondaryChar}/>
       ) : layout === 'timeline' ? (
         <TimelineLayout beat={beat} t={t} p={p} vertical={vertical}/>
       ) : layout === 'icon_strip' ? (
@@ -286,7 +300,7 @@ export const LineArtShot: React.FC<{shot:ShotProps}> = ({shot}) => {
       ) : (
         <>
           <HeadlineBanner text={beat.headline} p={p} y={vertical ? 30 : 95} large={layout === 'title_card'}/>
-          <Subject beat={beat} t={t} p={p} shot={shot} sec={sec}/>
+          <Subject beat={beat} t={t} p={p} shot={shot} sec={sec} primary={primaryChar} secondary={secondaryChar} hasTwo={activeChars.length >= 2}/>
         </>
       )}
     </g>

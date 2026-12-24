@@ -78,7 +78,7 @@ CRITICAL RULES:
      (1) Subject & concrete action, (2) Shot size & lens angle (alternate ELS/WS, MS, CU/ECU, Top-Down — never repeat the same shot size on consecutive shots),
      (3) Three depth layers (foreground silhouette/element, midground focal subject, atmospheric background) so 2.5D parallax & camera moves feel alive,
      (4) Directional lighting & color palette (chiaroscuro, rim light, volumetric fog), (5) Visual style. Never include text/letters inside `art_prompt_en`.
-   - Before writing the shots, establish a consistent visual continuity internally: era, location, recurring people, clothing, identifying features, palette and lighting. Repeat the relevant concrete identifiers in each shot where they appear; do not invent unsupported historical facts. Distinguish different subjects.
+   - Before writing the shots, establish a LOCKED `characters` Character Bible for every recurring person in the story (distinguishing female vs male, age, hairstyle, hair color, outfit colors, accessories, and a fixed English `visual_anchor_en`). Populate `character_ids` on every shot where those characters appear and repeat their exact visual identifiers in `art_prompt_en` so a female character NEVER turns male or changes hair/outfit between scenes. Distinguish every character clearly when multiple characters appear together.
    - Preserve supplied shot IDs, order, timings, camera directions and sound cues. Do not add or omit shots when parsing a script. Preserve source quotes and exact supplied colors for code-rendered graphics; do not invent quotations or replace specified colors with defaults.
 5. CAMERA MOTION (`camera_motion`) — pick from ONLY:
    `["shake_push_in", "split_pan_down_up", "topdown_zoom_out", "closeup_pan", "birdseye_descend", "orbital_dissolve", "macro_tilt", "establishing_pan_right", "slow_zoom_in"]`
@@ -108,9 +108,24 @@ JSON SCHEMA TO RETURN:
 {
   "title": "Compelling English Documentary Title",
   "subtitle_en": "Short dramatic hook subtitle",
+  "characters": [
+    {
+      "id": "linh",
+      "name": "Linh",
+      "aliases": ["Linh", "cô gái"],
+      "role": "protagonist",
+      "gender": "female",
+      "age_group": "young_adult",
+      "hair_style": "long_straight",
+      "outfit_summary": "muted slate-blue long-sleeve top",
+      "accessory": "none",
+      "visual_anchor_en": "Linh (young woman in her early 20s, long straight dark hair, wearing a muted slate-blue long-sleeve top)"
+    }
+  ],
   "shots": [
     {
       "shot_id": "1.1",
+      "character_ids": ["linh"],
       "timing_hint": "0:00 – 0:16",
       "narration_vi": "Vietnamese narration",
       "narration_en": "Dramatic English documentary narration",

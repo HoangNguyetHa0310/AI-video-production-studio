@@ -1,5 +1,5 @@
 import React from 'react';
-import type { LineBeat } from '../types';
+import type { CharacterProfile, LineBeat } from '../types';
 
 const white = '#f5f8f5';
 const ink = '#080c0d';
@@ -8,7 +8,12 @@ export const clamp = (x: number) => Math.min(1, Math.max(0, x));
 export const move = (x: number, y: number) => `translate(${x} ${y})`;
 
 // The origin is the point between the planted feet. Angles are relative to vertical.
-export const Actor: React.FC<{action: LineBeat['action']; t: number; emotion?: LineBeat['emotion']}> = ({action, t, emotion = 'neutral'}) => {
+export const Actor: React.FC<{
+  action: LineBeat['action'];
+  t: number;
+  emotion?: LineBeat['emotion'];
+  character?: CharacterProfile;
+}> = ({action, t, emotion = 'neutral', character}) => {
   const run = action === 'run';
   const stride = run || action === 'walk';
   const swim = action === 'swim';
@@ -67,9 +72,25 @@ export const Actor: React.FC<{action: LineBeat['action']; t: number; emotion?: L
           </g>;
         })}
         <g transform={`rotate(${sad ? 27 : gaze ? -8*lift : 0}) translate(0 -84) rotate(${breath*3})`}>
+          {character?.gender === 'female' && (
+            character.hair_style === 'ponytail' ? (
+              <path d="M-66 -38 Q-122 -24 -116 44 Q-92 66 -78 24 Q-74 -12 -52 -24 Z" fill={ink} stroke={white} strokeWidth="4"/>
+            ) : character.hair_style === 'bun' ? (
+              <circle cx="-10" cy="-102" r="24" fill={ink} stroke={white} strokeWidth="4"/>
+            ) : (
+              <path d="M-78 -26 Q-96 42 -76 92 Q-46 98 -32 70 M-76 -26 Q-58 -92 14 -88 Q68 -84 74 -44" fill="none" stroke={white} strokeWidth="4.5"/>
+            )
+          )}
           <circle cx="-5" cy="1" r="82" opacity=".55" strokeWidth="2"/>
           <circle r="82" strokeWidth="3" fill={ink}/>
           <circle cx="12" cy="-6" r="73" fill={white} stroke="none"/>
+          {character?.accessory === 'glasses' && (
+            <g stroke={ink} strokeWidth="3.5" fill="none">
+              <circle cx="16" cy="-4" r="15"/>
+              <circle cx="52" cy="-4" r="15"/>
+              <line x1="31" y1="-4" x2="37" y2="-4"/>
+            </g>
+          )}
           {emotion === 'worried' ? <>
             {[16, 48].map(x => <path key={x} d={`M${x-8} 2 Q${x} 14 ${x+8} 2`} stroke={ink} strokeWidth="4.5" fill="none"/>)}
             <g stroke={ember} strokeWidth="3.2" opacity=".85">

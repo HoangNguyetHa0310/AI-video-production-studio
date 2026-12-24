@@ -1,7 +1,8 @@
 import React from 'react';
 import { useCurrentFrame, useVideoConfig } from 'remotion';
+import { resolveActiveCharacters, resolveSecondaryCharacter } from '../characterCast';
 import { lineAt } from '../lineTiming';
-import type { LineBeat, ShotProps } from '../types';
+import type { CharacterProfile, LineBeat, ShotProps } from '../types';
 import { clamp } from './LineActor';
 
 const INK = '#111416';
@@ -37,24 +38,35 @@ function wrapLines(text: string, maxChars: number): string[] {
   return lines.slice(0, 3);
 }
 
-function detectStoryCue(blob: string): StoryCue {
-  if (/bàn tay|đặt lên vai|sát tai|đừng quay lại|hand.*shoulder/.test(blob)) return 'hand_shoulder';
-  if (/tủ quần áo|tủ kín|hé mở|quay đầu lại|wardrobe|closet/.test(blob)) return 'closet_ajar';
-  if (/mắt thần|hành lang|áo mưa|ướt sũng|peephole/.test(blob)) return 'peephole';
-  if (/cánh cửa|tay nắm cửa|gõ cửa|tiếng gõ|tiếng đập|cốc\.|đập dồn dập|door|knock/.test(blob)) return 'door_knock';
-  if (/áp điện thoại|vào tai|nghe máy|giọng.*thì thào|tin nhắn thoại/.test(blob)) return 'phone_listen';
-  if (/điện thoại rung|cuộc gọi đến|mẹ đang gọi|màn hình điện thoại|điện thoại|gọi đến/.test(blob)) return 'phone_ring';
-  if (/phòng trọ|đêm mưa|giường|nửa đêm|ba giờ sáng|03:00/.test(blob)) return 'rain_room';
+function detectStoryCue(visualBlob: string, fullBlob: string): StoryCue {
+  if (/bàn tay|đặt lên vai|sát tai|đừng quay lại|hand.*shoulder/.test(fullBlob)) return 'hand_shoulder';
+  if (/tủ quần áo|tủ kín|hé mở|quay đầu lại|wardrobe|closet/.test(fullBlob)) return 'closet_ajar';
+  if (/mắt thần|ngoài hành lang|peephole/.test(visualBlob)) return 'peephole';
+  // If visual explicitly puts the protagonist retreating / covering mouth, keep them in frame instead of empty door.
+  if (/lùi lại|bịt.*miệng|khuôn mặt/.test(visualBlob)) {
+    if (/áp điện thoại|vào tai/.test(visualBlob)) return 'phone_listen';
+    return 'rain_room';
+  }
+  if (/cánh cửa|tay nắm cửa|gõ cửa|tiếng gõ|door|knock/.test(visualBlob) && !/điện thoại|tủ/.test(visualBlob)) {
+    return 'door_knock';
+  }
+  if (/áp điện thoại|vào tai|nghe máy|giọng.*thì thào/.test(fullBlob)) return 'phone_listen';
+  if (/phòng trọ|giường|đêm mưa|cửa sổ mưa/.test(visualBlob)) return 'rain_room';
+  if (/điện thoại rung|cuộc gọi đến|mẹ đang gọi|màn hình điện thoại|phone ring/.test(fullBlob)) return 'phone_ring';
+  if (/cánh cửa|tay nắm cửa|tiếng gõ|tiếng đập|cốc\.|đập dồn dập/.test(fullBlob)) return 'door_knock';
   return 'default';
 }
 
 function detectEmotion(blob: string, fallback?: LineBeat['emotion']): BouzuuEmotion {
-  if (/tái đi|run rẩy|bịt.*miệng|lùi lại|đập dồn dập|bàn tay trắng|khẽ cười|kinh dị|hoảng|terrified/.test(blob)) return 'terrified';
-  if (/hé mở|chợt nhận ra|sốc|giật mình|mẹ gọi đến|shock/.test(blob)) return 'shocked';
-  if (/lo lắng|nặng trĩu|thảm họa|lạnh|worried/.test(blob)) return 'worried';
-  if (/tuyên bố|quyết|chiến|determined/.test(blob)) return 'determined';
+  if (/tái đi|run rẩy|bịt.*miệng|lùi lại|đập dồn dập|bàn tay trắng|khẽ cười|kinh dị|hoảng|sợ hãi|terrified/.test(blob)) {
+    return 'terrified';
+  }
+  if (/hé mở|chợt nhận ra|sốc|giật mình|bất ngờ|shock/.test(blob)) return 'shocked';
+  if (/lo lắng|nặng trĩu|thảm họa|lạnh|buồn|worried/.test(blob)) return 'worried';
+  if (/tuyên bố|quyết|chiến|cãi|tranh luận|determined/.test(blob)) return 'determined';
+  if (/mỉm cười|vui vẻ|hạnh phúc|thành công|happy|smile/.test(blob)) return 'happy';
   if (fallback === 'happy' || fallback === 'worried' || fallback === 'determined') return fallback;
-  return 'worried';
+  return 'neutral';
 }
 
 const RainOverlay: React.FC<{ t: number; intensity?: number }> = ({ t, intensity = 26 }) => (
@@ -67,12 +79,13 @@ const RainOverlay: React.FC<{ t: number; intensity?: number }> = ({ t, intensity
   </g>
 );
 
-const BouzuuBackdrop: React.FC<{ world: LineBeat['world']; cue: StoryCue; t: number; p: number }> = ({
-  world,
-  cue,
-  t,
-  p,
-}) => {
+const BouzuuBackdrop: React.FC<{
+  world: LineBeat['world'];
+  cue: StoryCue;
+  t: number;
+  p: number;
+  peepholeChar?: CharacterProfile;
+}> = ({ world, cue, t, p, peepholeChar }) => {
   const drift = p * 24;
 
   if (cue === 'door_knock') {
@@ -81,14 +94,11 @@ const BouzuuBackdrop: React.FC<{ world: LineBeat['world']; cue: StoryCue; t: num
     return (
       <g transform={`translate(${shakeX} 0)`}>
         <rect width="1600" height="900" fill="#1d2226" />
-        {/* Wooden door in center-right */}
         <rect x="520" y="70" width="560" height="830" fill="#3a2f2a" stroke={INK} strokeWidth="10" />
         <rect x="575" y="135" width="450" height="270" fill="#302622" stroke={INK} strokeWidth="7" />
         <rect x="575" y="455" width="450" height="310" fill="#302622" stroke={INK} strokeWidth="7" />
-        {/* Peephole & brass doorknob */}
         <circle cx="800" cy="310" r="16" fill="#14181b" stroke="#8c969b" strokeWidth="5" />
         <circle cx="995" cy="525" r="24" fill="#b49a5a" stroke={INK} strokeWidth="6" />
-        {/* Knock impact waves */}
         {knockPulse > 0 && (
           <g stroke="#f8fafc" strokeWidth="6" fill="none" opacity="0.85">
             <circle cx="800" cy="390" r="54" />
@@ -100,22 +110,36 @@ const BouzuuBackdrop: React.FC<{ world: LineBeat['world']; cue: StoryCue; t: num
   }
 
   if (cue === 'peephole') {
+    const coatColor = peepholeChar?.shirt_color || '#2d4454';
+    const hairColor = peepholeChar?.hair_color || '#181c1f';
+    const isFemale = !peepholeChar || peepholeChar.gender !== 'male';
     return (
       <g>
         <rect width="1600" height="900" fill="#090c0e" />
-        {/* Hallway seen through circular peephole */}
         <clipPath id="bz-peep-clip">
           <circle cx="800" cy="445" r="320" />
         </clipPath>
         <g clipPath="url(#bz-peep-clip)">
           <rect x="460" y="100" width="680" height="690" fill="#2c353a" />
           <line x1="520" y1="680" x2="1080" y2="680" stroke={INK} strokeWidth="7" />
-          {/* Rain-soaked shadowy woman in raincoat outside */}
           <g transform={`translate(800 ${490 + Math.sin(t * 2.2) * 4})`}>
-            <path d="M-95 60 Q-95 10 0 10 Q95 10 95 60 L118 290 H-118 Z" fill="#2d4454" stroke={INK} strokeWidth="9" />
+            <path d="M-95 60 Q-95 10 0 10 Q95 10 95 60 L118 290 H-118 Z" fill={coatColor} stroke={INK} strokeWidth="9" />
             <ellipse cx="0" cy="-64" rx="76" ry="72" fill="#bfc7c9" stroke={INK} strokeWidth="8" />
-            {/* Long wet hair covering face */}
-            <path d="M-82 -76 Q-75 -150 0 -150 Q75 -150 82 -76 L92 38 Q48 16 0 30 Q-48 16 -92 38 Z" fill="#181c1f" stroke={INK} strokeWidth="7" />
+            {isFemale ? (
+              <path
+                d="M-82 -76 Q-75 -150 0 -150 Q75 -150 82 -76 L92 38 Q48 16 0 30 Q-48 16 -92 38 Z"
+                fill={hairColor}
+                stroke={INK}
+                strokeWidth="7"
+              />
+            ) : (
+              <path
+                d="M-78 -72 Q-68 -144 0 -144 Q68 -144 78 -72 Q42 -94 0 -92 Q-42 -94 -78 -72 Z"
+                fill={hairColor}
+                stroke={INK}
+                strokeWidth="7"
+              />
+            )}
           </g>
           <RainOverlay t={t} intensity={16} />
         </g>
@@ -130,11 +154,8 @@ const BouzuuBackdrop: React.FC<{ world: LineBeat['world']; cue: StoryCue; t: num
     return (
       <g>
         <rect width="1600" height="900" fill="#1c2125" />
-        {/* Wardrobe on the right behind character */}
         <rect x="920" y="95" width="490" height="760" fill="#2c2623" stroke={INK} strokeWidth="9" />
-        {/* Pitch-black gap inside ajar door */}
         <rect x={920 + 245 - gap / 2} y="110" width={gap} height="730" fill="#040507" />
-        {/* Two faint glowing eyes inside the dark closet */}
         <circle cx={920 + 245 - 8} cy="330" r="4.5" fill="#e2e8f0" opacity={0.35 + 0.55 * clamp((p - 0.25) * 3)} />
         <circle cx={920 + 245 + 10} cy="330" r="4.5" fill="#e2e8f0" opacity={0.35 + 0.55 * clamp((p - 0.25) * 3)} />
         <line x1="0" y1="790" x2="1600" y2="790" stroke={INK} strokeWidth="8" />
@@ -159,12 +180,10 @@ const BouzuuBackdrop: React.FC<{ world: LineBeat['world']; cue: StoryCue; t: num
     return (
       <g>
         <rect width="1600" height="900" fill="#1e262b" />
-        {/* Rainy window on left */}
         <rect x="110" y="80" width="460" height="440" fill="#2e3f4d" stroke={INK} strokeWidth="9" />
         <line x1="340" y1="80" x2="340" y2="520" stroke={INK} strokeWidth="8" />
         <line x1="110" y1="300" x2="570" y2="300" stroke={INK} strokeWidth="8" />
         <RainOverlay t={t} intensity={20} />
-        {/* Bed headboard silhouette */}
         <rect x="980" y="540" width="540" height="360" rx="14" fill="#283036" stroke={INK} strokeWidth="8" />
         <line x1="0" y1="780" x2="1600" y2="780" stroke={INK} strokeWidth="8" />
       </g>
@@ -208,7 +227,35 @@ const BouzuuBackdrop: React.FC<{ world: LineBeat['world']; cue: StoryCue; t: num
     );
   }
 
-  // Default Bouzuu indoor room backdrop
+  if (world === 'city') {
+    return (
+      <g>
+        <rect width="1600" height="900" fill="#2c353b" />
+        <rect x={80 - drift * 0.3} y="240" width="210" height="530" fill="#3a454d" stroke={INK} strokeWidth="7" />
+        <rect x={320 - drift * 0.3} y="150" width="260" height="620" fill="#46535c" stroke={INK} strokeWidth="7" />
+        <rect x={630 - drift * 0.3} y="290" width="220" height="480" fill="#364148" stroke={INK} strokeWidth="7" />
+        <rect x={920 - drift * 0.3} y="180" width="280" height="590" fill="#435058" stroke={INK} strokeWidth="7" />
+        <rect x={1260 - drift * 0.3} y="260" width="250" height="510" fill="#37424a" stroke={INK} strokeWidth="7" />
+        <rect x="0" y="760" width="1600" height="140" fill="#20272c" stroke={INK} strokeWidth="8" />
+      </g>
+    );
+  }
+
+  if (world === 'forest') {
+    return (
+      <g>
+        <rect width="1600" height="900" fill="#2a3533" />
+        {[140, 390, 1180, 1440].map((tx, idx) => (
+          <g key={idx} transform={`translate(${tx - drift * 0.3} 0)`}>
+            <rect x="-26" y="420" width="52" height="360" fill="#3a332e" stroke={INK} strokeWidth="7" />
+            <ellipse cx="0" cy="360" rx="135" ry="160" fill="#374b44" stroke={INK} strokeWidth="8" />
+          </g>
+        ))}
+        <rect x="0" y="765" width="1600" height="135" fill="#24302c" stroke={INK} strokeWidth="8" />
+      </g>
+    );
+  }
+
   return (
     <g>
       <rect width="1600" height="900" fill="#444e52" />
@@ -223,45 +270,180 @@ const BouzuuBackdrop: React.FC<{ world: LineBeat['world']; cue: StoryCue; t: num
   );
 };
 
+const HairBackLayer: React.FC<{ style: CharacterProfile['hair_style']; color: string; facingBack: boolean }> = ({
+  style,
+  color,
+  facingBack,
+}) => {
+  if (facingBack) return null;
+  if (style === 'long_straight') {
+    return (
+      <path
+        d="M-98 -102 Q-116 14 -92 146 L92 146 Q116 14 98 -102 Z"
+        fill={color}
+        stroke={INK}
+        strokeWidth="8"
+        strokeLinejoin="round"
+      />
+    );
+  }
+  if (style === 'long_wavy') {
+    return (
+      <path
+        d="M-98 -98 Q-122 -24 -100 32 Q-124 88 -94 148 L94 148 Q124 88 100 32 Q122 -24 98 -98 Z"
+        fill={color}
+        stroke={INK}
+        strokeWidth="8"
+        strokeLinejoin="round"
+      />
+    );
+  }
+  if (style === 'bob') {
+    return (
+      <path
+        d="M-96 -96 Q-112 -18 -96 42 Q-68 58 -52 44 L52 44 Q68 58 96 42 Q112 -18 96 -96 Z"
+        fill={color}
+        stroke={INK}
+        strokeWidth="8"
+        strokeLinejoin="round"
+      />
+    );
+  }
+  if (style === 'ponytail') {
+    return (
+      <path
+        d="M66 -126 Q138 -110 132 -16 Q128 54 102 104 Q78 58 84 -18 Q84 -78 46 -104 Z"
+        fill={color}
+        stroke={INK}
+        strokeWidth="8"
+        strokeLinejoin="round"
+      />
+    );
+  }
+  if (style === 'bun') {
+    return <circle cx="0" cy="-168" r="38" fill={color} stroke={INK} strokeWidth="8" />;
+  }
+  return null;
+};
+
+const HairFrontLayer: React.FC<{ style: CharacterProfile['hair_style']; color: string }> = ({ style, color }) => {
+  if (style === 'bald') {
+    return <path d="M-36 -60 Q-10 -76 22 -64" fill="none" stroke="#ffffff" strokeWidth="6" opacity="0.55" strokeLinecap="round" />;
+  }
+  if (style === 'long_straight' || style === 'long_wavy') {
+    return (
+      <path
+        d="M-92 -18 Q-88 -94 0 -94 Q88 -94 92 -18 Q62 -46 28 -28 Q-8 -60 -52 -24 Q-72 -36 -92 -18 Z"
+        fill={color}
+        stroke={INK}
+        strokeWidth="8"
+        strokeLinejoin="round"
+      />
+    );
+  }
+  if (style === 'bob') {
+    return (
+      <path
+        d="M-92 -14 Q-84 -92 0 -92 Q84 -92 92 -14 Q62 -32 32 -32 L-32 -32 Q-62 -32 -92 -14 Z"
+        fill={color}
+        stroke={INK}
+        strokeWidth="8"
+        strokeLinejoin="round"
+      />
+    );
+  }
+  if (style === 'ponytail' || style === 'bun') {
+    return (
+      <path
+        d="M-88 -24 Q-80 -92 0 -92 Q80 -92 88 -24 Q42 -50 0 -42 Q-42 -50 -88 -24 Z"
+        fill={color}
+        stroke={INK}
+        strokeWidth="8"
+        strokeLinejoin="round"
+      />
+    );
+  }
+  if (style === 'side_part') {
+    return (
+      <path
+        d="M-88 -26 Q-80 -94 -8 -94 Q78 -94 88 -26 Q56 -48 18 -34 L-26 -58 Q-58 -46 -88 -26 Z"
+        fill={color}
+        stroke={INK}
+        strokeWidth="8"
+        strokeLinejoin="round"
+      />
+    );
+  }
+  if (style === 'short_spiky') {
+    return (
+      <path
+        d="M-86 -26 L-74 -84 L-44 -70 L-22 -106 L8 -78 L38 -104 L62 -72 L86 -26 Q50 -46 0 -40 Q-50 -46 -86 -26 Z"
+        fill={color}
+        stroke={INK}
+        strokeWidth="8"
+        strokeLinejoin="round"
+      />
+    );
+  }
+  // short_neat
+  return (
+    <path
+      d="M-86 -28 Q-76 -92 0 -92 Q76 -92 86 -28 Q54 -46 24 -34 Q0 -50 -26 -34 Q-54 -46 -86 -28 Z"
+      fill={color}
+      stroke={INK}
+      strokeWidth="8"
+      strokeLinejoin="round"
+    />
+  );
+};
+
 interface ActorProps {
+  character: CharacterProfile;
   x: number;
   y: number;
   scale?: number;
+  flipX?: boolean;
   t: number;
   emotion?: BouzuuEmotion;
   pose?: BouzuuPose;
-  shirtColor: string;
-  hairColor: string;
-  longHair?: boolean;
   facingBack?: boolean;
-  hat?: 'none' | 'bicorne';
   talking?: boolean;
 }
 
 const BouzuuActor: React.FC<ActorProps> = ({
+  character,
   x,
   y,
   scale = 1,
+  flipX = false,
   t,
   emotion = 'neutral',
   pose = 'stand',
-  shirtColor,
-  hairColor,
-  longHair = false,
   facingBack = false,
-  hat = 'none',
   talking = false,
 }) => {
   const walking = pose === 'walk';
+  const isFemale = character.gender === 'female';
+  const isMale = character.gender === 'male';
+  const shirtColor = character.shirt_color || '#4d6578';
+  const hairColor = character.hair_color || '#23282d';
+  const accentColor = character.accent_color || '#cbd5e1';
+  const accessory = character.accessory || 'none';
+
   const tremble = emotion === 'terrified' ? Math.sin(t * 42) * 2.2 : 0;
   const bob = walking ? Math.abs(Math.sin(t * 8)) * -12 : Math.sin(t * 2.6) * 4;
   const headTilt = pose === 'look_back' ? -12 : Math.sin(t * 2.1) * 2.2;
   const blink = Math.abs(((t + 0.6) % 3.4) - 1.7) < 0.08 ? 0.12 : 1;
   const mouthOpen = talking ? Math.abs(Math.sin(t * 14)) * 8 : 0;
+  const sx = flipX ? -scale : scale;
+
+  // Slightly slimmer shoulders for female silhouette, broader shoulders for male silhouette
+  const torsoPath = isFemale
+    ? 'M-58 58 Q-56 20 0 20 Q56 20 58 58 L74 265 H-74 Z'
+    : 'M-70 54 Q-70 16 0 16 Q70 16 70 54 L80 265 H-80 Z';
 
   return (
-    <g transform={`translate(${x + tremble} ${y + bob}) scale(${scale})`}>
-      {/* Animated walking legs */}
+    <g transform={`translate(${x + tremble} ${y + bob}) scale(${sx} ${scale})`}>
       {walking && (
         <g stroke={INK} strokeWidth="14" strokeLinecap="round">
           <path d={`M-28 240 L${-28 + Math.sin(t * 8) * 34} 335`} />
@@ -269,25 +451,50 @@ const BouzuuActor: React.FC<ActorProps> = ({
         </g>
       )}
 
-      {/* Back layer of long hair */}
-      {longHair && !facingBack && (
+      {/* Raincoat hood behind head */}
+      {accessory === 'raincoat' && (
         <path
-          d="M-96 -95 Q-112 20 -88 125 L88 125 Q112 20 96 -95 Z"
-          fill={hairColor}
+          d="M-108 -78 Q-108 -182 0 -182 Q108 -182 108 -78 L98 46 H-98 Z"
+          fill={shirtColor}
           stroke={INK}
-          strokeWidth="8"
+          strokeWidth="9"
           strokeLinejoin="round"
         />
       )}
 
+      {/* Back hair layer (locked to character.hair_style) */}
+      <HairBackLayer style={character.hair_style} color={hairColor} facingBack={facingBack} />
+
       {/* Capsule torso */}
-      <path
-        d="M-66 56 Q-66 18 0 18 Q66 18 66 56 L78 265 H-78 Z"
-        fill={shirtColor}
-        stroke={INK}
-        strokeWidth="9"
-        strokeLinejoin="round"
-      />
+      <path d={torsoPath} fill={shirtColor} stroke={INK} strokeWidth="9" strokeLinejoin="round" />
+
+      {/* Gender-distinct collar / outfit details */}
+      {!facingBack && (
+        isFemale ? (
+          <path
+            d="M-28 22 Q0 58 28 22"
+            fill={accentColor}
+            stroke={INK}
+            strokeWidth="6"
+            strokeLinejoin="round"
+          />
+        ) : (
+          <g>
+            <path d="M-32 18 L0 48 L32 18" fill={accentColor} stroke={INK} strokeWidth="6" strokeLinejoin="round" />
+            {accessory === 'tie' && (
+              <path d="M-9 44 L9 44 L13 134 L0 154 L-13 134 Z" fill="#8f2d2d" stroke={INK} strokeWidth="5" strokeLinejoin="round" />
+            )}
+          </g>
+        )
+      )}
+
+      {/* Scarf accessory */}
+      {accessory === 'scarf' && (
+        <g>
+          <path d="M-56 18 Q0 42 56 18 L52 52 Q0 72 -52 52 Z" fill={accentColor} stroke={INK} strokeWidth="6" />
+          <path d="M18 46 L46 44 L54 136 L22 142 Z" fill={accentColor} stroke={INK} strokeWidth="6" strokeLinejoin="round" />
+        </g>
+      )}
 
       {/* Head group */}
       <g transform={`translate(0 -76) rotate(${headTilt})`}>
@@ -302,15 +509,18 @@ const BouzuuActor: React.FC<ActorProps> = ({
           />
         ) : (
           <>
-            {/* Hair cap */}
-            <path
-              d="M-86 -26 Q-76 -92 0 -92 Q76 -92 86 -26 Q54 -44 26 -30 Q0 -48 -28 -32 Q-56 -44 -86 -26 Z"
-              fill={hairColor}
-              stroke={INK}
-              strokeWidth="8"
-              strokeLinejoin="round"
-            />
-            {hat === 'bicorne' && (
+            <HairFrontLayer style={character.hair_style} color={hairColor} />
+
+            {/* Earrings for female characters when specified */}
+            {accessory === 'earrings' && (
+              <g fill={accentColor} stroke={INK} strokeWidth="4">
+                <circle cx="-90" cy="20" r="8" />
+                <circle cx="90" cy="20" r="8" />
+              </g>
+            )}
+
+            {/* Hats */}
+            {accessory === 'bicorne' && (
               <path
                 d="M-118 -46 Q-55 -138 0 -132 Q55 -138 118 -46 Q52 -66 0 -64 Q-52 -66 -118 -46 Z"
                 fill="#222831"
@@ -319,13 +529,21 @@ const BouzuuActor: React.FC<ActorProps> = ({
                 strokeLinejoin="round"
               />
             )}
-            {/* Under-eye dramatic shadow */}
+            {accessory === 'hat' && (
+              <g>
+                <ellipse cx="0" cy="-64" rx="112" ry="18" fill="#252c33" stroke={INK} strokeWidth="7" />
+                <path d="M-74 -66 Q-68 -134 0 -134 Q68 -134 74 -66 Z" fill="#2f3840" stroke={INK} strokeWidth="7" />
+              </g>
+            )}
+
+            {/* Under-eye shadow */}
             {(emotion === 'worried' || emotion === 'terrified') && (
               <>
                 <ellipse cx="-34" cy="6" rx="20" ry="13" fill="#7c878c" opacity="0.55" />
                 <ellipse cx="32" cy="6" rx="20" ry="13" fill="#7c878c" opacity="0.55" />
               </>
             )}
+
             {/* Eyes */}
             {emotion === 'terrified' || emotion === 'shocked' ? (
               <>
@@ -338,26 +556,43 @@ const BouzuuActor: React.FC<ActorProps> = ({
               <>
                 <g transform={`translate(-34 -4) scale(1 ${blink})`}>
                   <ellipse rx="8.5" ry="11.5" fill={INK} />
+                  {isFemale && <path d="M-9 -8 L-17 -14 M-5 -11 L-12 -18" stroke={INK} strokeWidth="3.8" strokeLinecap="round" />}
                 </g>
                 <g transform={`translate(32 -4) scale(1 ${blink})`}>
                   <ellipse rx="8.5" ry="11.5" fill={INK} />
+                  {isFemale && <path d="M9 -8 L17 -14 M5 -11 L12 -18" stroke={INK} strokeWidth="3.8" strokeLinecap="round" />}
                 </g>
               </>
             )}
-            {/* Eyebrows */}
-            {emotion === 'determined' ? (
-              <path d="M-54 -28 L-16 -18 M52 -28 L14 -18" stroke={INK} strokeWidth="7" strokeLinecap="round" />
-            ) : emotion === 'terrified' || emotion === 'worried' ? (
-              <path d="M-56 -16 Q-34 -34 -14 -24 M14 -24 Q34 -34 56 -16" fill="none" stroke={INK} strokeWidth="7" strokeLinecap="round" />
-            ) : (
-              <path d="M-52 -26 Q-34 -34 -18 -26 M16 -26 Q34 -34 50 -26" fill="none" stroke={INK} strokeWidth="6.5" strokeLinecap="round" />
+
+            {/* Glasses */}
+            {accessory === 'glasses' && (
+              <g fill="rgba(186, 230, 253, 0.22)" stroke={INK} strokeWidth="5.5">
+                <rect x="-60" y="-24" width="48" height="36" rx="10" />
+                <rect x="10" y="-24" width="48" height="36" rx="10" />
+                <line x1="-12" y1="-6" x2="10" y2="-6" />
+              </g>
             )}
-            {/* Sweat drop when terrified */}
+
+            {/* Eyebrows (thicker for male, sleeker for female) */}
+            {(() => {
+              const browW = isMale ? 8 : 5.5;
+              if (emotion === 'determined') {
+                return <path d="M-54 -28 L-16 -18 M52 -28 L14 -18" stroke={INK} strokeWidth={browW} strokeLinecap="round" />;
+              }
+              if (emotion === 'terrified' || emotion === 'worried') {
+                return <path d="M-56 -16 Q-34 -34 -14 -24 M14 -24 Q34 -34 56 -16" fill="none" stroke={INK} strokeWidth={browW} strokeLinecap="round" />;
+              }
+              return <path d="M-52 -26 Q-34 -34 -18 -26 M16 -26 Q34 -34 50 -26" fill="none" stroke={INK} strokeWidth={browW} strokeLinecap="round" />;
+            })()}
+
             {emotion === 'terrified' && (
               <path d="M62 -36 Q72 -18 62 -10 Q52 -18 62 -36 Z" fill="#93c5fd" stroke={INK} strokeWidth="3.5" />
             )}
+
             {/* Signature Bouzuu L-nose */}
             <path d="M-2 2 L-8 24 L6 24" fill="none" stroke={INK} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
+
             {/* Mouth */}
             {emotion === 'terrified' ? (
               <path d="M-20 48 Q-10 38 0 48 Q10 38 20 48" fill="none" stroke={INK} strokeWidth="6.5" strokeLinecap="round" />
@@ -374,13 +609,11 @@ const BouzuuActor: React.FC<ActorProps> = ({
         )}
       </g>
 
-      {/* Arms + Story Props (rendered in front of torso/head!) */}
+      {/* Arms + Story Props */}
       {pose === 'phone_ear' ? (
         <g stroke={INK} strokeWidth="13" strokeLinecap="round" strokeLinejoin="round" fill="none">
           <path d="M-62 72 L-110 218" />
-          {/* Right arm bent holding smartphone up to ear */}
           <path d="M62 72 L134 38 L104 -56" />
-          {/* Smartphone prop */}
           <g transform="translate(102 -64) rotate(-14)">
             <rect x="-15" y="-32" width="30" height="58" rx="6" fill="#1e293b" stroke={INK} strokeWidth="5" />
             <rect x="-10" y="-24" width="20" height="40" rx="3" fill="#60a5fa" stroke="none" opacity="0.85" />
@@ -389,13 +622,11 @@ const BouzuuActor: React.FC<ActorProps> = ({
       ) : pose === 'phone_hand' ? (
         <g stroke={INK} strokeWidth="13" strokeLinecap="round" strokeLinejoin="round" fill="none">
           <path d="M-62 72 L-105 210" />
-          {/* Right arm holding vibrating glowing phone in front */}
           <path d="M62 72 L135 128 L168 42" />
           <g transform={`translate(${174 + Math.sin(t * 48) * 3} 24) rotate(8)`}>
             <rect x="-24" y="-44" width="48" height="86" rx="8" fill="#0f172a" stroke={INK} strokeWidth="6" />
             <rect x="-18" y="-34" width="36" height="64" rx="4" fill="#38bdf8" stroke="none" opacity="0.92" />
             <circle cx="0" cy="-6" r="9" fill="#22c55e" stroke="none" />
-            {/* Vibration arcs */}
             <path d="M-36 -22 Q-46 0 -36 22 M36 -22 Q46 0 36 22" stroke="#38bdf8" strokeWidth="4.5" opacity={0.5 + 0.5 * Math.sin(t * 24)} />
           </g>
         </g>
@@ -414,7 +645,10 @@ const BouzuuActor: React.FC<ActorProps> = ({
   );
 };
 
-export const BouzuuComicShot: React.FC<{ shot: ShotProps }> = ({ shot }) => {
+export const BouzuuComicShot: React.FC<{ shot: ShotProps; characters?: CharacterProfile[] }> = ({
+  shot,
+  characters,
+}) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   const sec = frame / fps;
@@ -432,32 +666,40 @@ export const BouzuuComicShot: React.FC<{ shot: ShotProps }> = ({ shot }) => {
   };
   const p = active ? active.p : Math.min(1, sec / Math.max(0.1, shot.duration_sec));
   const t = active ? active.t : sec;
-  const textBlob = `${shot.narration_en || ''} ${beat.headline || ''}`.toLowerCase();
 
-  const cue = detectStoryCue(textBlob);
+  const visualBlob = (shot.visual_description_vi || '').toLowerCase();
+  const textBlob = `${visualBlob} ${shot.narration_en || ''} ${beat.headline || ''}`.toLowerCase();
+
+  const cue = detectStoryCue(visualBlob, textBlob);
   const emotion = detectEmotion(textBlob, beat.emotion);
-  const longHair = /\b(linh|cô|chị|mẹ|em gái|nữ|she|her)\b/.test(textBlob);
-  const hat: 'none' | 'bicorne' = /napoleon|đại quân|hoàng đế|emperor|bonaparte/.test(textBlob) ? 'bicorne' : 'none';
 
-  // LOCKED protagonist identity across all shots (never randomly changes shirt/hair color!)
-  const shirt1 = '#4d6578';
-  const hair1 = '#23282d';
-  const shirt2 = '#7c6e4b';
-  const hair2 = '#4b392c';
+  // Resolve LOCKED character identity from the project-wide Character Bible (never re-guess per shot!)
+  const activeChars = resolveActiveCharacters(characters, shot, beat);
+  const primaryChar = activeChars[0];
+  const secondaryChar = activeChars[1] ?? resolveSecondaryCharacter(characters, primaryChar);
 
   let pose: BouzuuPose = 'stand';
-  if (cue === 'phone_listen') pose = 'phone_ear';
-  else if (cue === 'phone_ring') pose = 'phone_hand';
-  else if (/bịt.*miệng|lùi lại/.test(textBlob)) pose = 'cover_mouth';
+  if (/bịt.*miệng|lùi lại/.test(textBlob)) pose = 'cover_mouth';
+  else if (cue === 'phone_listen') pose = 'phone_ear';
+  else if (cue === 'phone_ring' || (/điện thoại/.test(visualBlob) && cue === 'rain_room')) pose = 'phone_hand';
   else if (cue === 'closet_ajar') pose = 'look_back';
   else if (beat.action === 'walk' || beat.action === 'run') pose = 'walk';
 
   const portrait = height > width;
-  const closeUp = cue === 'phone_listen' || cue === 'hand_shoulder' || /cận cảnh/.test(textBlob);
+  const closeUp = cue === 'phone_listen' || cue === 'hand_shoulder' || /cận cảnh/.test(visualBlob);
   const zoom = (closeUp ? 1.12 : 1.0) + p * 0.055;
   const layout = beat.layout || 'minimal_stage';
   const headline = (beat.headline || '').trim();
   const walkShift = pose === 'walk' ? (p - 0.5) * (portrait ? 70 : 180) : 0;
+
+  const outsideSeparation = /ngoài\s+(?:cửa|hành\s+lang)|outside\s+the\s+door/.test(visualBlob);
+  const showTwoCharacters =
+    cue !== 'peephole' &&
+    cue !== 'door_knock' &&
+    cue !== 'closet_ajar' &&
+    cue !== 'hand_shoulder' &&
+    !outsideSeparation &&
+    (activeChars.length >= 2 || layout === 'dialogue' || beat.subject === 'pair');
 
   return (
     <svg
@@ -482,40 +724,54 @@ export const BouzuuComicShot: React.FC<{ shot: ShotProps }> = ({ shot }) => {
       </defs>
 
       <g transform={`translate(800 450) scale(${zoom}) translate(-800 -450)`}>
-        <BouzuuBackdrop world={beat.world} cue={cue} t={t} p={p} />
+        <BouzuuBackdrop
+          world={beat.world}
+          cue={cue}
+          t={t}
+          p={p}
+          peepholeChar={activeChars[1] ?? secondaryChar}
+        />
 
-        {/* Do not draw protagonist blocking the peephole or empty door close-up */}
         {cue !== 'peephole' && cue !== 'door_knock' && (
-          layout === 'dialogue' && cue === 'default' ? (
+          showTwoCharacters ? (
             <g>
+              {/* Left character (primary) & Right character (secondary) — both keep full locked face, hair, gender, outfit */}
               <BouzuuActor
-                x={portrait ? 895 : 990} y={portrait ? 530 : 535} scale={portrait ? 0.88 : 1.12} t={t}
-                emotion={emotion} pose={pose} shirtColor={shirt1} hairColor={hair1}
-                longHair={longHair} hat={hat} talking
+                character={primaryChar}
+                x={portrait ? 695 : 570}
+                y={portrait ? 560 : 555}
+                scale={portrait ? 0.78 : 1.06}
+                t={t}
+                emotion={emotion}
+                pose={pose}
+                talking
               />
               <BouzuuActor
-                x={portrait ? 690 : 475} y={portrait ? 600 : 605} scale={portrait ? 1.04 : 1.48} t={t + 0.4}
-                shirtColor={shirt2} hairColor={hair2} facingBack
+                character={secondaryChar}
+                x={portrait ? 915 : 1030}
+                y={portrait ? 565 : 560}
+                scale={portrait ? 0.78 : 1.06}
+                flipX
+                t={t + 0.4}
+                emotion={emotion === 'terrified' ? 'neutral' : emotion}
+                pose="stand"
+                talking={false}
               />
             </g>
           ) : (
             <BouzuuActor
+              character={primaryChar}
               x={(portrait ? 800 : (cue === 'closet_ajar' ? 620 : 800)) + walkShift}
               y={portrait ? 565 : 560}
               scale={portrait ? 0.96 : 1.18}
               t={t}
               emotion={emotion}
               pose={pose}
-              shirtColor={shirt1}
-              hairColor={hair1}
-              longHair={longHair}
-              hat={hat}
               talking={cue !== 'hand_shoulder'}
             />
           )
         )}
 
-        {/* Pale white hand slowly reaching onto protagonist's shoulder */}
         {cue === 'hand_shoulder' && (
           <g
             transform={`translate(${(portrait ? 865 : 885) + (1 - clamp(p * 1.8)) * 90} ${portrait ? 585 : 580})`}
@@ -531,7 +787,6 @@ export const BouzuuComicShot: React.FC<{ shot: ShotProps }> = ({ shot }) => {
           </g>
         )}
 
-        {/* Comic info card */}
         {headline && (() => {
           const cardLines = wrapLines(headline, portrait ? 20 : 28);
           const cardW = portrait ? 454 : 740;

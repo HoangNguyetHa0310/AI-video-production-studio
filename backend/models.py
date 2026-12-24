@@ -167,6 +167,35 @@ ShotAtmosphere = Literal[
 ]
 
 
+class CharacterProfile(BaseModel):
+    """Locked visual identity for a recurring character across every shot in a project."""
+
+    id: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=80)
+    aliases: list[str] = Field(default_factory=list, max_length=12)
+    role: Literal["protagonist", "supporting", "antagonist", "narrator"] = "supporting"
+    gender: Literal["female", "male", "neutral"] = "neutral"
+    age_group: Literal["child", "young_adult", "adult", "elder"] = "adult"
+    hair_style: Literal[
+        "short_neat",
+        "short_spiky",
+        "side_part",
+        "long_straight",
+        "long_wavy",
+        "ponytail",
+        "bob",
+        "bun",
+        "bald",
+    ] = "short_neat"
+    hair_color: str = Field(default="#23282d", pattern=r"^#[0-9a-fA-F]{6}$")
+    shirt_color: str = Field(default="#4d6578", pattern=r"^#[0-9a-fA-F]{6}$")
+    accent_color: str = Field(default="#cbd5e1", pattern=r"^#[0-9a-fA-F]{6}$")
+    accessory: Literal["none", "glasses", "hat", "bicorne", "scarf", "raincoat", "tie", "earrings"] = "none"
+    outfit_summary: str = Field(default="", max_length=160)
+    visual_anchor_en: str = Field(default="", max_length=320)
+    reference_image_url: Optional[str] = None
+
+
 class LineBeat(BaseModel):
     word_index: int = Field(ge=0)
     world: Literal["minimal", "peak", "space", "city", "forest", "sea", "deep", "room", "snow", "map"] = "minimal"
@@ -183,6 +212,7 @@ class LineBeat(BaseModel):
     speech_text: str = Field(default="", max_length=120)
     emotion: Literal["neutral", "curious", "worried", "happy", "determined"] = "neutral"
     items: list[str] = Field(default_factory=list, max_length=4)
+    character_ids: list[str] = Field(default_factory=list, max_length=4)
 
 
 class Shot(BaseModel):
@@ -194,6 +224,7 @@ class Shot(BaseModel):
     shot_type: Literal["2d_cinematic", "motion_graphic"] = "2d_cinematic"
     scene_template: SceneTemplate | Literal["line_art", "bouzuu_comic"] = "none"
     line_beats: list[LineBeat] = Field(default_factory=list)
+    character_ids: list[str] = Field(default_factory=list, max_length=6)
     scene_content: SceneContent = Field(default_factory=SceneContent)
     review_notes: list[str] = Field(default_factory=list)
     art_prompt_en: str = ""
@@ -256,6 +287,7 @@ class Project(BaseModel):
     style_preset_id: str = ""
     style_snapshot: StylePreset | None = None
     continuity: str = ""
+    characters: list[CharacterProfile] = Field(default_factory=list)
     duration_adjusted: bool = False
     qa_events: list[dict] = Field(default_factory=list)
     target_duration_sec: Optional[int] = None

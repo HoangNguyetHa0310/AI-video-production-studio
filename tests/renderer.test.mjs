@@ -166,6 +166,7 @@ test('phrase estimates preserve pauses and strip Markdown in both display and SR
 });
 
 import {lineAt} from '../renderer/lineTiming.ts';
+import {inferProjectFallbackCast, resolveActiveCharacters, resolveSecondaryCharacter} from '../renderer/characterCast.ts';
 
 test('line art changes gesture on the speech boundary and clamps overlap frames', () => {
   const beats = [{at_sec: 0, action: 'walk'}, {at_sec: 1.9, action: 'wave'}];
@@ -173,4 +174,38 @@ test('line art changes gesture on the speech boundary and clamps overlap frames'
   assert.deepEqual(lineAt(beats, 1.9, 4), {beat: beats[1], t: 0, p: 0});
   assert.equal(lineAt(beats, 4.3, 4).p, 1);
   assert.equal(lineAt([], 0, 4), null);
+});
+
+test('character cast locks female and male identities consistently across all scenes', () => {
+  const cast = [
+    {id: 'lan', name: 'Lan', role: 'protagonist', gender: 'female', hair_style: 'ponytail', hair_color: '#20252b', shirt_color: '#8a3636'},
+    {id: 'nam', name: 'Nam', role: 'supporting', gender: 'male', hair_style: 'short_neat', hair_color: '#23262b', shirt_color: '#282e33'},
+  ];
+  const silentShot = {shot_id: '1.6', narration_en: 'Tiếng đập cửa dồn dập!', character_ids: ['lan']};
+  const pairShot = {shot_id: '1.3', narration_en: 'Hai người đối diện nhau.', character_ids: ['lan', 'nam']};
+  const soloMaleBeat = {word_index: 0, at_sec: 0, world: 'room', subject: 'person', action: 'walk', symbol: '', nodes: [], character_ids: ['nam']};
+
+  const r1 = resolveActiveCharacters(cast, silentShot);
+  assert.equal(r1[0].id, 'lan');
+  assert.equal(r1[0].gender, 'female');
+  assert.equal(r1[0].hair_style, 'ponytail');
+  assert.equal(r1[0].shirt_color, '#8a3636');
+
+  const r2 = resolveActiveCharacters(cast, pairShot);
+  assert.deepEqual(r2.map(c => c.id), ['lan', 'nam']);
+  assert.notEqual(r2[0].gender, r2[1].gender);
+  assert.notEqual(r2[0].shirt_color, r2[1].shirt_color);
+
+  const r3 = resolveActiveCharacters(cast, silentShot, soloMaleBeat);
+  assert.equal(r3[0].id, 'nam');
+  assert.equal(r3[0].gender, 'male');
+
+  assert.equal(resolveSecondaryCharacter(cast, cast[0]).id, 'nam');
+
+  const fallback = inferProjectFallbackCast([
+    {shot_id: '1.1', narration_en: 'Linh thức dậy lúc 3 giờ sáng.', visual_description_vi: 'Linh nằm trên giường'},
+    {shot_id: '1.6', narration_en: 'Tiếng đập cửa vang lên.', visual_description_vi: 'Cận cảnh khuôn mặt tái đi'},
+  ]);
+  assert.equal(fallback[0].gender, 'female');
+  assert.equal(fallback[0].hair_style, 'long_straight');
 });
