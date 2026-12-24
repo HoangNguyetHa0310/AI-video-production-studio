@@ -1774,7 +1774,38 @@ if (window.CineUI) {
     const styleSel = document.getElementById('styleSelect');
     if (styleSel && cfg.visualStyle) styleSel.value = cfg.visualStyle;
     if (typeof state !== 'undefined' && cfg.presetId) state.selectedPresetId = cfg.presetId;
-    if (val === 'line_art' && visual) visual.innerHTML = cfg.html;
+    if (val === 'bouzuu_comic' && visual) {
+      visual.innerHTML = `<svg viewBox="0 0 640 360" xmlns="http://www.w3.org/2000/svg">
+        <rect width="640" height="360" fill="#4f595c"/>
+        <rect x="34" y="18" width="260" height="288" fill="#9ea8a9" stroke="#111416" stroke-width="4"/>
+        <line x1="164" y1="18" x2="164" y2="306" stroke="#111416" stroke-width="4"/>
+        <rect x="430" y="28" width="76" height="100" fill="#7c8587" stroke="#111416" stroke-width="3"/>
+        <rect x="456" y="245" width="184" height="115" fill="#2c3336" stroke="#111416" stroke-width="4"/>
+        <g transform="translate(390 218)">
+          <path d="M-26 24 L-48 88 M26 24 L52 72" stroke="#111416" stroke-width="6" stroke-linecap="round"/>
+          <path d="M-28 20 Q-28 4 0 4 Q28 4 28 20 L34 106 H-34 Z" fill="#7c6e4b" stroke="#111416" stroke-width="4"/>
+          <g transform="translate(0 -32)">
+            <ellipse rx="38" ry="35" fill="#ecefed" stroke="#111416" stroke-width="4"/>
+            <path d="M-36 -10 Q-30 -38 0 -38 Q30 -38 36 -10 Q18 -18 0 -14 Q-18 -18 -36 -10 Z" fill="#4b392c" stroke="#111416" stroke-width="3.5"/>
+            <circle cx="-14" cy="-2" r="3.5" fill="#111416"/><circle cx="14" cy="-2" r="3.5" fill="#111416"/>
+            <path d="M-22 -12 L-6 -8 M22 -12 L6 -8" stroke="#111416" stroke-width="3" stroke-linecap="round"/>
+            <path d="M-1 0 L-4 9 L3 9" fill="none" stroke="#111416" stroke-width="2.5"/>
+            <path d="M-7 19 L7 18" stroke="#111416" stroke-width="2.8" stroke-linecap="round"/>
+          </g>
+        </g>
+        <g transform="translate(192 246) scale(1.22)">
+          <path d="M-28 20 Q-28 4 0 4 Q28 4 28 20 L34 106 H-34 Z" fill="#4d6578" stroke="#111416" stroke-width="4"/>
+          <ellipse cy="-32" rx="38" ry="35" fill="#ecefed" stroke="#111416" stroke-width="4"/>
+          <path d="M-39 -36 Q-40 -70 0 -70 Q40 -70 39 -36 Q24 -22 0 -26 Q-24 -22 -39 -36 Z" fill="#2c3338" stroke="#111416" stroke-width="4"/>
+        </g>
+        <rect x="175" y="308" width="290" height="34" rx="4" fill="#ffffff" stroke="#111416" stroke-width="2"/>
+        <text x="320" y="330" text-anchor="middle" fill="#111416" font-family="Inter,sans-serif" font-size="15" font-weight="700">khuôn mặt không chút huyết sắc.</text>
+      </svg>`;
+    } else if (val === 'star_trail_race' && visual) {
+      visual.innerHTML = `<img src="/api/style-presets/star_trail_race/preview" alt="Đua dữ liệu Star Trail">`;
+    } else if (val === 'line_art' && visual) {
+      visual.innerHTML = cfg.html;
+    }
     if (caption) caption.textContent = cfg.caption;
   }
 
@@ -1788,6 +1819,7 @@ if (window.CineUI) {
 
     if (sel) {
       sel.addEventListener('change', () => renderSelectedStyle(sel.value));
+      renderSelectedStyle(sel.value || 'bouzuu_comic');
     }
     if (openBtn && box) {
       openBtn.addEventListener('click', () => {

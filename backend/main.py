@@ -696,21 +696,47 @@ async def api_rename_style_preset(preset_id: str, payload: dict) -> dict:
 async def api_style_preset_preview(preset_id: str):
     if not re.fullmatch(r"[A-Za-z0-9_-]{2,80}", preset_id):
         raise HTTPException(status_code=400, detail="Mã preset không hợp lệ.")
+    STYLE_PRESETS_DIR.mkdir(parents=True, exist_ok=True)
     preview_jpg = STYLE_PRESETS_DIR / f"{preset_id}.jpg"
     preset = get_style_preset(preset_id)
     if not preview_jpg.is_file() and preset and preset.source_video:
-        src_path = VIDEO_TEMPLATE_DIR / preset.source_video
+        src_path = VIDEO_TEMPLATE_DIR / Path(preset.source_video).name
         if src_path.is_file():
-            try:
-                subprocess.run(
-                    [FFMPEG_BIN, "-y", "-ss", "5", "-i", str(src_path), "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "3", str(preview_jpg)],
-                    capture_output=True,
-                    timeout=15,
-                )
-            except Exception:
-                pass
-    if preview_jpg.is_file():
+            for ts in ("15", "5", "1"):
+                try:
+                    subprocess.run(
+                        [FFMPEG_BIN, "-y", "-ss", ts, "-i", str(src_path), "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "3", str(preview_jpg)],
+                        capture_output=True,
+                        timeout=15,
+                    )
+                    if preview_jpg.is_file() and preview_jpg.stat().st_size > 1000:
+                        break
+                except Exception:
+                    pass
+    if preview_jpg.is_file() and preview_jpg.stat().st_size > 1000:
         return FileResponse(preview_jpg, media_type="image/jpeg")
+    if preset_id == "dark_documentary_2d":
+        line_img = FRONTEND_DIR / "line-art-preview.jpg"
+        if line_img.is_file():
+            return FileResponse(line_img, media_type="image/jpeg")
+    if preset_id == "clean_explainer_ui":
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">'
+            '<rect width="640" height="360" fill="#f8fafc"/>'
+            '<rect x="44" y="34" width="552" height="292" rx="18" fill="#ffffff" stroke="#e2e8f0" stroke-width="3"/>'
+            '<rect x="76" y="66" width="128" height="26" rx="13" fill="#2563eb" opacity="0.14"/>'
+            '<text x="140" y="84" text-anchor="middle" fill="#2563eb" font-family="Inter,sans-serif" font-size="13" font-weight="700">EXPLAINER UI</text>'
+            '<text x="76" y="132" fill="#0f172a" font-family="Inter,sans-serif" font-size="24" font-weight="800">Clean Motion Graphic</text>'
+            '<rect x="76" y="160" width="220" height="128" rx="12" fill="#f1f5f9"/>'
+            '<rect x="98" y="220" width="32" height="48" rx="6" fill="#93c5fd"/>'
+            '<rect x="144" y="196" width="32" height="72" rx="6" fill="#3b82f6"/>'
+            '<rect x="190" y="176" width="32" height="92" rx="6" fill="#1d4ed8"/>'
+            '<rect x="236" y="206" width="32" height="62" rx="6" fill="#60a5fa"/>'
+            '<rect x="318" y="160" width="246" height="54" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>'
+            '<rect x="318" y="228" width="246" height="60" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>'
+            '</svg>'
+        )
+        return Response(content=svg, media_type="image/svg+xml")
     bg = (preset.bg_color if preset else None) or "#14191f"
     fg = (preset.text_color if preset else None) or "#f8fafc"
     accent = (preset.accent_color if preset else None) or "#8b5cf6"
@@ -718,8 +744,9 @@ async def api_style_preset_preview(preset_id: str):
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">'
         f'<rect width="640" height="360" fill="{bg}"/>'
-        f'<rect x="36" y="36" width="568" height="288" rx="18" fill="none" stroke="{accent}" stroke-width="4" opacity="0.75"/>'
-        f'<text x="320" y="190" text-anchor="middle" fill="{fg}" font-family="Inter,sans-serif" font-size="26" font-weight="700">{label}</text>'
+        f'<path d="M40 270 Q200 245 320 175 T580 86" fill="none" stroke="{accent}" stroke-width="5" stroke-linecap="round"/>'
+        f'<circle cx="580" cy="86" r="8" fill="{fg}"/>'
+        f'<text x="320" y="316" text-anchor="middle" fill="{fg}" font-family="Inter,sans-serif" font-size="22" font-weight="700">{label}</text>'
         f'</svg>'
     )
     return Response(content=svg, media_type="image/svg+xml")
