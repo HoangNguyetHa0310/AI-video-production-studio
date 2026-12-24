@@ -400,16 +400,42 @@ function projectLink(id) { return `#project/${encodeURIComponent(id)}`; }
 function projectPath(id) { return `/api/projects/${encodeURIComponent(id)}`; }
 
 function renderProjectLibrary() {
+  if (!state.selectedProjects) state.selectedProjects = new Set();
+  const validIds = new Set(state.projects.map(p => p.id));
+  for (const id of [...state.selectedProjects]) {
+    if (!validIds.has(id)) state.selectedProjects.delete(id);
+  }
   const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replaceAll('đ', 'd');
   const term = normalize(el('projectSearch').value.trim());
   const projects = state.projects.filter(p => normalize(p.title).includes(term));
   el('projectCount').textContent = number.format(projects.length);
+
+  const selectable = projects.filter(p => !busyStatuses.has(p.status));
+  const selectedInView = selectable.filter(p => state.selectedProjects.has(p.id));
+  const selectAllEl = el('selectAllProjects');
+  if (selectAllEl) {
+    selectAllEl.checked = selectable.length > 0 && selectedInView.length === selectable.length;
+    selectAllEl.indeterminate = selectedInView.length > 0 && selectedInView.length < selectable.length;
+    selectAllEl.disabled = selectable.length === 0;
+  }
+  const bulkBtn = el('deleteSelectedProjectsBtn');
+  if (bulkBtn) {
+    const count = state.selectedProjects.size;
+    bulkBtn.hidden = count === 0;
+    const countEl = el('selectedProjectCount');
+    if (countEl) countEl.textContent = String(count);
+  }
+
   if (!projects.length) {
     el('projectList').innerHTML = term ? '<p class="library-empty">Không tìm thấy dự án.</p>' : '<p class="library-empty">Video bạn tạo sẽ xuất hiện ở đây.</p>';
     return;
   }
-  el('projectList').innerHTML = projects.map((project) => `
-    <div class="project-row">
+  el('projectList').innerHTML = projects.map((project) => {
+    const busy = busyStatuses.has(project.status);
+    const checked = state.selectedProjects.has(project.id);
+    return `
+    <div class="project-row${checked ? ' is-selected' : ''}">
+      <input type="checkbox" class="project-select-cb" data-select-project="${escapeHtml(project.id)}" ${checked ? 'checked' : ''} ${busy ? 'disabled' : ''} aria-label="Chọn dự án ${escapeHtml(project.title)}">
       <a class="project-item project-link" href="${projectLink(project.id)}" ${project.id === state.projectId ? 'aria-current="page"' : ''}>
         <span class="project-item-title" title="${escapeHtml(project.title)}">${escapeHtml(project.title)}</span>
         <span class="project-item-meta">
@@ -417,10 +443,63 @@ function renderProjectLibrary() {
           ${escapeHtml(project.aspect_ratio)} · ${escapeHtml(statusLabels[project.status] || project.status)}
         </span>
       </a>
-      <button type="button" class="project-delete-btn" data-delete-project="${escapeHtml(project.id)}" ${busyStatuses.has(project.status) ? 'disabled title="Đợi dự án xử lý xong để xóa"' : 'title="Xóa dự án này"'} aria-label="Xóa dự án ${escapeHtml(project.title)}">
+      <button type="button" class="project-action-btn" data-rename-project="${escapeHtml(project.id)}" title="Đổi tên dự án" aria-label="Đổi tên dự án ${escapeHtml(project.title)}">
+        ${icon('edit')}
+      </button>
+      <button type="button" class="project-delete-btn" data-delete-project="${escapeHtml(project.id)}" ${busy ? 'disabled title="Đợi dự án xử lý xong để xóa"' : 'title="Xóa dự án này"'} aria-label="Xóa dự án ${escapeHtml(project.title)}">
         ${icon('trash')}
       </button>
-    </div>`).join('');
+    </div>`;
+  }).join('');
+}
+
+async function renameProject(projectId) {
+  const proj = state.projects.find((p) => p.id === projectId);
+  if (!proj) return;
+  const nextTitle = window.prompt('Nhập tên mới cho dự án:', proj.title || '');
+  if (nextTitle === null) return;
+  const trimmed = nextTitle.trim();
+  if (!trimmed || trimmed === proj.title) return;
+  try {
+    await api(projectPath(projectId), { method: 'PATCH', body: { title: trimmed } });
+    if (state.project && state.project.id === projectId) {
+      state.project.title = trimmed;
+      setText('projectTitle', trimmed);
+    }
+    toast(`Đã đổi tên thành "${trimmed}".`);
+    await refreshProjects();
+  } catch (error) {
+    toast(error.message || 'Không thể đổi tên dự án.', 'error');
+  }
+}
+
+async function deleteSelectedProjects() {
+  if (!state.selectedProjects || !state.selectedProjects.size) return;
+  const ids = [...state.selectedProjects].filter((id) => {
+    const p = state.projects.find((x) => x.id === id);
+    return p && !busyStatuses.has(p.status);
+  });
+  if (!ids.length) return;
+  if (!await CineUI.ask({
+    title: `Xóa ${ids.length} dự án đã chọn?`,
+    subject: `${ids.length} dự án`,
+    danger: true,
+    action: `Xóa ${ids.length} dự án`,
+    description: 'Toàn bộ kịch bản, tài nguyên và bản xuất của các dự án đã chọn sẽ bị xóa vĩnh viễn.',
+  })) return;
+  let deleted = 0;
+  for (const id of ids) {
+    try {
+      await api(projectPath(id), { method: 'DELETE' });
+      state.selectedProjects.delete(id);
+      if (state.projectId === id) location.hash = '';
+      deleted += 1;
+    } catch (error) {
+      toast(error.message || `Không thể xóa dự án ${id}.`, 'error');
+    }
+  }
+  if (deleted) toast(`Đã xóa ${deleted} dự án.`);
+  await refreshProjects();
 }
 
 async function deleteProject(projectId) {
@@ -1394,12 +1473,43 @@ function init() {
   }
 
   el('projectList')?.addEventListener('click', (event) => {
+    const renameBtn = event.target.closest('button[data-rename-project]');
+    if (renameBtn) {
+      event.preventDefault();
+      event.stopPropagation();
+      renameProject(renameBtn.dataset.renameProject);
+      return;
+    }
     const btn = event.target.closest('button[data-delete-project]');
     if (!btn) return;
     event.preventDefault();
     event.stopPropagation();
     deleteProject(btn.dataset.deleteProject);
   });
+
+  el('projectList')?.addEventListener('change', (event) => {
+    const cb = event.target.closest('input[data-select-project]');
+    if (!cb) return;
+    if (!state.selectedProjects) state.selectedProjects = new Set();
+    if (cb.checked) state.selectedProjects.add(cb.dataset.selectProject);
+    else state.selectedProjects.delete(cb.dataset.selectProject);
+    renderProjectLibrary();
+  });
+
+  el('selectAllProjects')?.addEventListener('change', (event) => {
+    if (!state.selectedProjects) state.selectedProjects = new Set();
+    const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replaceAll('đ', 'd');
+    const term = normalize(el('projectSearch').value.trim());
+    const visible = state.projects.filter(p => normalize(p.title).includes(term) && !busyStatuses.has(p.status));
+    if (event.target.checked) {
+      visible.forEach(p => state.selectedProjects.add(p.id));
+    } else {
+      visible.forEach(p => state.selectedProjects.delete(p.id));
+    }
+    renderProjectLibrary();
+  });
+
+  el('deleteSelectedProjectsBtn')?.addEventListener('click', deleteSelectedProjects);
 
   el('uploadTemplateBtn')?.addEventListener('click', () => {
     el('templateUploadInput')?.click();

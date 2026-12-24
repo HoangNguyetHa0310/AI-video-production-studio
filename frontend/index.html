@@ -71,6 +71,15 @@
         <span id="projectCount" class="count">0</span>
       </div>
       <label class="library-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="projectSearch" type="search" placeholder="Tìm dự án…" aria-label="Tìm dự án"></label>
+      <div class="project-bulk-bar">
+        <label class="project-select-all">
+          <input id="selectAllProjects" type="checkbox" aria-label="Chọn tất cả dự án">
+          <span>Chọn tất cả</span>
+        </label>
+        <button id="deleteSelectedProjectsBtn" type="button" class="button button-tiny button-danger-soft" hidden>
+          Xóa (<span id="selectedProjectCount">0</span>)
+        </button>
+      </div>
       <div id="projectList"><p class="library-empty">Đang tải danh sách…</p></div>
     </section>
 
@@ -89,7 +98,7 @@
         <p class="breadcrumb"><a href="#">Studio</a> <span aria-hidden="true">/</span> <strong id="currentViewLabel">Tạo video</strong></p>
       </div>
       <div class="topbar-right">
-        <span id="appVersionBadge" class="version-pill" title="Phiên bản triển khai theo kế hoạch">v14</span>
+        <span id="appVersionBadge" class="version-pill" title="Phiên bản triển khai theo kế hoạch">v15</span>
         <span id="activePresetBadge" class="preset-pill" hidden>Preset: mặc định</span>
         <span id="llmStatusPill" class="connection" role="status"><span class="status-dot"></span><span id="llmStatusText">Đang kiểm tra AI…</span></span>
       </div>

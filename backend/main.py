@@ -328,6 +328,19 @@ async def api_render_project(project_id: str, req: RenderRequest, background_tas
     return proj.model_dump()
 
 
+@app.patch("/api/projects/{project_id}")
+async def api_rename_project(project_id: str, payload: dict) -> dict:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{3,80}", project_id):
+        raise HTTPException(status_code=400, detail="Mã dự án không hợp lệ.")
+    title = str(payload.get("title") or "").strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="Tên dự án không được để trống.")
+    proj = load_project(project_id)
+    proj.title = title[:140]
+    save_project(proj)
+    return {"id": project_id, "title": proj.title}
+
+
 @app.delete("/api/projects/{project_id}")
 async def api_delete_project(project_id: str) -> dict:
     if not re.fullmatch(r"[A-Za-z0-9_-]{3,80}", project_id):
