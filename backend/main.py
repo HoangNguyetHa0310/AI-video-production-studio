@@ -10,7 +10,7 @@ import shutil
 from pathlib import Path
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from backend.config import DOCS_DIR, FRONTEND_DIR, PROJECTS_DIR, VIDEO_TEMPLATE_DIR, get_settings, update_env_settings
@@ -676,14 +676,51 @@ async def api_extract_style_preset(payload: dict) -> dict:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
+@app.patch("/api/style-presets/{preset_id}")
+async def api_rename_style_preset(preset_id: str, payload: dict) -> dict:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{2,80}", preset_id):
+        raise HTTPException(status_code=400, detail="Mã preset không hợp lệ.")
+    name = str(payload.get("name") or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Tên Style không được để trống.")
+    preset = get_style_preset(preset_id)
+    if not preset:
+        raise HTTPException(status_code=404, detail="Không tìm thấy Style.")
+    preset.name = name[:100]
+    saved = save_style_preset(preset)
+    return saved.model_dump()
+
+
 @app.get("/api/style-presets/{preset_id}/preview")
 async def api_style_preset_preview(preset_id: str):
     if not re.fullmatch(r"[A-Za-z0-9_-]{2,80}", preset_id):
         raise HTTPException(status_code=400, detail="Mã preset không hợp lệ.")
     preview_jpg = STYLE_PRESETS_DIR / f"{preset_id}.jpg"
-    if not preview_jpg.is_file():
-        raise HTTPException(status_code=404, detail="Chưa có ảnh xem trước cho Style này.")
-    return FileResponse(preview_jpg, media_type="image/jpeg")
+    preset = get_style_preset(preset_id)
+    if not preview_jpg.is_file() and preset and preset.source_video:
+        src_path = VIDEO_TEMPLATE_DIR / preset.source_video
+        if src_path.is_file():
+            try:
+                subprocess.run(
+                    [FFMPEG_BIN, "-y", "-ss", "5", "-i", str(src_path), "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "3", str(preview_jpg)],
+                    capture_output=True,
+                    timeout=15,
+                )
+            except Exception:
+                pass
+    if preview_jpg.is_file():
+        return FileResponse(preview_jpg, media_type="image/jpeg")
+    bg = (preset.bg_color if preset else None) or "#14191f"
+    accent = (preset.accent_color if preset else None) or "#8b5cf6"
+    label = (preset.name if preset else preset_id)[:32].replace("&", "&amp;").replace("<", "&lt;")
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">'
+        f'<rect width="640" height="360" fill="{bg}"/>'
+        f'<rect x="36" y="36" width="568" height="288" rx="18" fill="none" stroke="{accent}" stroke-width="4" opacity="0.65"/>'
+        f'<text x="320" y="190" text-anchor="middle" fill="#f8fafc" font-family="Inter,sans-serif" font-size="26" font-weight="700">{label}</text>'
+        f'</svg>'
+    )
+    return Response(content=svg, media_type="image/svg+xml")
 
 
 @app.post("/api/style-presets")

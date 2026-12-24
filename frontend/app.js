@@ -1885,6 +1885,7 @@ if (window.CineUI) {
             <small>${escapeHtml(p.source_video || 'Video mẫu')} · ${escapeHtml(p.visual_mode || '2D')}</small>
             <div class="button-row">
               <button type="button" class="button button-tiny button-primary" data-use-style="${escapeHtml(p.id)}">Dùng Style này</button>
+              <button type="button" class="button button-tiny button-soft" data-rename-style="${escapeHtml(p.id)}" data-style-name="${escapeHtml(p.name)}">Đổi tên</button>
               <button type="button" class="button button-tiny button-danger-soft" data-del-style="${escapeHtml(p.id)}">Xóa</button>
             </div>
           </div>
@@ -1897,8 +1898,16 @@ if (window.CineUI) {
     document.getElementById('openStyleStudioBtn')?.addEventListener('click', () => {
       showStyleStudio(true);
     });
-    document.getElementById('newProjectBtn')?.addEventListener('click', () => {
+    document.getElementById('newProjectBtn')?.addEventListener('click', (e) => {
+      e.preventDefault();
       showStyleStudio(false);
+      const createView = document.getElementById('createView');
+      const projectView = document.getElementById('projectView');
+      if (createView) createView.hidden = false;
+      if (projectView) projectView.hidden = true;
+      document.getElementById('newProjectBtn')?.setAttribute('aria-current', 'page');
+      setText('currentViewLabel', 'Tạo video');
+      if (location.hash) location.hash = '';
     });
     window.addEventListener('hashchange', () => {
       showStyleStudio(false);
@@ -1915,6 +1924,23 @@ if (window.CineUI) {
         if (sel) {
           sel.value = `preset:${pid}`;
           sel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        return;
+      }
+      const renameBtn = e.target.closest('button[data-rename-style]');
+      if (renameBtn) {
+        const pid = renameBtn.dataset.renameStyle;
+        const curName = renameBtn.dataset.styleName || '';
+        const nextName = window.prompt('Nhập tên mới cho Style:', curName);
+        if (nextName === null) return;
+        const trimmed = nextName.trim();
+        if (!trimmed || trimmed === curName) return;
+        try {
+          await api(`/api/style-presets/${encodeURIComponent(pid)}`, { method: 'PATCH', body: { name: trimmed } });
+          toast(`Đã đổi tên Style thành "${trimmed}".`);
+          await renderStyleStudioCards();
+        } catch (err) {
+          toast(err.message || 'Không thể đổi tên Style.', 'error');
         }
         return;
       }
