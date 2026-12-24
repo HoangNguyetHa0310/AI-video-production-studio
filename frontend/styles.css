@@ -1228,3 +1228,22 @@ dialog fieldset { min-width:0; margin-top:14px; }
   width: 100%;
   justify-content: center;
 }
+
+/* Export button loading spinner */
+@keyframes cineSpin {
+  to { transform: rotate(360deg); }
+}
+.export-spinner {
+  width: 15px;
+  height: 15px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  display: inline-block;
+  animation: cineSpin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+#exportMenu.is-exporting > summary {
+  pointer-events: none;
+  opacity: 0.9;
+}

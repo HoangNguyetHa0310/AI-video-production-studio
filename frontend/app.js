@@ -2112,9 +2112,24 @@ if (window.CineUI) {
   });
 })();
 
-// Enhanced Export Dialog + Automatic MP4 Download on completion (v15.3)
+// Enhanced Export Dialog + Automatic MP4 Download + Live Spinner (v15.4)
 (() => {
   let pendingDownload = null;
+  let origSummaryHtml = '';
+
+  function setExportLoading(loading, label = 'Đang xuất video…') {
+    const menu = document.getElementById('exportMenu');
+    const summary = menu?.querySelector('summary');
+    if (!menu || !summary) return;
+    if (!origSummaryHtml) origSummaryHtml = summary.innerHTML;
+    if (loading) {
+      menu.classList.add('is-exporting');
+      summary.innerHTML = `<span class="export-spinner" aria-hidden="true"></span><span>${escapeHtml(label)}</span>`;
+    } else {
+      menu.classList.remove('is-exporting');
+      if (origSummaryHtml) summary.innerHTML = origSummaryHtml;
+    }
+  }
 
   function triggerDownload(url, filename) {
     const a = document.createElement('a');
@@ -2142,6 +2157,7 @@ if (window.CineUI) {
         state.previewRatio = ratio;
         const prevUrl = state.project.outputs?.[ratio] || '';
         pendingDownload = { projectId: state.project.id, ratio, prevUrl };
+        setExportLoading(true, `Đang xuất ${ratio}…`);
         try {
           await api(`${projectPath(state.project.id)}/render`, {
             method: 'POST',
@@ -2151,15 +2167,21 @@ if (window.CineUI) {
           if (typeof pollProject === 'function') pollProject(state.project.id);
         } catch (err) {
           pendingDownload = null;
+          setExportLoading(false);
           toast(err.message || 'Không thể xuất video.', 'error');
         }
       });
     }
 
-    // Watch for render completion and auto-download the MP4 directly to the user's Mac
+    // Watch for render progress/completion and auto-download the MP4 directly to the user's Mac
     setInterval(() => {
       if (!pendingDownload || !state.project || state.project.id !== pendingDownload.projectId) return;
-      if (busyStatuses.has(state.project.status)) return;
+      if (busyStatuses.has(state.project.status)) {
+        const pct = Math.round(state.project.progress_percent || 0);
+        setExportLoading(true, pct > 0 ? `Đang xuất ${pct}%…` : `Đang xuất ${pendingDownload.ratio}…`);
+        return;
+      }
+      setExportLoading(false);
       const outUrl = state.project.outputs?.[pendingDownload.ratio];
       if (outUrl && outUrl !== pendingDownload.prevUrl) {
         const slug = (state.project.title || state.project.id).replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 48);
@@ -2170,6 +2192,6 @@ if (window.CineUI) {
       } else if (state.project.status === 'error') {
         pendingDownload = null;
       }
-    }, 1500);
+    }, 1200);
   });
 })();
