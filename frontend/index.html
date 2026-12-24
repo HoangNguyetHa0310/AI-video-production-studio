@@ -206,6 +206,7 @@
 
               <label class="field" for="styleSelect">Phong cách minh họa 2D
                 <select id="styleSelect" name="style">
+                  <option value="bouzuu_comic_2d" selected>Hoạt hình 2D Comic kể chuyện (Kiểu Bouzuu)</option>
                   <option value="dark_historical_2d">2D điện ảnh tương phản cao</option>
                   <option value="kurzgesagt_vector">2D vector hiện đại</option>
                   <option value="noir_thriller_2d">2D trinh thám noir</option>
@@ -217,12 +218,19 @@
               <div class="field provider-picker" role="radiogroup" aria-label="Chế độ tạo hình">
                 <span class="field-label">Chế độ tạo hình</span>
                 <div class="provider-cards">
-                  <button type="button" class="provider-card is-active" data-provider-card="line_art" aria-pressed="true">
+                  <button type="button" class="provider-card is-active" data-provider-card="pollinations" aria-pressed="true">
                     <div class="provider-card-head">
-                      <strong>Hoạt hình nét vẽ 2D</strong>
+                      <strong>Hoạt hình 2D Comic (Kiểu Bouzuu)</strong>
                       <span class="provider-badge is-recommended">Khuyên dùng · Miễn phí</span>
                     </div>
-                    <small>Tự dựng stickman, chữ nhấn, mốc thời gian &amp; biểu đồ theo nhịp lời (kiểu video-mau2).</small>
+                    <small>Tự sinh tranh hoạt hình 2D riêng cho từng cảnh (viền đen dày, bối cảnh chi tiết, không lặp cảnh).</small>
+                  </button>
+                  <button type="button" class="provider-card" data-provider-card="line_art" aria-pressed="false">
+                    <div class="provider-card-head">
+                      <strong>Hoạt hình nét vẽ tối giản (Kiểu video-mau2)</strong>
+                      <span class="provider-badge">Miễn phí · Siêu nhanh</span>
+                    </div>
+                    <small>Stickman, chữ nhấn, mốc thời gian &amp; biểu đồ trên nền đen bằng code Remotion.</small>
                   </button>
                   <button type="button" class="provider-card" data-provider-card="archive" aria-pressed="false">
                     <div class="provider-card-head">
@@ -233,16 +241,17 @@
                   </button>
                   <button type="button" class="provider-card" data-provider-card="auto" aria-pressed="false">
                     <div class="provider-card-head">
-                      <strong>Sinh ảnh AI</strong>
+                      <strong>Sinh ảnh AI nâng cao</strong>
                       <span class="provider-badge is-paid">Có thể tính phí</span>
                     </div>
-                    <small>Gọi AI vẽ tranh minh họa 2D riêng cho từng cảnh (cần hạn mức API tạo ảnh).</small>
+                    <small>Ưu tiên Gemini / OpenAI / fal rồi tự dự phòng sang Pollinations Flux miễn phí.</small>
                   </button>
                 </div>
                 <details class="provider-advanced">
                   <summary>Tùy chọn kỹ thuật lẻ (Gemini / OpenAI / MFLUX / Ảnh máy)</summary>
                   <select id="providerSelect" name="provider" aria-label="Tùy chọn kỹ thuật chế độ tạo hình">
-                    <option value="line_art" selected>Hoạt hình nét vẽ 2D · Tự động</option>
+                    <option value="pollinations" selected>Hoạt hình 2D Comic · Pollinations Flux miễn phí</option>
+                    <option value="line_art">Hoạt hình nét vẽ 2D · Tự động</option>
                     <option value="library">Kho ảnh trên máy · Không tìm mạng</option>
                     <option value="archive">Kho máy + Openverse · Miễn phí</option>
                     <option value="auto">Sinh ảnh AI tự động · Có thể tính phí</option>

@@ -437,10 +437,42 @@ def _resolve_provider_order(visual_provider: str) -> list[str]:
         return []
     if visual_provider in ("mflux", "openai", "gemini"):
         return [visual_provider]
+    if visual_provider == "pollinations":
+        return ["pollinations"]
     if visual_provider in ("archive", "library", "line_art"):
         return []
-    # "auto" or "ai_image": cloud APIs first, then local 0 USD mflux MLX if installed.
-    return ["gemini", "openai", "fal", "mflux"]
+    # "auto" or "ai_image": cloud APIs first, then local 0 USD mflux MLX, then free Pollinations Flux.
+    return ["gemini", "openai", "fal", "mflux", "pollinations"]
+
+
+async def _try_pollinations_flux(
+    art_prompt: str,
+    width: int,
+    height: int,
+    seed: int = 42,
+) -> bytes | None:
+    """Free, keyless 2D illustration generation via Pollinations.ai Flux."""
+    import urllib.parse
+
+    gen_w = 576 if height > width else 1024
+    gen_h = 1024 if height > width else 576
+    encoded = urllib.parse.quote(art_prompt[:380], safe="")
+    url = f"https://image.pollinations.ai/prompt/{encoded}?width={gen_w}&height={gen_h}&model=flux&nologo=true&seed={seed}"
+    for attempt in range(3):
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=15), follow_redirects=True) as client:
+                resp = await client.get(url)
+                ctype = (resp.headers.get("content-type") or "").lower()
+                if resp.status_code == 200 and ctype.startswith("image/") and len(resp.content) > 5000:
+                    return resp.content
+                if resp.status_code in (429, 502, 503, 504) and attempt < 2:
+                    await asyncio.sleep(2.5 * (attempt + 1))
+                    continue
+        except httpx.HTTPError:
+            if attempt < 2:
+                await asyncio.sleep(2.0 * (attempt + 1))
+                continue
+    return None
 
 
 async def generate_visual_for_shot(
@@ -511,6 +543,16 @@ async def generate_visual_for_shot(
                 failed_notes.append("fal.ai")
             except Exception as exc:
                 failed_notes.append(f"fal.ai ({exc.__class__.__name__})")
+
+        elif provider == "pollinations":
+            try:
+                seed = abs(hash((shot.shot_id, variation_nonce, raw_prompt[:40]))) % 999999 + 1
+                img_bytes = await _try_pollinations_flux(art_prompt, width, height, seed=seed)
+                if img_bytes:
+                    return _save_and_upscale_image(img_bytes, out_png, width, height), "pollinations_flux", _fallback_warning(failed_notes)
+                failed_notes.append("Pollinations Flux")
+            except Exception as exc:
+                failed_notes.append(f"Pollinations Flux ({exc.__class__.__name__})")
 
         elif provider == "mflux" and _is_mflux_available():
             if not _mflux_health()["weights_detected"]:

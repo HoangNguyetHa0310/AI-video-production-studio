@@ -260,7 +260,7 @@ class Project(BaseModel):
     qa_events: list[dict] = Field(default_factory=list)
     target_duration_sec: Optional[int] = None
     thumbnail_url: Optional[str] = None
-    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d", "mflux", "library", "archive", "line_art"] = "auto"
+    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d", "mflux", "library", "archive", "line_art", "pollinations"] = "auto"
     subtitles_enabled: bool = True
     status: Literal[
         "created",
@@ -298,7 +298,7 @@ class CreateProjectRequest(BaseModel):
     visual_style: str = "dark_historical_2d"
     style_preset_id: str = ""
     target_duration_sec: Optional[int] = Field(default=None, ge=30, le=1800)
-    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d", "mflux", "library", "archive", "line_art"] = "line_art"
+    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d", "mflux", "library", "archive", "line_art", "pollinations"] = "line_art"
     subtitles_enabled: bool = True
     auto_run_full_pipeline: bool = True
 

@@ -16,6 +16,13 @@ from backend.services.storyboard_table import SEO, TEXT, array, direct_table, ob
 
 
 STYLE_BIBLE = {
+    "bouzuu_comic_2d": (
+        "2D indie storytelling comic animation style (Bouzuu Gấu Review aesthetic), "
+        "expressive round-head cartoon characters with pale white faces, simple dark hair, "
+        "bold clean black ink outlines, flat muted clothing colors (slate blue, olive brown, charcoal), "
+        "detailed hand-drawn 2D background in desaturated dark teal-grey and moody shadow tones, "
+        "strong dark vignette framing, cinematic comic storyboard shot, zero text, zero speech bubbles, zero watermarks"
+    ),
     "dark_historical_2d": (
         "Cinematic 2D animated documentary illustration in the signature style of Fern, "
         "Imperial, and dark graphic novels. Dramatic chiaroscuro lighting, rich deep shadows, "
