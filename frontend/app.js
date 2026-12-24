@@ -1963,7 +1963,20 @@ if (window.CineUI) {
         setText('currentViewLabel', 'Tạo video');
         const sel = document.getElementById('styleGallerySelect');
         if (sel) {
-          sel.value = `preset:${pid}`;
+          const builtinMap = {
+            bouzuu_comic_2d: 'bouzuu_comic',
+            dark_documentary_2d: 'line_art',
+            star_trail_race: 'star_trail_race',
+          };
+          let targetVal = builtinMap[pid] || `preset:${pid}`;
+          if (![...sel.options].some((o) => o.value === targetVal)) {
+            const grp = document.getElementById('customStyleGroup') || sel;
+            const opt = document.createElement('option');
+            opt.value = targetVal;
+            opt.textContent = useBtn.closest('.style-studio-card')?.querySelector('.style-card-title')?.textContent?.trim() || pid;
+            grp.appendChild(opt);
+          }
+          sel.value = targetVal;
           sel.dispatchEvent(new Event('change', { bubbles: true }));
         }
         return;
