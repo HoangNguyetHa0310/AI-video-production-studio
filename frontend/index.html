@@ -374,9 +374,25 @@
             <button id="generateThumbBtn" type="button" class="button button-soft"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg> Tạo ảnh bìa</button>
             <details id="exportMenu">
               <summary class="button button-primary"><svg class="icon"><use href="#i-upload"/></svg> Xuất video <svg class="icon"><use href="#i-chevron"/></svg></summary>
-              <div class="format-list">
-                <button id="render16x9Btn" type="button" class="button button-plain"><svg class="icon"><use href="#i-landscape"/></svg> Xuất ngang 16:9</button>
-                <button id="render9x16Btn" type="button" class="button button-plain"><svg class="icon"><use href="#i-portrait"/></svg> Xuất dọc 9:16</button>
+              <div class="format-list export-panel">
+                <div class="export-option-group">
+                  <span class="export-label">Khổ khung hình</span>
+                  <div class="export-ratio-pills">
+                    <label><input type="radio" name="exportRatio" value="16:9" checked><span>16:9 Ngang</span></label>
+                    <label><input type="radio" name="exportRatio" value="9:16"><span>9:16 Dọc</span></label>
+                  </div>
+                </div>
+                <div class="export-option-group">
+                  <span class="export-label">Chất lượng</span>
+                  <div class="export-ratio-pills">
+                    <label><input type="radio" name="exportQuality" value="1080p" checked><span>1080p Full HD</span></label>
+                    <label><input type="radio" name="exportQuality" value="720p"><span>720p HD</span></label>
+                  </div>
+                </div>
+                <label class="check-row export-subs-row"><input type="checkbox" id="exportSubtitlesCheck" checked><span>Kèm phụ đề trên video</span></label>
+                <button id="startExportDownloadBtn" type="button" class="button button-primary export-go-btn">Xuất &amp; Tải về máy (.mp4)</button>
+                <button id="render16x9Btn" type="button" class="button button-plain" hidden><svg class="icon"><use href="#i-landscape"/></svg> Xuất ngang 16:9</button>
+                <button id="render9x16Btn" type="button" class="button button-plain" hidden><svg class="icon"><use href="#i-portrait"/></svg> Xuất dọc 9:16</button>
                 <p class="shot-meta" id="exportHint" hidden></p>
               </div>
             </details>

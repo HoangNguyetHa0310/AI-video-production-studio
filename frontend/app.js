@@ -2111,3 +2111,65 @@ if (window.CineUI) {
     enhanceSelect(document.getElementById('styleExistingVideoSelect'));
   });
 })();
+
+// Enhanced Export Dialog + Automatic MP4 Download on completion (v15.3)
+(() => {
+  let pendingDownload = null;
+
+  function triggerDownload(url, filename) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const goBtn = document.getElementById('startExportDownloadBtn');
+    const menu = document.getElementById('exportMenu');
+    if (menu) {
+      menu.addEventListener('click', (e) => {
+        if (e.target.closest('.export-panel')) e.stopPropagation();
+      });
+    }
+    if (goBtn) {
+      goBtn.addEventListener('click', async () => {
+        if (!state.project?.id) return;
+        const ratio = document.querySelector('input[name="exportRatio"]:checked')?.value || '16:9';
+        const subs = document.getElementById('exportSubtitlesCheck')?.checked ?? true;
+        if (menu) menu.open = false;
+        state.previewRatio = ratio;
+        const prevUrl = state.project.outputs?.[ratio] || '';
+        pendingDownload = { projectId: state.project.id, ratio, prevUrl };
+        try {
+          await api(`${projectPath(state.project.id)}/render`, {
+            method: 'POST',
+            body: { aspect_ratio: ratio, subtitles_enabled: subs },
+          });
+          toast(`Đang xuất video ${ratio}... Xong sẽ tự động tải về máy.`);
+          if (typeof pollProject === 'function') pollProject(state.project.id);
+        } catch (err) {
+          pendingDownload = null;
+          toast(err.message || 'Không thể xuất video.', 'error');
+        }
+      });
+    }
+
+    // Watch for render completion and auto-download the MP4 directly to the user's Mac
+    setInterval(() => {
+      if (!pendingDownload || !state.project || state.project.id !== pendingDownload.projectId) return;
+      if (busyStatuses.has(state.project.status)) return;
+      const outUrl = state.project.outputs?.[pendingDownload.ratio];
+      if (outUrl && outUrl !== pendingDownload.prevUrl) {
+        const slug = (state.project.title || state.project.id).replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 48);
+        const filename = `${slug}_${pendingDownload.ratio.replace(':', 'x')}.mp4`;
+        pendingDownload = null;
+        toast(`Đã xuất xong! Đang tự động tải ${filename} về máy...`);
+        triggerDownload(outUrl, filename);
+      } else if (state.project.status === 'error') {
+        pendingDownload = null;
+      }
+    }, 1500);
+  });
+})();
