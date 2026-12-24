@@ -1684,6 +1684,7 @@ if (window.CineUI) {
   }
 
   document.addEventListener('DOMContentLoaded', () => {
+    window.addEventListener('cineboard:styles-changed', renderStyleStudioCards);
     const tabs = document.getElementById('styleGalleryTabs');
     if (!tabs) return;
     tabs.addEventListener('click', (e) => {
@@ -1778,6 +1779,7 @@ if (window.CineUI) {
   }
 
   document.addEventListener('DOMContentLoaded', () => {
+    window.addEventListener('cineboard:styles-changed', renderStyleStudioCards);
     const sel = document.getElementById('styleGallerySelect');
     const openBtn = document.getElementById('openStyleExtractorBtn');
     const cancelBtn = document.getElementById('cancelExtractStyleBtn');
@@ -1829,6 +1831,7 @@ if (window.CineUI) {
           if (nameInput) nameInput.value = '';
           if (box) box.hidden = true;
           await syncCustomStyles(`preset:${created.id}`);
+          window.dispatchEvent(new CustomEvent('cineboard:styles-changed'));
         } catch (err) {
           toast(err.message || 'Không thể phân tích video mẫu.', 'error');
         } finally {
@@ -1869,13 +1872,15 @@ if (window.CineUI) {
     if (!listEl) return;
     try {
       const data = await api('/api/style-presets');
-      const builtins = new Set(['dark_documentary_2d', 'star_trail_race', 'tech_explainer_ui', 'clean_explainer_ui', 'bouzuu_comic_2d']);
-      const items = (data.presets || []).filter((p) => !builtins.has(p.id));
+      const items = (data.presets || []);
       if (!items.length) {
-        listEl.innerHTML = '<p class="library-empty">Chưa có style tự học nào. Hãy tải video mẫu ở cột bên trái để phân tích.</p>';
+        listEl.innerHTML = '<p class="library-empty">Chưa có style nào. Hãy tải video mẫu ở cột bên trái để phân tích.</p>';
         return;
       }
-      listEl.innerHTML = items.map((p) => `
+      const builtinIds = new Set(['dark_documentary_2d', 'star_trail_race', 'tech_explainer_ui', 'clean_explainer_ui', 'bouzuu_comic_2d']);
+      listEl.innerHTML = items.map((p) => {
+        const isBuiltin = builtinIds.has(p.id);
+        return `
         <div class="style-studio-card">
           <div class="style-studio-thumb" style="background:${escapeHtml(p.bg_color || '#14191f')}">
             <img src="/api/style-presets/${encodeURIComponent(p.id)}/preview?v=${Date.now()}" alt="${escapeHtml(p.name)}" onerror="this.outerHTML='<div style=\\'height:100%;display:flex;align-items:center;justify-content:center;padding:12px;text-align:center;color:#e2e8f0;font-weight:700;font-size:13px;border-bottom:3px solid ${escapeHtml(p.accent_color || '#8b5cf6')}\\'>${escapeHtml(p.name.slice(0, 36))}</div>'">
@@ -1883,20 +1888,22 @@ if (window.CineUI) {
           <div class="style-studio-body">
             <div class="style-title-row">
               <strong class="style-card-title" data-style-title="${escapeHtml(p.id)}">${escapeHtml(p.name)}</strong>
-              <button type="button" class="inline-edit-icon" data-rename-style="${escapeHtml(p.id)}" data-style-name="${escapeHtml(p.name)}" title="Đổi tên Style" aria-label="Đổi tên Style">${icon('edit')}</button>
+              ${isBuiltin ? '' : `<button type="button" class="inline-edit-icon" data-rename-style="${escapeHtml(p.id)}" data-style-name="${escapeHtml(p.name)}" title="Đổi tên Style" aria-label="Đổi tên Style">${icon('edit')}</button>`}
             </div>
-            <small>${escapeHtml(p.source_video || 'Video mẫu')} · ${escapeHtml(p.visual_mode || '2D')}</small>
+            <small>${escapeHtml(p.source_video || (isBuiltin ? 'Style có sẵn' : 'Video mẫu'))} · ${escapeHtml(p.visual_mode || '2D')}</small>
             <div class="button-row">
               <button type="button" class="button button-tiny button-primary" data-use-style="${escapeHtml(p.id)}">Dùng Style này</button>
-              <button type="button" class="button button-tiny button-danger-soft" data-del-style="${escapeHtml(p.id)}">Xóa</button>
+              ${isBuiltin ? '' : `<button type="button" class="button button-tiny button-danger-soft" data-del-style="${escapeHtml(p.id)}">Xóa</button>`}
             </div>
           </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
     } catch (_) {}
   }
 
   document.addEventListener('DOMContentLoaded', () => {
+    window.addEventListener('cineboard:styles-changed', renderStyleStudioCards);
     document.getElementById('openStyleStudioBtn')?.addEventListener('click', () => {
       showStyleStudio(true);
     });
