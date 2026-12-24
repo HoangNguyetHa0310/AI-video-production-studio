@@ -901,3 +901,4 @@ dialog fieldset { min-width:0; margin-top:14px; }
   color: var(--text-muted, #94a3b8);
   border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
+#lineExample { display: none !important; }
