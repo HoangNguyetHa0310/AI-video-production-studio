@@ -1694,3 +1694,149 @@ if (window.CineUI) {
     applyStyleChoice('bouzuu_comic');
   });
 })();
+
+// Scalable Style Selector + Learn Style from Template Video (v15.1)
+(() => {
+  const BUILTIN_STYLES = {
+    bouzuu_comic: {
+      caption: 'Hoạt hình 2D Comic kiểu Bouzuu · Nhân vật đầu tròn viền đen dày, nền xám trầm, phụ đề hộp trắng (0 USD).',
+      provider: 'bouzuu_comic',
+      visualStyle: 'bouzuu_comic_2d',
+      presetId: 'dark_documentary_2d',
+    },
+    line_art: {
+      caption: 'Hoạt hình nét vẽ 2D tối giản · Nhân vật Stickman nét trắng trên nền tối, chữ nhấn & biểu đồ (0 USD).',
+      provider: 'line_art',
+      visualStyle: 'dark_historical_2d',
+      presetId: 'dark_documentary_2d',
+      html: `<img src="/static/line-art-preview.jpg" alt="Mẫu Hoạt hình nét vẽ 2D tối giản">`,
+    },
+    star_trail_race: {
+      caption: 'Đua dữ liệu Star Trail · Vệt sáng đua thứ hạng theo thời gian, HUD NO.1 & hiệu ứng vượt ngôi (0 USD).',
+      provider: 'line_art',
+      visualStyle: 'dark_historical_2d',
+      presetId: 'star_trail_race',
+    },
+  };
+
+  let customPresets = [];
+
+  async function syncCustomStyles(selectId = '') {
+    try {
+      const data = await api('/api/style-presets');
+      const builtins = new Set(['dark_documentary_2d', 'star_trail_race', 'tech_explainer_ui', 'bouzuu_comic_2d']);
+      customPresets = (data.presets || []).filter((p) => !builtins.has(p.id));
+      const group = document.getElementById('customStyleGroup');
+      if (group) {
+        group.innerHTML = customPresets.length
+          ? customPresets.map((p) => `<option value="preset:${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('')
+          : '<option value="" disabled>(Chưa có style tự học nào)</option>';
+      }
+      const vidSel = document.getElementById('styleExistingVideoSelect');
+      if (vidSel) {
+        const vids = data.template_videos || [];
+        vidSel.innerHTML = '<option value="">-- Hoặc tải video mới bên dưới --</option>' +
+          vids.map((v) => `<option value="${escapeHtml(v.filename)}">${escapeHtml(v.filename)} (${v.size_mb} MB)</option>`).join('');
+      }
+      const sel = document.getElementById('styleGallerySelect');
+      if (selectId && sel) {
+        sel.value = selectId;
+        renderSelectedStyle(selectId);
+      }
+    } catch (_) {}
+  }
+
+  function renderSelectedStyle(val) {
+    const visual = document.getElementById('stylePreviewVisual');
+    const caption = document.getElementById('stylePreviewCaption');
+    if (val && val.startsWith('preset:')) {
+      const pid = val.slice(7);
+      const preset = customPresets.find((p) => p.id === pid);
+      if (preset) {
+        const imgUrl = `/api/style-presets/${encodeURIComponent(pid)}/preview`;
+        if (visual) {
+          visual.innerHTML = `<img src="${imgUrl}" alt="${escapeHtml(preset.name)}" onerror="this.outerHTML='<div style=\\'padding:24px;text-align:center;color:#94a3b8\\'><strong>${escapeHtml(preset.name)}</strong><br><small>Màu nền ${escapeHtml(preset.bg_color || '#111')} · Nhấn ${escapeHtml(preset.accent_color || '#8b5cf6')}</small></div>'">`;
+        }
+        if (caption) {
+          caption.textContent = `${preset.name} · Học từ ${preset.source_video || 'video mẫu'} (${preset.visual_mode || '2D'}, cắt ${preset.min_cut_sec}–${preset.max_cut_sec}s).`;
+        }
+        if (typeof state !== 'undefined') state.selectedPresetId = preset.id;
+        return;
+      }
+    }
+    const cfg = BUILTIN_STYLES[val] || BUILTIN_STYLES.bouzuu_comic;
+    const provSel = document.getElementById('providerSelect');
+    if (provSel && provSel.value !== cfg.provider) {
+      provSel.value = cfg.provider;
+      provSel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    const styleSel = document.getElementById('styleSelect');
+    if (styleSel && cfg.visualStyle) styleSel.value = cfg.visualStyle;
+    if (typeof state !== 'undefined' && cfg.presetId) state.selectedPresetId = cfg.presetId;
+    if (val === 'line_art' && visual) visual.innerHTML = cfg.html;
+    if (caption) caption.textContent = cfg.caption;
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const sel = document.getElementById('styleGallerySelect');
+    const openBtn = document.getElementById('openStyleExtractorBtn');
+    const cancelBtn = document.getElementById('cancelExtractStyleBtn');
+    const box = document.getElementById('styleExtractorBox');
+    const runBtn = document.getElementById('runExtractStyleBtn');
+
+    if (sel) {
+      sel.addEventListener('change', () => renderSelectedStyle(sel.value));
+    }
+    if (openBtn && box) {
+      openBtn.addEventListener('click', () => {
+        box.hidden = !box.hidden;
+        if (!box.hidden) syncCustomStyles();
+      });
+    }
+    if (cancelBtn && box) {
+      cancelBtn.addEventListener('click', () => { box.hidden = true; });
+    }
+    if (runBtn) {
+      runBtn.addEventListener('click', async () => {
+        const existingVid = document.getElementById('styleExistingVideoSelect')?.value || '';
+        const fileInput = document.getElementById('styleVideoFileInput');
+        const file = fileInput?.files?.[0];
+        const customName = (document.getElementById('styleCustomNameInput')?.value || '').trim();
+        if (!existingVid && !file) {
+          toast('Hãy chọn 1 video mẫu hoặc tải tệp .mp4 lên.', 'error');
+          return;
+        }
+        const prevText = runBtn.textContent;
+        runBtn.disabled = true;
+        runBtn.textContent = 'Đang phân tích…';
+        try {
+          let filename = existingVid;
+          if (file) {
+            const fd = new FormData();
+            fd.append('file', file);
+            const up = await fetch('/api/templates/upload', { method: 'POST', body: fd });
+            const upData = await up.json();
+            if (!up.ok) throw new Error(upData.detail || 'Tải video thất bại.');
+            filename = upData.filename;
+          }
+          const created = await api('/api/style-presets/extract', {
+            method: 'POST',
+            body: { filename, name: customName },
+          });
+          toast(`Đã học xong Style "${created.name}".`);
+          if (fileInput) fileInput.value = '';
+          const nameInput = document.getElementById('styleCustomNameInput');
+          if (nameInput) nameInput.value = '';
+          if (box) box.hidden = true;
+          await syncCustomStyles(`preset:${created.id}`);
+        } catch (err) {
+          toast(err.message || 'Không thể phân tích video mẫu.', 'error');
+        } finally {
+          runBtn.disabled = false;
+          runBtn.textContent = prevText;
+        }
+      });
+    }
+    syncCustomStyles();
+  });
+})();

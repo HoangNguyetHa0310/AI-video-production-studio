@@ -658,9 +658,32 @@ async def api_extract_style_preset(payload: dict) -> dict:
     try:
         preset = await asyncio.to_thread(extract_style_preset_from_video, video_path, name)
         saved = save_style_preset(preset)
-        return saved.model_dump()
+        # Extract a clean preview frame from the template video for the Style Gallery.
+        preview_jpg = STYLE_PRESETS_DIR / f"{saved.id}.jpg"
+        try:
+            subprocess.run(
+                [FFMPEG_BIN, "-y", "-ss", "5", "-i", str(video_path), "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "3", str(preview_jpg)],
+                capture_output=True,
+                timeout=15,
+            )
+        except Exception:
+            pass
+        data = saved.model_dump()
+        if preview_jpg.is_file():
+            data["preview_url"] = f"/api/style-presets/{saved.id}/preview?v={preview_jpg.stat().st_mtime_ns}"
+        return data
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.get("/api/style-presets/{preset_id}/preview")
+async def api_style_preset_preview(preset_id: str):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{2,80}", preset_id):
+        raise HTTPException(status_code=400, detail="Mã preset không hợp lệ.")
+    preview_jpg = STYLE_PRESETS_DIR / f"{preset_id}.jpg"
+    if not preview_jpg.is_file():
+        raise HTTPException(status_code=404, detail="Chưa có ảnh xem trước cho Style này.")
+    return FileResponse(preview_jpg, media_type="image/jpeg")
 
 
 @app.post("/api/style-presets")
