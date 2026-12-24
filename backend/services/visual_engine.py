@@ -459,7 +459,13 @@ async def _try_pollinations_flux(
 
     gen_w = 576 if height > width else 1024
     gen_h = 1024 if height > width else 576
-    encoded = urllib.parse.quote(art_prompt[:380], safe="")
+    # Put concise style prefix FIRST so URL length limit never truncates the 2D comic style.
+    style_prefix = ""
+    if "bouzuu" in art_prompt.lower() or "round-head" in art_prompt.lower():
+        style_prefix = "2D flat cartoon comic illustration, simple white round-head stickman characters, thick black ink outlines, muted dark 2D background, no text: "
+    scene_part = art_prompt.split("2D indie storytelling")[0].strip()
+    compact_prompt = (style_prefix + scene_part)[:380]
+    encoded = urllib.parse.quote(compact_prompt, safe="")
     url = f"https://image.pollinations.ai/prompt/{encoded}?width={gen_w}&height={gen_h}&model=flux&nologo=true&seed={seed}"
     backoffs = (3.0, 6.0, 10.0, 15.0)
     async with _POLLINATIONS_LOCK:
@@ -469,8 +475,14 @@ async def _try_pollinations_flux(
                     resp = await client.get(url)
                     ctype = (resp.headers.get("content-type") or "").lower()
                     if resp.status_code == 200 and ctype.startswith("image/") and len(resp.content) > 5000:
+                        # Crop bottom 6% to strip any bottom-right watermark cleanly.
+                        img = Image.open(BytesIO(resp.content)).convert("RGB")
+                        iw, ih = img.size
+                        cropped = img.crop((0, 0, iw, int(ih * 0.94)))
+                        buf = BytesIO()
+                        cropped.save(buf, format="PNG")
                         await asyncio.sleep(1.5)
-                        return resp.content
+                        return buf.getvalue()
                     if attempt < len(backoffs):
                         await asyncio.sleep(backoffs[attempt])
                         continue
