@@ -913,6 +913,18 @@ async def step2_generate_assets(project_id: str) -> Project:
             save_project(project)
         if not any(s.status == "error" for _, s in active) or voice:
             await asyncio.gather(*(process(i, s, voice) for i, s in active))
+        # Auto-retry transient image/network failures (up to 3 rounds) so the user never has to click Retry manually.
+        for retry_round in range(1, 4):
+            failed_pairs = [(i, s) for i, s in active if s.status == "error"]
+            if not failed_pairs:
+                break
+            project.progress_message = f"Tự động thử lại {len(failed_pairs)} cảnh còn thiếu (lượt {retry_round}/3)..."
+            save_project(project)
+            await asyncio.sleep(8)
+            for _, s in failed_pairs:
+                s.status = "generating"
+                s.error_message = None
+            await asyncio.gather(*(process(i, s, voice) for i, s in failed_pairs))
         failures = [s for _, s in active if s.status == "error"]
         if failures:
             project.status = "error"
