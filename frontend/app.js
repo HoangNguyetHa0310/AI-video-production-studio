@@ -1988,3 +1988,82 @@ if (window.CineUI) {
     });
   });
 })();
+
+// Custom Dark Studio Select enhancer (replaces native macOS popup)
+(() => {
+  function enhanceSelect(selectEl) {
+    if (!selectEl || selectEl.dataset.cselEnhanced) return;
+    selectEl.dataset.cselEnhanced = '1';
+    const wrap = document.createElement('div');
+    wrap.className = 'csel-wrap';
+    selectEl.parentNode.insertBefore(wrap, selectEl);
+    wrap.appendChild(selectEl);
+    selectEl.hidden = true;
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'csel-trigger';
+    trigger.innerHTML = `<span class="csel-label"></span><svg class="csel-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
+    const menu = document.createElement('div');
+    menu.className = 'csel-menu';
+    menu.hidden = true;
+    wrap.append(trigger, menu);
+
+    const sync = () => {
+      const selectedOpt = selectEl.options[selectEl.selectedIndex];
+      trigger.querySelector('.csel-label').textContent = selectedOpt ? selectedOpt.textContent : '';
+      menu.innerHTML = '';
+      for (const child of selectEl.children) {
+        if (child.tagName === 'OPTGROUP') {
+          const gl = document.createElement('div');
+          gl.className = 'csel-group-label';
+          gl.textContent = child.label;
+          menu.appendChild(gl);
+          for (const opt of child.children) addOpt(opt);
+        } else if (child.tagName === 'OPTION') {
+          addOpt(child);
+        }
+      }
+    };
+    const addOpt = (opt) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'csel-opt' + (opt.value === selectEl.value && !opt.disabled ? ' is-selected' : '');
+      btn.disabled = opt.disabled;
+      btn.textContent = opt.textContent;
+      btn.addEventListener('click', () => {
+        if (opt.disabled) return;
+        selectEl.value = opt.value;
+        selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+        close();
+        sync();
+      });
+      menu.appendChild(btn);
+    };
+    const close = () => { menu.hidden = true; wrap.classList.remove('is-open'); };
+    trigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = menu.hidden;
+      document.querySelectorAll('.csel-wrap.is-open').forEach((w) => {
+        w.classList.remove('is-open');
+        const m = w.querySelector('.csel-menu');
+        if (m) m.hidden = true;
+      });
+      if (willOpen) {
+        sync();
+        menu.hidden = false;
+        wrap.classList.add('is-open');
+      }
+    });
+    document.addEventListener('click', (e) => { if (!wrap.contains(e.target)) close(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    selectEl.addEventListener('change', sync);
+    new MutationObserver(sync).observe(selectEl, { childList: true, subtree: true });
+    sync();
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    enhanceSelect(document.getElementById('styleGallerySelect'));
+    enhanceSelect(document.getElementById('styleExistingVideoSelect'));
+  });
+})();
