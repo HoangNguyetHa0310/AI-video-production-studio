@@ -49,8 +49,12 @@
       <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg> Tạo video mới
     </a>
 
+    <button id="openStyleStudioBtn" type="button" class="button button-soft nav-style-studio-btn">
+      <svg class="icon" aria-hidden="true"><use href="#i-image"/></svg> Kho Style &amp; Video mẫu
+    </button>
+
     <button class="button icon-button button-plain" id="closeSidebar" aria-label="Đóng thanh bên"><svg class="icon"><use href="#i-close"/></svg></button>
-    <section class="sidebar-section" aria-labelledby="templateLibraryTitle">
+    <section class="sidebar-section" aria-labelledby="templateLibraryTitle" hidden>
       <div class="sidebar-section-head">
         <h2 id="templateLibraryTitle"><button id="toggleTemplates" aria-expanded="false" aria-controls="templateVideoList"><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg> Video mẫu <span id="templateVideoCount" class="count">0</span></button></h2>
         <div class="sidebar-head-actions">
@@ -175,25 +179,7 @@
             <div class="panel-header style-panel-head">
               <div>
                 <h2 id="optionsTitle">Phong cách video (Style)</h2>
-                <p id="lineHint">Chọn style có sẵn hoặc học style mới từ video mẫu.</p>
-              </div>
-              <button id="openStyleExtractorBtn" type="button" class="button button-tiny button-soft">+ Học Style</button>
-            </div>
-            <div id="styleExtractorBox" class="style-extractor-box" hidden>
-              <label class="field" for="styleExistingVideoSelect">Chọn video mẫu đã tải lên
-                <select id="styleExistingVideoSelect">
-                  <option value="">-- Hoặc tải video mới bên dưới --</option>
-                </select>
-              </label>
-              <label class="field" for="styleVideoFileInput">Hoặc tải tệp video mẫu (.mp4)
-                <input id="styleVideoFileInput" type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm">
-              </label>
-              <label class="field" for="styleCustomNameInput">Đặt tên Style (tùy chọn)
-                <input id="styleCustomNameInput" type="text" maxlength="80" placeholder="Để trống sẽ giữ tên theo video mẫu">
-              </label>
-              <div class="button-row">
-                <button id="runExtractStyleBtn" type="button" class="button button-small button-primary">Phân tích &amp; Lưu Style</button>
-                <button id="cancelExtractStyleBtn" type="button" class="button button-small button-plain">Đóng</button>
+                <p id="lineHint">Chọn style có sẵn hoặc style bạn đã học.</p>
               </div>
             </div>
             <div class="style-selector-row">
@@ -327,6 +313,52 @@
             <div id="stylePresetGrid" class="preset-grid" role="radiogroup" aria-label="Danh sách Style Preset"></div>
           </section>
         </details>
+      </section>
+
+      <!-- STYLE & TEMPLATE STUDIO VIEW -->
+      <section id="styleStudioView" aria-labelledby="styleStudioTitle" hidden>
+        <header class="page-head">
+          <p class="eyebrow">CINEBOARD STUDIO</p>
+          <h1 id="styleStudioTitle">Kho Style &amp; Video mẫu</h1>
+          <p>Tải video mẫu lên, đặt tên tùy chọn và phân tích thành Style để dùng lại khi tạo video.</p>
+        </header>
+        <div class="style-studio-grid">
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Học Style mới từ Video mẫu</h2>
+                <p>Chọn video đã tải hoặc tải tệp .mp4 mới để trích xuất phong cách.</p>
+              </div>
+            </div>
+            <div class="style-extractor-form">
+              <label class="field" for="styleExistingVideoSelect">Video mẫu đã có trong máy
+                <select id="styleExistingVideoSelect">
+                  <option value="">-- Hoặc tải video mới bên dưới --</option>
+                </select>
+              </label>
+              <label class="field" for="styleVideoFileInput">Hoặc tải video mẫu mới (.mp4, .mov, .webm)
+                <input id="styleVideoFileInput" type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm">
+              </label>
+              <label class="field" for="styleCustomNameInput">Đặt tên Style (tùy chọn)
+                <input id="styleCustomNameInput" type="text" maxlength="80" placeholder="Để trống sẽ tự đặt theo tên video mẫu">
+              </label>
+              <div class="button-row">
+                <button id="runExtractStyleBtn" type="button" class="button button-primary">Phân tích &amp; Lưu Style</button>
+              </div>
+            </div>
+          </section>
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Style đã học của bạn</h2>
+                <p>Bấm "Dùng Style này" để quay lại màn hình tạo video với phong cách tương ứng.</p>
+              </div>
+            </div>
+            <div id="styleStudioList" class="style-studio-list">
+              <p class="library-empty">Chưa có style tự học nào.</p>
+            </div>
+          </section>
+        </div>
       </section>
 
       <!-- PROJECT STUDIO VIEW -->

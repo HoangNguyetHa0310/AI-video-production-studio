@@ -1840,3 +1840,95 @@ if (window.CineUI) {
     syncCustomStyles();
   });
 })();
+
+// Dedicated Style & Template Studio navbar view (v15.2)
+(() => {
+  function showStyleStudio(show) {
+    const styleView = document.getElementById('styleStudioView');
+    const createView = document.getElementById('createView');
+    const projectView = document.getElementById('projectView');
+    const navBtn = document.getElementById('openStyleStudioBtn');
+    const newBtn = document.getElementById('newProjectBtn');
+    if (!styleView) return;
+    if (show) {
+      if (createView) createView.hidden = true;
+      if (projectView) projectView.hidden = true;
+      styleView.hidden = false;
+      navBtn?.classList.add('is-active');
+      newBtn?.removeAttribute('aria-current');
+      setText('currentViewLabel', 'Kho Style & Video mẫu');
+      renderStyleStudioCards();
+    } else {
+      styleView.hidden = true;
+      navBtn?.classList.remove('is-active');
+    }
+  }
+
+  async function renderStyleStudioCards() {
+    const listEl = document.getElementById('styleStudioList');
+    if (!listEl) return;
+    try {
+      const data = await api('/api/style-presets');
+      const builtins = new Set(['dark_documentary_2d', 'star_trail_race', 'tech_explainer_ui', 'bouzuu_comic_2d']);
+      const items = (data.presets || []).filter((p) => !builtins.has(p.id));
+      if (!items.length) {
+        listEl.innerHTML = '<p class="library-empty">Chưa có style tự học nào. Hãy tải video mẫu ở cột bên trái để phân tích.</p>';
+        return;
+      }
+      listEl.innerHTML = items.map((p) => `
+        <div class="style-studio-card">
+          <div class="style-studio-thumb">
+            <img src="/api/style-presets/${encodeURIComponent(p.id)}/preview" alt="${escapeHtml(p.name)}" onerror="this.style.display='none'">
+          </div>
+          <div class="style-studio-body">
+            <strong>${escapeHtml(p.name)}</strong>
+            <small>${escapeHtml(p.source_video || 'Video mẫu')} · ${escapeHtml(p.visual_mode || '2D')}</small>
+            <div class="button-row">
+              <button type="button" class="button button-tiny button-primary" data-use-style="${escapeHtml(p.id)}">Dùng Style này</button>
+              <button type="button" class="button button-tiny button-danger-soft" data-del-style="${escapeHtml(p.id)}">Xóa</button>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    } catch (_) {}
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('openStyleStudioBtn')?.addEventListener('click', () => {
+      showStyleStudio(true);
+    });
+    document.getElementById('newProjectBtn')?.addEventListener('click', () => {
+      showStyleStudio(false);
+    });
+    window.addEventListener('hashchange', () => {
+      showStyleStudio(false);
+    });
+    document.getElementById('styleStudioList')?.addEventListener('click', async (e) => {
+      const useBtn = e.target.closest('button[data-use-style]');
+      if (useBtn) {
+        const pid = useBtn.dataset.useStyle;
+        showStyleStudio(false);
+        const createView = document.getElementById('createView');
+        if (createView) createView.hidden = false;
+        setText('currentViewLabel', 'Tạo video');
+        const sel = document.getElementById('styleGallerySelect');
+        if (sel) {
+          sel.value = `preset:${pid}`;
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        return;
+      }
+      const delBtn = e.target.closest('button[data-del-style]');
+      if (delBtn) {
+        const pid = delBtn.dataset.delStyle;
+        try {
+          await api(`/api/style-presets/${encodeURIComponent(pid)}`, { method: 'DELETE' });
+          toast('Đã xóa Style.');
+          await renderStyleStudioCards();
+        } catch (err) {
+          toast(err.message || 'Không thể xóa Style.', 'error');
+        }
+      }
+    });
+  });
+})();
