@@ -36,17 +36,30 @@ async def call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 8192,
 
 
 def _extract_gemini_text(data: dict) -> str:
-    # Interactions API format: {"outputs": [{"type": "text", "text": "..."}]}
+    # Interactions API (v1beta/interactions): {"steps": [{"type": "model_output", "content": [{"type": "text", "text": "..."}]}]}
+    steps = data.get("steps")
+    if isinstance(steps, list):
+        texts: list[str] = []
+        for step in steps:
+            if not isinstance(step, dict):
+                continue
+            if step.get("type") == "model_output" and isinstance(step.get("content"), list):
+                for part in step["content"]:
+                    if isinstance(part, dict) and part.get("text"):
+                        texts.append(str(part["text"]))
+        if texts:
+            return "\n".join(texts).strip()
+    # Alternative Interactions API format: {"outputs": [{"type": "text", "text": "..."}]}
     outputs = data.get("outputs")
     if isinstance(outputs, list):
-        texts = [item.get("text", "") for item in outputs if isinstance(item, dict) and item.get("text")]
+        texts = [str(item.get("text", "")) for item in outputs if isinstance(item, dict) and item.get("text")]
         if texts:
             return "\n".join(texts).strip()
     # generateContent format: {"candidates": [{"content": {"parts": [{"text": "..."}]}}]}
     candidates = data.get("candidates")
     if isinstance(candidates, list) and candidates:
         parts = ((candidates[0].get("content") or {}).get("parts") or [])
-        texts = [p.get("text", "") for p in parts if isinstance(p, dict) and p.get("text")]
+        texts = [str(p.get("text", "")) for p in parts if isinstance(p, dict) and p.get("text")]
         if texts:
             return "\n".join(texts).strip()
     return ""
