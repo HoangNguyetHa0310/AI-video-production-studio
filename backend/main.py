@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from backend.config import DOCS_DIR, FRONTEND_DIR, PROJECTS_DIR, VIDEO_TEMPLATE_DIR, get_settings, update_env_settings
+from backend.config import DOCS_DIR, FFMPEG_BIN, FRONTEND_DIR, PROJECTS_DIR, STYLE_PRESETS_DIR, VIDEO_TEMPLATE_DIR, get_settings, update_env_settings
 from backend.services.art_library import import_image, select_art, MAX_BYTES
 from backend.services.hero_video import generate_hero_video
 from backend.models import CreateProjectRequest, HeroVideoRequest, RenderRequest, ReviewShotRequest, StylePreset, UpdateShotRequest
@@ -26,6 +26,7 @@ from backend.services.openverse_client import (
 from backend.services.style_extractor import (
     delete_style_preset,
     extract_style_preset_from_video,
+    get_style_preset,
     list_style_presets,
     list_template_videos,
     save_style_preset,
