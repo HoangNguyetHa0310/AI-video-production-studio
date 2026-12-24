@@ -224,7 +224,7 @@ class Shot(BaseModel):
     visual_warning: str = ""
     word_timestamps: list[WordTimestamp] = Field(default_factory=list)
     status: Literal["draft", "generating", "ready", "error"] = "draft"
-    error_message: str = ""
+    error_message: str | None = ""
     # Human-in-the-loop review state. Locked shots are never regenerated implicitly.
     review_status: Literal["draft", "review", "approved", "locked"] = "draft"
     generation_attempt: int = 0

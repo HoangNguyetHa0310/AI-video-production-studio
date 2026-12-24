@@ -939,7 +939,7 @@ async def step2_generate_assets(project_id: str) -> Project:
             await asyncio.sleep(8)
             for _, s in failed_pairs:
                 s.status = "generating"
-                s.error_message = None
+                s.error_message = ""
             await asyncio.gather(*(process(i, s, voice) for i, s in failed_pairs))
         failures = [s for _, s in active if s.status == "error"]
         if failures:
