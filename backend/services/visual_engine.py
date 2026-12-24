@@ -445,33 +445,39 @@ def _resolve_provider_order(visual_provider: str) -> list[str]:
     return ["gemini", "openai", "fal", "mflux", "pollinations"]
 
 
+_POLLINATIONS_LOCK = asyncio.Semaphore(1)
+
+
 async def _try_pollinations_flux(
     art_prompt: str,
     width: int,
     height: int,
     seed: int = 42,
 ) -> bytes | None:
-    """Free, keyless 2D illustration generation via Pollinations.ai Flux."""
+    """Free, keyless 2D illustration generation via Pollinations.ai Flux (serialized to avoid 429 rate-limits)."""
     import urllib.parse
 
     gen_w = 576 if height > width else 1024
     gen_h = 1024 if height > width else 576
     encoded = urllib.parse.quote(art_prompt[:380], safe="")
     url = f"https://image.pollinations.ai/prompt/{encoded}?width={gen_w}&height={gen_h}&model=flux&nologo=true&seed={seed}"
-    for attempt in range(3):
-        try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=15), follow_redirects=True) as client:
-                resp = await client.get(url)
-                ctype = (resp.headers.get("content-type") or "").lower()
-                if resp.status_code == 200 and ctype.startswith("image/") and len(resp.content) > 5000:
-                    return resp.content
-                if resp.status_code in (429, 502, 503, 504) and attempt < 2:
-                    await asyncio.sleep(2.5 * (attempt + 1))
+    backoffs = (3.0, 6.0, 10.0, 15.0)
+    async with _POLLINATIONS_LOCK:
+        for attempt in range(len(backoffs) + 1):
+            try:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(75, connect=15), follow_redirects=True) as client:
+                    resp = await client.get(url)
+                    ctype = (resp.headers.get("content-type") or "").lower()
+                    if resp.status_code == 200 and ctype.startswith("image/") and len(resp.content) > 5000:
+                        await asyncio.sleep(1.5)
+                        return resp.content
+                    if attempt < len(backoffs):
+                        await asyncio.sleep(backoffs[attempt])
+                        continue
+            except httpx.HTTPError:
+                if attempt < len(backoffs):
+                    await asyncio.sleep(backoffs[attempt])
                     continue
-        except httpx.HTTPError:
-            if attempt < 2:
-                await asyncio.sleep(2.0 * (attempt + 1))
-                continue
     return None
 
 
