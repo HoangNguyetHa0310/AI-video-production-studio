@@ -38,17 +38,20 @@ const Mountains: React.FC<{t:number}> = ({t}) => <>
 export const LineWorld: React.FC<{beat: LineBeat; t: number; id: string}> = ({beat,t,id}) => {
   const {world,subject} = beat;
   const sun = subject === 'sun';
+  const minimal = world === 'minimal';
   const peak = world === 'peak' && !sun;
   const sea = world === 'sea' || world === 'deep';
   const space = world === 'space';
+  const snow = world === 'snow';
+  const mapWorld = world === 'map';
   const light = sun ? '#ffd6af' : sea ? '#a6cdde' : '#ffffff';
   const cx = sun ? 962 : 800;
   const cy = sun ? 287-t*15 : 112;
   return <>
     <defs>
       <radialGradient id={id+'sky'}>
-        <stop stopColor={light} stopOpacity={peak ? .72 : .31}/>
-        <stop offset=".2" stopColor={light} stopOpacity={peak ? .24 : .13}/>
+        <stop stopColor={light} stopOpacity={peak ? .72 : minimal ? .22 : .31}/>
+        <stop offset=".25" stopColor={light} stopOpacity={peak ? .24 : minimal ? .08 : .13}/>
         <stop offset="1" stopColor={light} stopOpacity="0"/>
       </radialGradient>
       <linearGradient id={id+'beam'} x2="0" y2="1">
@@ -56,11 +59,27 @@ export const LineWorld: React.FC<{beat: LineBeat; t: number; id: string}> = ({be
         <stop offset="1" stopColor={light} stopOpacity="0"/>
       </linearGradient>
     </defs>
-    <rect x="-320" y="-500" width="2300" height="2000" fill={sea ? '#081116' : '#060a0b'}/>
+    <rect x="-320" y="-500" width="2300" height="2000" fill={sea ? '#081116' : minimal ? '#050506' : '#060a0b'}/>
     <circle cx={cx} cy={cy} r={peak ? 655 : 890} fill={`url(#${id}sky)`}/>
-    {world !== 'room' && range(space ? 135 : 54).map(i=>
+    {world !== 'room' && range(space ? 135 : minimal ? 24 : 54).map(i=>
       <circle key={i} cx={i*937%1750 + Math.sin(i+t)*5} cy={unit(i)*1110-220 - (sea? 18 : 2)*t}
-        r={i%11===0 ? 3.2 : 1.4} fill={light} opacity={(space ? .51 : .22)+.16*Math.sin(i+3*t)}/>)}
+        r={i%11===0 ? 2.8 : 1.3} fill={light} opacity={(space ? .51 : minimal ? .14 : .22)+.12*Math.sin(i+3*t)}/>)}
+    {snow && <g>
+      {range(72).map(i => {
+        const sx = ((i * 211 + t * (45 + (i % 5) * 14)) % 1900) - 150;
+        const sy = ((i * 173 + t * (90 + (i % 4) * 25)) % 1300) - 250;
+        return <circle key={i} cx={sx} cy={sy} r={1.8 + (i % 3) * 1.1} fill="#eef5f8" opacity={0.35 + (i % 4) * 0.14}/>;
+      })}
+      <path d="M-200 760 Q250 710 680 755 T1750 740 V1250 H-200 Z" fill="#0c1114" stroke="#47565d" strokeWidth="2.5"/>
+    </g>}
+    {mapWorld && <g opacity=".75">
+      {range(12).map(i => <line key={`v${i}`} x1={i*160} y1="-260" x2={i*160} y2="1150" stroke="#243038" strokeWidth="1.5"/>)}
+      {range(9).map(i => <line key={`h${i}`} x1="-100" y1={i*140-200} x2="1700" y2={i*140-200} stroke="#243038" strokeWidth="1.5"/>)}
+      <path d="M360 560 Q560 440 760 465 T1180 390" fill="none" stroke="#3c4f59" strokeWidth="3" strokeDasharray="10 10"/>
+      <path d="M440 530 Q680 430 980 420" fill="none" stroke={ember} strokeWidth="5" strokeLinecap="round"
+        strokeDasharray="620" strokeDashoffset={Math.max(0, 620 - t * 140)}/>
+      <circle cx="980" cy="420" r={8 + 3 * Math.sin(t * 5)} fill={ember} opacity=".85"/>
+    </g>}
     {(peak || sea || sun) && <g transform={move(cx,cy)}>
       {range(19).map(i=><path key={i} transform={`rotate(${i*137+.84*t})`} d={`M0 0 L${1+unit(i)*7} 1120 H-3Z`}
         fill={light} opacity={(i%3 === 0 ? .13 : .048)+.025*Math.sin(t+i)}/>)}

@@ -169,10 +169,20 @@ ShotAtmosphere = Literal[
 
 class LineBeat(BaseModel):
     word_index: int = Field(ge=0)
-    world: Literal["peak", "space", "city", "forest", "sea", "deep", "room"]
-    action: Literal["wonder", "walk", "run", "point", "reach", "celebrate", "sad", "wave", "sit", "swim"]
-    subject: Literal["person", "pair", "ship", "wreck", "shark", "plane", "planet", "rocket", "tree", "sun"]
+    world: Literal["minimal", "peak", "space", "city", "forest", "sea", "deep", "room", "snow", "map"] = "minimal"
+    action: Literal["wonder", "walk", "run", "point", "reach", "celebrate", "sad", "wave", "sit", "swim"] = "point"
+    subject: Literal["person", "pair", "ship", "wreck", "shark", "plane", "planet", "rocket", "tree", "sun"] = "person"
     symbol: str = Field(default="", max_length=60)
+    layout: Literal[
+        "minimal_stage", "title_card", "stat_callout", "comparison", "dialogue", "icon_strip", "timeline"
+    ] = "minimal_stage"
+    headline: str = Field(default="", max_length=120)
+    accent_word: str = Field(default="", max_length=60)
+    stat_value: str = Field(default="", max_length=40)
+    stat_label: str = Field(default="", max_length=80)
+    speech_text: str = Field(default="", max_length=120)
+    emotion: Literal["neutral", "curious", "worried", "happy", "determined"] = "neutral"
+    items: list[str] = Field(default_factory=list, max_length=4)
 
 
 class Shot(BaseModel):

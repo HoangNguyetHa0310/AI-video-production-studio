@@ -93,11 +93,19 @@ export interface SceneContent {
 export interface LineBeat {
   word_index: number;
   at_sec: number;
-  world: 'peak' | 'sea' | 'deep' | 'room' | 'city' | 'forest' | 'space';
+  world: 'minimal' | 'peak' | 'sea' | 'deep' | 'room' | 'city' | 'forest' | 'space' | 'snow' | 'map';
   subject: 'person' | 'pair' | 'ship' | 'wreck' | 'shark' | 'plane' | 'planet' | 'rocket' | 'tree' | 'sun';
   action: 'walk' | 'run' | 'swim' | 'wonder' | 'point' | 'reach' | 'wave' | 'sit' | 'celebrate' | 'sad';
   symbol: string;
   nodes: [string, Record<string, string>][];
+  layout?: 'minimal_stage' | 'title_card' | 'stat_callout' | 'comparison' | 'dialogue' | 'icon_strip' | 'timeline';
+  headline?: string;
+  accent_word?: string;
+  stat_value?: string;
+  stat_label?: string;
+  speech_text?: string;
+  emotion?: 'neutral' | 'curious' | 'worried' | 'happy' | 'determined';
+  items?: string[];
 }
 
 export interface ShotProps {

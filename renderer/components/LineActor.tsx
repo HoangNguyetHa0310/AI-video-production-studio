@@ -8,20 +8,20 @@ export const clamp = (x: number) => Math.min(1, Math.max(0, x));
 export const move = (x: number, y: number) => `translate(${x} ${y})`;
 
 // The origin is the point between the planted feet. Angles are relative to vertical.
-export const Actor: React.FC<{action: LineBeat['action']; t: number}> = ({action, t}) => {
+export const Actor: React.FC<{action: LineBeat['action']; t: number; emotion?: LineBeat['emotion']}> = ({action, t, emotion = 'neutral'}) => {
   const run = action === 'run';
   const stride = run || action === 'walk';
   const swim = action === 'swim';
   const sit = action === 'sit';
-  const sad = action === 'sad';
+  const sad = action === 'sad' || emotion === 'worried';
   const stridePhase = t * (run ? 11 : 6.5);
   const swing = Math.sin(stridePhase);
   const breath = Math.sin(t * 3);
   const lift = 1 - Math.pow(1 - clamp(t * 2.7), 3);
   const dip = sit ? 73 : stride ? -Math.abs(swing) * (run ? 20 : 8) : breath * 3;
-  const lean = (run ? 48 : stride ? 16 : sad ? 22 : 4) + 4 * breath;
+  const lean = (run ? 48 : stride ? 16 : sad ? 18 : 4) + 4 * breath;
   const blink = 1 - .96 * clamp(1 - Math.abs((t + .8) % 3.15 - 1.7) * 13);
-  const gaze = action === 'wonder' || action === 'reach';
+  const gaze = action === 'wonder' || action === 'reach' || emotion === 'curious';
   return <g fill="none" stroke={white} strokeWidth="5" strokeLinecap="round" strokeLinejoin="round">
     {sit && <g fill={ink} stroke="#9da7a8">
       <path d="M-65 -81V0 M48 -81V0 M-66 -81V-201 Q-66 -214 -52 -214H-48V-81"/>
@@ -70,10 +70,22 @@ export const Actor: React.FC<{action: LineBeat['action']; t: number}> = ({action
           <circle cx="-5" cy="1" r="82" opacity=".55" strokeWidth="2"/>
           <circle r="82" strokeWidth="3" fill={ink}/>
           <circle cx="12" cy="-6" r="73" fill={white} stroke="none"/>
-          {[13,54].map(x => <g key={x} transform={`translate(${x+4*breath} ${sad ? 19 : gaze ? -9*lift : -4}) scale(1 ${blink})`} stroke="none">
-            <ellipse rx="7.4" ry="10.4" fill={ink}/>
-            <circle cx="2" cy="-3" r="2.1" fill={white}/>
-          </g>)}
+          {emotion === 'worried' ? <>
+            {[16, 48].map(x => <path key={x} d={`M${x-8} 2 Q${x} 14 ${x+8} 2`} stroke={ink} strokeWidth="4.5" fill="none"/>)}
+            <g stroke={ember} strokeWidth="3.2" opacity=".85">
+              <path d="M10 -22 l-4 14 M22 -24 l-4 14 M34 -22 l-4 14"/>
+            </g>
+          </> : emotion === 'happy' ? <>
+            {[16, 48].map(x => <path key={x} d={`M${x-9} 2 Q${x} -12 ${x+9} 2`} stroke={ink} strokeWidth="4.5" fill="none"/>)}
+          </> : <>
+            {[13,54].map(x => <g key={x} transform={`translate(${x+4*breath} ${sad ? 19 : gaze ? -9*lift : -4}) scale(1 ${blink})`} stroke="none">
+              <ellipse rx="7.4" ry="10.4" fill={ink}/>
+              <circle cx="2" cy="-3" r="2.1" fill={white}/>
+            </g>)}
+            {emotion === 'determined' && <g stroke={ink} strokeWidth="4.2">
+              <path d="M4 -20 L25 -13 M63 -20 L42 -13"/>
+            </g>}
+          </>}
         </g>
       </g>
     </g>

@@ -32,6 +32,7 @@ Tiêu chí chất lượng bắt buộc:
 | **v9** | [Duyệt và chỉnh video trong Studio](./implementation_plan_v9.md) | **Đã kiểm tra trên Chrome** | `0938f98` | Tích hợp SweetAlert2, Toastify JS và Inter cục bộ. Danh sách cảnh, tua MP4 và bản nháp, tìm dự án, thanh bên thu gọn, nhóm lệnh xuất và bố cục di động. |
 | **v10** | [Kho tư liệu và căn nhịp lời đọc](./implementation_plan_v10.md) | **Đã triển khai phần dùng chung, còn nghiệm thu** | `fe7211f` | Dùng lại ảnh cục bộ, Openverse tùy chọn, thay ảnh con, kiểm tra trước khi xuất và đánh dấu chuyển cảnh theo cụm lời. |
 | **v11** | [Từ kịch bản đến MP4](./implementation_plan_v11.md) | **Đã xuất và xem khung hình trên Mac** | `d535899` | Kịch bản và hoạt hình nét vẽ là mặc định. Tự chọn tiếng Việt hoặc Anh, dựng hình theo nhịp lời và xuất MP4. Kho ảnh chỉ là tùy chọn. |
+| **v12** | [Khớp kịch bản, lời thoại & phong cách video-mau2](./implementation_plan_v12.md) | **Đã triển khai & kiểm thử tự động** | `v12` | Nâng cấp `line_story.py` tách sạch kịch bản văn xuôi (`Cảnh N:`, `Hình ảnh:`, `Lời dẫn:`, `Chữ trên màn hình:`), loại bỏ metadata khỏi lời đọc TTS; mở rộng `LineBeat` & `LineArtShot.tsx` sang 7 bố cục kể chuyện phong cách `video-mau2.mp4` (`title_card`, `stat_callout`, `comparison`, `dialogue`, `icon_strip`, `timeline`, `minimal_stage`), nền đen tối giản/tuyết/bản đồ và biểu cảm nhân vật Stickman. |
 
 ### Kiểm chứng v11 ngày 23/12/2026
 

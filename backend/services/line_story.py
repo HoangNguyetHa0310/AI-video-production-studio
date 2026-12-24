@@ -50,11 +50,138 @@ def _sentences(raw: str) -> list[str]:
     return parts or [raw.strip()]
 
 
+_SCENE_HEADER_RE = re.compile(
+    r"^\s*(?:#{1,4}\s*|\*{1,2})?(?:Cảnh|Canh|Scene|Phần|Phan)\s+(\d+(?:\.\d+)?)\s*[:.\-–—]?\s*(.*)$",
+    re.I,
+)
+_FIELD_LABEL_RE = re.compile(
+    r"^\s*(?:[-*•]\s*)?(?:\*{1,2})?"
+    r"(Hình ảnh|Hinh anh|Visual|Minh họa|Lời dẫn|Loi dan|Lời bình|Loi binh|Thoại|Narration|Voiceover|"
+    r"Chữ trên màn hình|Chu tren man hinh|On-screen text|Text on screen|Tiêu đề màn hình|"
+    r"Âm thanh|Am thanh|SFX|Nhạc nền|Góc máy|Camera)"
+    r"(?:\*{1,2})?\s*:\s*(.*)$",
+    re.I,
+)
+
+
+def _strip_quotes(text: str) -> str:
+    s = text.strip()
+    if len(s) >= 2 and s[0] in '"\'“‘' and s[-1] in '"\'”’':
+        return s[1:-1].strip()
+    return s
+
+
+def _parse_prose_storyboard(raw: str) -> tuple[str, list[dict]] | None:
+    """Parse prose scripts formatted with `Cảnh N:` + `Hình ảnh:` / `Lời dẫn:` / `Chữ trên màn hình:`."""
+    lines = raw.splitlines()
+    scene_indices = [i for i, line in enumerate(lines) if _SCENE_HEADER_RE.match(line)]
+    if not scene_indices:
+        return None
+
+    # Extract title from header lines before the first scene, skipping date/@author/duration notes.
+    title = ""
+    for line in lines[:scene_indices[0]]:
+        clean = re.sub(r"^[#*\s]+|[*]+$", "", line).strip()
+        if not clean:
+            continue
+        if re.search(r"@\S+|thời lượng|duration|giọng dẫn|ước tính", clean, re.I):
+            continue
+        clean = re.sub(r"^(?:Kịch bản video|Script)\s*:\s*", "", clean, flags=re.I).strip()
+        if clean:
+            title = clean
+            break
+
+    parsed: list[dict] = []
+    for idx, start_line in enumerate(scene_indices):
+        end_line = scene_indices[idx + 1] if idx + 1 < len(scene_indices) else len(lines)
+        header_m = _SCENE_HEADER_RE.match(lines[start_line])
+        if not header_m:
+            continue
+        scene_num = header_m.group(1)
+        header_rest = re.sub(r"\*{1,2}", "", header_m.group(2)).strip()
+        timing_m = re.search(r"\(([^)]*\d+:\d+[^)]*)\)", header_rest)
+        timing_hint = timing_m.group(1).strip() if timing_m else ""
+        scene_title = re.sub(r"\s*\([^)]*\d+:\d+[^)]*\)\s*", "", header_rest).strip(" :-–—")
+
+        buckets: dict[str, list[str]] = {"visual": [], "narration": [], "on_screen": [], "sfx": [], "camera": []}
+        current_key: str | None = None
+        for line in lines[start_line + 1:end_line]:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            fm = _FIELD_LABEL_RE.match(stripped)
+            if fm:
+                label = fm.group(1).lower()
+                val = fm.group(2).strip()
+                if any(k in label for k in ("hình ảnh", "hinh anh", "visual", "minh họa")):
+                    current_key = "visual"
+                elif any(k in label for k in ("lời dẫn", "loi dan", "lời bình", "loi binh", "thoại", "narration", "voiceover")):
+                    current_key = "narration"
+                elif any(k in label for k in ("chữ trên màn hình", "chu tren man hinh", "on-screen", "text on screen", "tiêu đề")):
+                    current_key = "on_screen"
+                elif any(k in label for k in ("âm thanh", "am thanh", "sfx", "nhạc")):
+                    current_key = "sfx"
+                else:
+                    current_key = "camera"
+                if val:
+                    buckets[current_key].append(val)
+            elif current_key:
+                buckets[current_key].append(stripped)
+
+        narration = _strip_quotes(" ".join(buckets["narration"]))
+        if not narration:
+            continue
+        visual = " ".join(buckets["visual"]).strip() or scene_title or narration
+        on_screen = _strip_quotes(" ".join(buckets["on_screen"]))
+        sfx = " ".join(buckets["sfx"]).strip()
+        camera = " ".join(buckets["camera"]).strip()
+        sid = scene_num if "." in scene_num else f"1.{scene_num}"
+        parsed.append(dict(
+            shot_id=sid,
+            timing_hint=timing_hint,
+            scene_title=scene_title,
+            narration=narration,
+            visual=visual,
+            on_screen=on_screen,
+            sfx=sfx,
+            camera=camera,
+        ))
+    if not parsed:
+        return None
+    return (title or parsed[0]["scene_title"] or parsed[0]["narration"][:86], parsed)
+
+
 def script_board(raw: str, lang: str) -> dict | None:
     """Preserve camera, sound and visual columns without reading them out loud.
 
     Translation, non-standard tables and advanced graphics stay on the full director path.
     """
+    prose = _parse_prose_storyboard(raw)
+    if prose:
+        prose_title, prose_scenes = prose
+        if detect_language(" ".join(s["narration"] for s in prose_scenes)) != lang:
+            return None
+        shots = []
+        for s in prose_scenes:
+            data = dict(
+                shot_id=s["shot_id"],
+                timing_hint=s["timing_hint"],
+                narration_en=s["narration"],
+                narration_vi=s["narration"] if lang == "vi" else "",
+                visual_description_vi=s["visual"],
+                camera_description_vi=s["camera"],
+                sfx_description_vi=s["sfx"],
+                art_prompt_en=s["visual"],
+                shot_type="2d_cinematic",
+                sfx_tags=[],
+            )
+            if s["on_screen"]:
+                data["motion_graphic"] = {"template": "none", "headline": s["on_screen"]}
+            elif s["scene_title"]:
+                data["motion_graphic"] = {"template": "none", "headline": s["scene_title"]}
+            shots.append(data)
+        return dict(title=prose_title, shots=shots)
+
     source, rows = read_table(raw)
     if (source or detect_language(raw)) != lang or (not rows and re.search(r"(?m)^\s*\|.*\||\t.*\t", raw)):
         return None
@@ -120,36 +247,71 @@ def _beats(text: str) -> list[tuple[int, str]]:
 
 # Independent layers, usable offline when the optional director is unavailable.
 WORLD = {
-    "deep": "dưới nước|dưới biển|đáy|underwater|submerged",
-    "sea": "tàu|biển|sóng|đại dương|thủy thủ|ocean|waves?|sea|sailors?|ship",
-    "forest": "rừng|cây|forest|trees?|woods?|hạt giống|seed",
-    "city": "thành phố|đường phố|đô thị|tòa nhà|city|streets?|building",
-    "room": "căn phòng|bàn|máy tính|computer|room|office|desk",
+    "snow": "tuyết|băng giá|mùa đông|giá rét|lạnh cóng|đóng băng|snow|winter|blizzard|frost",
+    "map": "bản đồ|châu âu|lục địa|biên giới|phong tỏa|tiến quân|vượt sông|nội địa|chiến dịch|map|europe|continent|border|invasion",
+    "deep": "dưới nước|dưới biển|đáy biển|underwater|submerged",
+    "sea": "tàu chiến|đại dương|thủy thủ|sóng biển|ocean|waves?|sailors?|ship|cruiser",
+    "forest": "rừng|cây thông|forest|trees?|woods?|hạt giống|seed",
+    "city": "thành phố|đô thị|cao ốc|city|downtown|skyline",
+    "room": "căn phòng|văn phòng|bàn làm việc|thư viện|room|office|desk|library",
     "space": "hành tinh|vũ trụ|mặt trăng|quỹ đạo|planet|space|moon|orbit|galaxy",
-    "peak": "núi|đỉnh|ngôi sao|mountain|summit|peak|star",
+    "peak": "đỉnh núi|ngôi sao|vị thần|mountain|summit|peak|star",
 }
 SUBJECT = {
     "plane": "máy bay|thủy phi cơ|plane|aircraft|seaplane",
     "shark": "cá mập|vây lưng|sharks?|fins?",
-    "wreck": "chìm|đắm tàu|sank|sinking|sinks",
+    "wreck": "chìm tàu|đắm tàu|sank|sinking|sinks",
     "ship": "con tàu|tàu cứu hộ|tàu chiến|thân tàu|tàu tuần dương|cruiser|ships?|boats?|vessel",
     "rocket": "tên lửa|rockets?",
     "planet": "trái đất|hành tinh|earth|planets?",
     "tree": "nảy mầm|mọc lên|sprout|grows?|seedling",
-    "pair": "hai người|đôi bạn|together|friends|gặp nhau",
+    "pair": "hai người|đôi bạn|gặp người lạ|người đối diện|cộng sự|together|friends|stranger",
     "sun": "bình minh|mặt trời|sunrise|dawn|sun",
 }
 ACTIONS = {
-    "run": "chạy|ran|running|runs?", "walk": "bước|đi bộ|walks?|walked|walking",
-    "swim": "bơi|thủy thủ|swim|swimming|sailors", "wave": "vẫy|giơ tay chào|waved",
-    "sad": "buồn|khóc|cô đơn|sad|cry|alone", "reach": "vươn|với tay|reach|touch",
-    "sit": "ngồi|sat|sits?|sitting", "celebrate": "mừng|thành công|win|won|happy",
-    "point": "chỉ tay|points?|pointing", "wonder": "tự hỏi|tại sao|vì sao|why|wonder",
+    "run": "chạy|xung phong|rút lui|ran|running|runs?|charge|retreat",
+    "walk": "bước|đi bộ|lê bước|tiến vào|vượt sông|walks?|walked|walking|march",
+    "swim": "bơi|thủy thủ|swim|swimming|sailors",
+    "wave": "vẫy|giơ tay chào|mở lời|waved|greet",
+    "sad": "buồn|khóc|cô đơn|thất bại|thiệt hại|ngại|quê|bỏ lỡ|thương vong|chết|sad|cry|alone|fail|loss",
+    "reach": "vươn|với tay|đẩy thử|reach|touch|push",
+    "sit": "ngồi|sat|sits?|sitting",
+    "celebrate": "mừng|thành công|thắng|may mắn|win|won|happy|success",
+    "point": "chỉ tay|giải thích|points?|pointing|explain",
+    "wonder": "tự hỏi|tại sao|vì sao|chuyện gì|đoán xem|why|wonder|guess",
 }
-PROPS = {"heart": "yêu|trái tim|love|heart", "brain": "bộ não|trí nhớ|brain|memory",
-         "clock": "thời gian|đồng hồ|time|clock", "book-open": "cuốn sách|đọc sách|book",
-         "lightbulb": "ý tưởng|idea|light bulb", "smartphone": "điện thoại|phone|smartphone",
-         "cpu": "trí tuệ nhân tạo|artificial intelligence|chip", "sun": "ánh nắng|sunlight"}
+PROPS = {
+    "heart": "yêu|trái tim|love|heart",
+    "brain": "bộ não|tâm lý|trí nhớ|brain|psychology|memory",
+    "clock": "thời gian|đồng hồ|clock",
+    "book-open": "cuốn sách|đọc sách|sách thư viện|sách dùng chung|book",
+    "lightbulb": "ý tưởng|bí quyết|idea|secret",
+    "smartphone": "điện thoại|tin nhắn|phone|smartphone",
+    "mail": "gửi thư|email|letter|mail",
+    "door-open": "cánh cửa|mở cửa|door",
+    "calendar": "lịch|calendar",
+    "swords": "chiến tranh|trận đánh|kỵ binh|đại bác|đại quân|quân đội|war|battle|army",
+    "flame": "cháy|lửa|thiêu rụi|fire|burn|flames",
+    "compass": "dẫn đường|hướng|compass|navigate",
+}
+EMOTIONS = {
+    "worried": "thất bại|thiệt hại|ngại|quê|từ chối|bỏ lỡ|hiểm nguy|giá rét|thương vong|chết|đói|rút lui|lê bước|fail|worried|loss|reject|cold",
+    "curious": "tự hỏi|bất ngờ|ngạc nhiên|tại sao|vì sao|chuyện gì|đoán xem|wonder|surprise|why|what happened",
+    "happy": "thành công|thắng|may mắn|vô hạn|lợi ích|đồng ý|nhận lời|success|win|lucky|agree",
+    "determined": "thách thức|chủ động|mở lời|tiến vào|canh bạc|quyết tâm|đánh nhanh|vượt sông|challenge|bold|advance",
+}
+
+_VI_STAT_WORDS = [
+    (r"\bsáu trăm nghìn\b", "600,000"),
+    (r"\bnăm trăm nghìn\b", "500,000"),
+    (r"\bmột trăm nghìn\b", "100,000"),
+    (r"\bsáu trên mười\b", "6 / 10"),
+    (r"\bsáu,\s*bảy người\b", "6–7 / 10"),
+    (r"\bchưa đến ba người\b", "< 3 / 10"),
+    (r"\bhơn mười năm\b", "> 10 năm"),
+    (r"\bsáu tháng\b", "6 tháng"),
+    (r"\bmười năm\b", "10 năm"),
+]
 
 
 def _match(text: str, mapping: dict) -> str:
@@ -157,17 +319,157 @@ def _match(text: str, mapping: dict) -> str:
                  if re.search(r"\b(?:"+pattern+r")\b", text, re.I)), "")
 
 
-def _resolve(phrase: str, index: int, guess: dict, previous: str, ordinal: int) -> LineBeat:
+def _extract_stat(phrase: str) -> tuple[str, str]:
+    m = re.search(r"(\d[\d.,]*\s*(?:%|/\s*\d+|\s*(?:nghìn|triệu|tỷ|năm|tháng|tuần|người|k|M|B)\b))", phrase, re.I)
+    if m:
+        val = re.sub(r"\s+", " ", m.group(1)).strip()
+        rest = (phrase[:m.start()] + " " + phrase[m.end():]).strip(" ,.;:–—-")
+        words = rest.split()
+        label = " ".join(words[:6]) if words else ""
+        return val, label
+    for pattern, pretty in _VI_STAT_WORDS:
+        m2 = re.search(pattern, phrase, re.I)
+        if m2:
+            rest = (phrase[:m2.start()] + " " + phrase[m2.end():]).strip(" ,.;:–—-")
+            words = rest.split()
+            return pretty, " ".join(words[:6])
+    year_m = re.search(r"\b(1[5-9]\d{2}|20[0-2]\d)\b", phrase)
+    if year_m:
+        words = [w for w in phrase.split() if year_m.group(1) not in w]
+        return year_m.group(1), " ".join(words[:5])
+    return "", ""
+
+
+def _short_headline(phrase: str, max_words: int = 6) -> str:
+    clean = re.sub(r'[“”"\'()]', "", phrase).strip(" ,.;:!?…–—-")
+    words = clean.split()
+    if len(words) <= max_words:
+        return clean
+    return " ".join(words[:max_words])
+
+
+def _extract_list_items(phrase: str) -> list[str]:
+    clean = re.sub(r"[.!?…]+$", "", phrase).strip()
+    parts = [p.strip(" ,;:") for p in re.split(r",\s*|\s+và\s+|\s+hay\s+|\s+and\s+", clean) if p.strip()]
+    short_parts = [p for p in parts if 1 <= len(p.split()) <= 4]
+    if len(short_parts) >= 3:
+        return short_parts[:3]
+    return []
+
+
+def _infer_story_fields(
+    phrase: str,
+    visual_ctx: str,
+    on_screen_text: str,
+    is_first: bool,
+    guess: dict,
+) -> dict:
+    emotion = guess.get("emotion") if guess.get("emotion") in get_args(LineBeat.model_fields["emotion"].annotation) else (
+        _match(phrase, EMOTIONS) or "neutral"
+    )
+    if is_first and on_screen_text:
+        return dict(
+            layout="title_card",
+            headline=on_screen_text[:120],
+            accent_word=on_screen_text.split()[-1] if on_screen_text.split() else "",
+            stat_value="",
+            stat_label="",
+            speech_text="",
+            emotion=emotion,
+            items=[],
+        )
+
+    stat_val, stat_label = _extract_stat(phrase)
+    if stat_val:
+        return dict(
+            layout="stat_callout",
+            headline=stat_label or _short_headline(phrase, 5),
+            accent_word=stat_val,
+            stat_value=stat_val[:40],
+            stat_label=stat_label[:80],
+            speech_text="",
+            emotion=emotion,
+            items=[],
+        )
+
+    if "?" in phrase:
+        return dict(
+            layout="dialogue",
+            headline="",
+            accent_word="",
+            stat_value="",
+            stat_label="",
+            speech_text=_short_headline(phrase, 9) + ("?" if not phrase.strip().endswith("?") else ""),
+            emotion="curious",
+            items=[],
+        )
+
+    if re.search(r"\b(?:nhưng|so với|gấp đôi|ngược lại|từ chối|thất bại|chỉ một phần nhỏ|however|but|versus|twice)\b", phrase, re.I):
+        clauses = [c.strip(" ,.;:") for c in re.split(r"\b(?:nhưng|còn nếu|so với|ngược lại|but|however|versus)\b", phrase, maxsplit=1, flags=re.I) if c.strip()]
+        if len(clauses) == 2:
+            items = [_short_headline(clauses[0], 4), _short_headline(clauses[1], 4)]
+        else:
+            items = ["Kỳ vọng", "Thực tế"]
+        return dict(
+            layout="comparison",
+            headline=_short_headline(phrase, 5),
+            accent_word=items[-1],
+            stat_value="",
+            stat_label="",
+            speech_text="",
+            emotion=emotion,
+            items=items,
+        )
+
+    list_items = _extract_list_items(phrase)
+    if list_items:
+        return dict(
+            layout="icon_strip",
+            headline=_short_headline(phrase, 5),
+            accent_word="",
+            stat_value="",
+            stat_label="",
+            speech_text="",
+            emotion=emotion,
+            items=list_items,
+        )
+
+    # Default minimalist explainer beat (video-mau2 style: dark stage + punchy headline)
+    g_layout = guess.get("layout") if guess.get("layout") in get_args(LineBeat.model_fields["layout"].annotation) else "minimal_stage"
+    g_head = str(guess.get("headline") or "").strip()[:120] or _short_headline(phrase, 6)
+    return dict(
+        layout=g_layout,
+        headline=g_head,
+        accent_word="",
+        stat_value="",
+        stat_label="",
+        speech_text="",
+        emotion=emotion,
+        items=[],
+    )
+
+
+def _resolve(
+    phrase: str,
+    index: int,
+    guess: dict,
+    previous: str,
+    ordinal: int,
+    visual_ctx: str = "",
+    on_screen_text: str = "",
+    is_first: bool = False,
+) -> LineBeat:
     valid = {key: guess.get(key) for key in ("world", "subject", "action")
              if guess.get(key) in get_args(LineBeat.model_fields[key].annotation)}
-    world = _match(phrase, WORLD) or valid.get("world") or previous
+    combined = f"{phrase} {visual_ctx}".strip()
+    matched_world = _match(phrase, WORLD) or (_match(visual_ctx, WORLD) if is_first else "")
+    world = matched_world or valid.get("world") or ("minimal" if previous in ("city", "room") else previous)
     subject = _match(phrase, SUBJECT) or valid.get("subject") or "person"
-    action = _match(phrase, ACTIONS) or valid.get("action") or ("wonder", "point", "walk")[ordinal % 3]
+    action = _match(phrase, ACTIONS) or valid.get("action") or ("point", "wonder", "walk")[ordinal % 3]
     symbol = str(guess.get("symbol") or "").strip().lower().replace(" ", "-")
     if symbol not in symbols():
-        symbol = _match(phrase, PROPS)
+        symbol = _match(combined, PROPS)
         if not symbol:
-            # Allow new subjects in English scripts even with the director offline.
             nouns = re.findall(r"[a-z]{4,}", phrase.lower())
             symbol = next((noun for noun in nouns if noun in symbols() and
                            noun not in {"move", "check", "send", "list", "play", "star", "cloud"}), "")
@@ -186,7 +488,16 @@ def _resolve(phrase: str, index: int, guess: dict, previous: str, ordinal: int) 
         world = "deep" if subject == "wreck" or world == "deep" else "sea"
     if subject == "person" and not symbol:
         symbol = "question" if action == "wonder" else ""
-    return LineBeat(word_index=index, world=world, action=action, subject=subject, symbol=symbol)
+
+    story = _infer_story_fields(phrase, visual_ctx, on_screen_text, is_first, guess)
+    return LineBeat(
+        word_index=index,
+        world=world,
+        action=action,
+        subject=subject,
+        symbol=symbol,
+        **story,
+    )
 
 
 def _continuity(shot: Shot, language: str) -> None:
@@ -216,14 +527,14 @@ def _continuity(shot: Shot, language: str) -> None:
             # No actor gesture applies to an autonomous subject.
             if kept and kept[-1].subject == beat.subject:
                 beat.action = kept[-1].action
-        if kept and all(getattr(kept[-1], k) == getattr(beat, k) for k in ("subject", "world", "action", "symbol")):
+        if kept and all(getattr(kept[-1], k) == getattr(beat, k) for k in ("subject", "world", "action", "symbol", "layout", "headline", "stat_value")):
             continue
         kept.append(beat)
     shot.line_beats = kept
 
 
 async def direct_lines(shots: list[Shot], language: str, progress) -> None:
-    """The model selects objects and gestures only. It cannot rewrite narration or emit SVG."""
+    """The model selects objects, layouts and gestures only. It cannot rewrite narration or emit SVG."""
     entries = []
     for shot in shots:
         if shot.shot_type != "2d_cinematic" or shot.scene_template not in ("none", "line_art"):
@@ -233,36 +544,51 @@ async def direct_lines(shots: list[Shot], language: str, progress) -> None:
         shot.sub_shots.clear()
         shot.image_queries.clear()
         shot.line_beats.clear()
-        for index, phrase in _beats(text):
-            entries.append((shot, index, phrase))
+        on_screen = shot.motion_graphic.headline.strip() if shot.motion_graphic else ""
+        for beat_i, (index, phrase) in enumerate(_beats(text)):
+            entries.append((shot, index, phrase, on_screen if beat_i == 0 else "", beat_i == 0))
     available = get_settings().llm_provider == "ollama"
-    schema = obj(**{k: {"enum": list(get_args(LineBeat.model_fields[k].annotation))}
-                    for k in ("world", "subject", "action")}, symbol=TEXT)
-    previous = "peak"
+    schema = obj(
+        **{k: {"enum": list(get_args(LineBeat.model_fields[k].annotation))}
+           for k in ("world", "subject", "action", "layout", "emotion")},
+        symbol=TEXT,
+        headline=TEXT,
+    )
+    previous = "minimal"
     for start in range(0, len(entries), 10):
         batch = entries[start:start+10]
         guesses = {}
         progress(f"Chọn chuyển động {start+1}–{start+len(batch)}/{len(entries)}")
         if available:
             request = {str(i): [phrase, s.visual_description_vi[:320] if s.visual_description_vi !=
-                       get_spoken_narration(s, language) else ""] for i, (s, _, phrase) in enumerate(batch)}
+                       get_spoken_narration(s, language) else ""] for i, (s, _, phrase, _, _) in enumerate(batch)}
             try:
                 async with asyncio.timeout(25):
                     reply = await call_llm(
-                        system_prompt="Direct a continuous minimalist stick figure animation. Each numbered item "
-                        "is [spoken beat, optional shot context]. Select world, primary subject, and gesture "
-                        "for THIS beat, in order. Prefer a person for abstract statements. Use wreck only "
-                        "for a sinking vessel. For a person choose one relevant English Lucide icon name "
-                        "like heart, book-open, clock, wallet, brain, atom, or empty string for no prop. "
-                        "No text, markdown or paths. Keep the setting coherent as events unfold.",
+                        system_prompt="Direct a minimalist stick-figure explainer animation on a pure black background. "
+                        "Each numbered item is [spoken beat, optional shot visual context]. "
+                        "Prefer world='minimal' unless the beat explicitly depicts snow, map, sea, forest, city, room, space or peak. "
+                        "Select layout ('minimal_stage', 'title_card', 'stat_callout', 'comparison', 'dialogue', 'icon_strip', 'timeline'), "
+                        "emotion, primary subject, gesture, optional Lucide icon name, and a punchy 2-6 word headline in the narration language. "
+                        "No markdown or SVG paths.",
                         user_prompt=json.dumps(request, ensure_ascii=False), temperature=.1,
-                        schema=obj(**{k: schema for k in request}), max_tokens=1100)
+                        schema=obj(**{k: schema for k in request}), max_tokens=1400)
                     guesses = json.loads(reply)
             except (TimeoutError, RuntimeError, ValueError):
                 available = False
-        for i, (s, index, phrase) in enumerate(batch):
+        for i, (s, index, phrase, on_screen, is_first) in enumerate(batch):
             guess = guesses.get(str(i)) if isinstance(guesses, dict) else None
-            beat = _resolve(phrase, index, guess if isinstance(guess, dict) else {}, previous, start+i)
+            visual_ctx = s.visual_description_vi if s.visual_description_vi != get_spoken_narration(s, language) else ""
+            beat = _resolve(
+                phrase,
+                index,
+                guess if isinstance(guess, dict) else {},
+                previous,
+                start + i,
+                visual_ctx=visual_ctx,
+                on_screen_text=on_screen,
+                is_first=is_first,
+            )
             previous = beat.world
             s.line_beats.append(beat)
     for shot in shots:
