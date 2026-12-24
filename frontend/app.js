@@ -1877,8 +1877,8 @@ if (window.CineUI) {
       }
       listEl.innerHTML = items.map((p) => `
         <div class="style-studio-card">
-          <div class="style-studio-thumb">
-            <img src="/api/style-presets/${encodeURIComponent(p.id)}/preview" alt="${escapeHtml(p.name)}" onerror="this.style.display='none'">
+          <div class="style-studio-thumb" style="background:${escapeHtml(p.bg_color || '#14191f')}">
+            <img src="/api/style-presets/${encodeURIComponent(p.id)}/preview?v=${Date.now()}" alt="${escapeHtml(p.name)}" onerror="this.outerHTML='<div style=\\'height:100%;display:flex;align-items:center;justify-content:center;padding:12px;text-align:center;color:#e2e8f0;font-weight:700;font-size:13px;border-bottom:3px solid ${escapeHtml(p.accent_color || '#8b5cf6')}\\'>${escapeHtml(p.name.slice(0, 36))}</div>'">
           </div>
           <div class="style-studio-body">
             <div class="style-title-row">
