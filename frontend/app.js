@@ -1684,7 +1684,6 @@ if (window.CineUI) {
   }
 
   document.addEventListener('DOMContentLoaded', () => {
-    window.addEventListener('cineboard:styles-changed', renderStyleStudioCards);
     const tabs = document.getElementById('styleGalleryTabs');
     if (!tabs) return;
     tabs.addEventListener('click', (e) => {
@@ -1811,7 +1810,6 @@ if (window.CineUI) {
   }
 
   document.addEventListener('DOMContentLoaded', () => {
-    window.addEventListener('cineboard:styles-changed', renderStyleStudioCards);
     const sel = document.getElementById('styleGallerySelect');
     const openBtn = document.getElementById('openStyleExtractorBtn');
     const cancelBtn = document.getElementById('cancelExtractStyleBtn');
