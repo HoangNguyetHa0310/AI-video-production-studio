@@ -339,47 +339,52 @@ export const BouzuuComicShot: React.FC<{ shot: ShotProps }> = ({ shot }) => {
         )}
 
         {/* Comic info card for stat / timeline / comparison / title_card */}
-        {(layout === 'stat_callout' || layout === 'timeline' || layout === 'title_card' || headline) && (
-          <g opacity={clamp(p * 4.5)}>
-            <rect
-              x={layout === 'stat_callout' || layout === 'timeline' ? 840 : 420}
-              y={layout === 'title_card' ? 110 : 76}
-              width={layout === 'stat_callout' || layout === 'timeline' ? 620 : 760}
-              height={beat.stat_value ? 190 : 120}
-              rx="14"
-              fill="rgba(242, 244, 243, 0.94)"
-              stroke={INK}
-              strokeWidth="7"
-            />
-            {beat.stat_value && (
-              <text
-                x={layout === 'stat_callout' || layout === 'timeline' ? 1150 : 800}
-                y={162}
-                textAnchor="middle"
-                fill={ACCENT}
-                fontFamily={FONT}
-                fontSize="66"
-                fontWeight="900"
-              >
-                {beat.stat_value}
-              </text>
-            )}
-            {wrapLines(headline || beat.stat_label || '', 28).map((line, i) => (
-              <text
-                key={i}
-                x={layout === 'stat_callout' || layout === 'timeline' ? 1150 : 800}
-                y={(beat.stat_value ? 216 : 138) + i * 40}
-                textAnchor="middle"
-                fill={INK}
-                fontFamily={FONT}
-                fontSize="32"
-                fontWeight="800"
-              >
-                {line}
-              </text>
-            ))}
-          </g>
-        )}
+        {(layout === 'stat_callout' || layout === 'timeline' || layout === 'title_card' || headline) && (() => {
+          const cardLines = wrapLines(headline || beat.stat_label || '', 26);
+          const isSide = layout === 'stat_callout' || layout === 'timeline';
+          const boxH = beat.stat_value ? 140 + cardLines.length * 42 : Math.max(96, 52 + cardLines.length * 44);
+          return (
+            <g opacity={clamp(p * 4.5)}>
+              <rect
+                x={isSide ? 840 : 420}
+                y={layout === 'title_card' ? 96 : 64}
+                width={isSide ? 620 : 760}
+                height={boxH}
+                rx="14"
+                fill="rgba(242, 244, 243, 0.94)"
+                stroke={INK}
+                strokeWidth="7"
+              />
+              {beat.stat_value && (
+                <text
+                  x={isSide ? 1150 : 800}
+                  y={148}
+                  textAnchor="middle"
+                  fill={ACCENT}
+                  fontFamily={FONT}
+                  fontSize="62"
+                  fontWeight="900"
+                >
+                  {beat.stat_value}
+                </text>
+              )}
+              {cardLines.map((line, i) => (
+                <text
+                  key={i}
+                  x={isSide ? 1150 : 800}
+                  y={(beat.stat_value ? 202 : (layout === 'title_card' ? 148 : 118)) + i * 44}
+                  textAnchor="middle"
+                  fill={INK}
+                  fontFamily={FONT}
+                  fontSize="32"
+                  fontWeight="800"
+                >
+                  {line}
+                </text>
+              ))}
+            </g>
+          );
+        })()}
       </g>
 
       {/* Moody Bouzuu vignette */}
