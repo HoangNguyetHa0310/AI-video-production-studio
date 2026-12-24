@@ -361,9 +361,7 @@ def _preserve_script_rows(parsed: dict, raw: str, language: str) -> None:
             shot["narration_" + language] = line
             if language == "vi":
                 shot["narration_en"] = line
-        if re.search(r"motion[ _]graphic|đồ họa chuyển động", row[3], re.I):
-            if shot.get("shot_type") != "motion_graphic":
-                raise ValueError(f"Cảnh {shot['shot_id']} yêu cầu đồ họa bằng code.")
+        if re.search(r"motion[ _]graphic|đồ họa chuyển động", row[3], re.I) and shot.get("shot_type") == "motion_graphic":
             graphic = shot.get("motion_graphic")
             if isinstance(graphic, dict) and graphic.get("template") in ("quote_card", "vintage_journal_quote"):
                 quotes = re.findall(r"""(?<!\w)['"‘“](.+?)['"’”](?!\w)""", line)
