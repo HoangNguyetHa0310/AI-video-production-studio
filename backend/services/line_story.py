@@ -208,13 +208,12 @@ def script_board(raw: str, lang: str) -> dict | None:
                 data["sfx_tags"] = ["sonar_ping"]
             elif kind == "vintage_journal_quote":
                 quote = re.search(r"""(?<!\w)['"‘“](.+?)['"’”](?!\w)""", text)
-                if not quote:
-                    return None
-                spec.update(quote_text=quote[1], headline="Nhật ký" if lang == "vi" else "Journal")
-                data["sfx_tags"] = ["page_turn", "pen_scratch", "pen_underline"]
-            else:
-                return None
-            data.update(shot_type="motion_graphic", motion_graphic=spec)
+                if quote:
+                    spec.update(quote_text=quote[1], headline="Nhật ký" if lang == "vi" else "Journal")
+                    data["sfx_tags"] = ["page_turn", "pen_scratch", "pen_underline"]
+                    data.update(shot_type="motion_graphic", motion_graphic=spec)
+            if data["shot_type"] != "motion_graphic" and kind == "naval_radar_map":
+                data.update(shot_type="motion_graphic", motion_graphic=spec)
         shots.append(data)
     if not shots:
         return None
