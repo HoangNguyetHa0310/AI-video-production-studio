@@ -12,6 +12,29 @@ const qualityLabels = {
   self_qa_ok: 'Quét toàn bộ khung hình', thumbnail_ok: 'Ảnh bìa 1280 × 720',
   editorial_ok: 'Kiểm duyệt nhịp & cảnh',
 };
+const syncProviderCards = () => {
+  const select = document.getElementById('providerSelect');
+  if (!select) return;
+  const val = select.value;
+  document.querySelectorAll('[data-provider-card]').forEach((card) => {
+    const key = card.dataset.providerCard;
+    const active = key === val || (key === 'archive' && val === 'library') || (key === 'auto' && ['gemini', 'openai', 'mflux'].includes(val));
+    card.classList.toggle('is-active', active);
+    card.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+};
+document.querySelectorAll('[data-provider-card]').forEach((card) => {
+  card.addEventListener('click', () => {
+    const select = document.getElementById('providerSelect');
+    if (!select) return;
+    select.value = card.dataset.providerCard;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    syncProviderCards();
+  });
+});
+document.getElementById('providerSelect')?.addEventListener('change', syncProviderCards);
+syncProviderCards();
+
 const visualModeLabels = {
   data_race: 'Star-Trail Race',
   motion_graphic_ui: 'Explainer UI',

@@ -22,6 +22,8 @@ async def call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 8192,
     settings = get_settings()
     try:
         async with asyncio.timeout(300):
+            if settings.llm_provider == "gemini":
+                return await _gemini(settings, system_prompt, user_prompt, max_tokens, temperature, progress)
             if settings.llm_provider == "nhubcode":
                 return await _nhubcode(settings, system_prompt, user_prompt, max_tokens, temperature)
             if _LOCAL_LOCK.locked() and progress:
@@ -31,6 +33,80 @@ async def call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 8192,
                                      schema, progress)
     except TimeoutError as exc:
         raise RuntimeError(f"{settings.llm_model} quá thời hạn 5 phút. Hãy thử lại với ít cảnh hơn.") from exc
+
+
+def _extract_gemini_text(data: dict) -> str:
+    # Interactions API format: {"outputs": [{"type": "text", "text": "..."}]}
+    outputs = data.get("outputs")
+    if isinstance(outputs, list):
+        texts = [item.get("text", "") for item in outputs if isinstance(item, dict) and item.get("text")]
+        if texts:
+            return "\n".join(texts).strip()
+    # generateContent format: {"candidates": [{"content": {"parts": [{"text": "..."}]}}]}
+    candidates = data.get("candidates")
+    if isinstance(candidates, list) and candidates:
+        parts = ((candidates[0].get("content") or {}).get("parts") or [])
+        texts = [p.get("text", "") for p in parts if isinstance(p, dict) and p.get("text")]
+        if texts:
+            return "\n".join(texts).strip()
+    return ""
+
+
+async def _gemini(
+    settings: Settings,
+    system_prompt: str,
+    user_prompt: str,
+    max_tokens: int = 8192,
+    temperature: float = 0.35,
+    progress: Progress | None = None,
+) -> str:
+    """Call Google AI Studio Gemini API with Video-Level Model Lock (no silent model switching)."""
+    if not settings.gemini_api_key:
+        raise RuntimeError("Chưa cấu hình GEMINI_API_KEY trong file .env")
+
+    model = settings.gemini_llm_model
+    headers = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": settings.gemini_api_key,
+    }
+    url = "https://generativelanguage.googleapis.com/v1beta/interactions"
+    combined_input = f"{system_prompt}\n\n---\n\n{user_prompt}"
+    payload = {
+        "model": model,
+        "input": combined_input,
+    }
+    backoff_secs = (3, 8, 15)
+    last_err: Exception | None = None
+    async with _REMOTE_LOCK:
+        for attempt in range(len(backoff_secs) + 1):
+            try:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=15)) as client:
+                    resp = await client.post(url, headers=headers, json=payload)
+                    if resp.status_code in (429, 503):
+                        if attempt < len(backoff_secs):
+                            wait = backoff_secs[attempt]
+                            if progress:
+                                progress(f"{model} đang bận ({resp.status_code}), thử lại sau {wait}s...")
+                            await asyncio.sleep(wait)
+                            continue
+                        raise RuntimeError(
+                            f"Model {model} đang quá tải hoặc chạm giới hạn ({resp.status_code}). "
+                            "Hệ thống giữ nguyên khóa 1 model/video để không lệch phong cách — hãy bấm Thử lại sau vài phút."
+                        )
+                    resp.raise_for_status()
+                    text = _extract_gemini_text(resp.json())
+                    if text:
+                        return text
+                    raise RuntimeError(f"Gemini ({model}) trả về nội dung trống.")
+            except RuntimeError:
+                raise
+            except (httpx.HTTPError, ValueError) as exc:
+                last_err = exc
+                if attempt < len(backoff_secs):
+                    await asyncio.sleep(backoff_secs[attempt])
+                    continue
+                raise RuntimeError(f"Lỗi kết nối Gemini ({model}): {exc}") from exc
+    raise RuntimeError(f"Không gọi được Gemini ({model}): {last_err}")
 
 
 async def _ollama(settings: Settings, system: str, user: str, tokens: int, temperature: float,

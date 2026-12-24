@@ -319,24 +319,38 @@ def _match(text: str, mapping: dict) -> str:
                  if re.search(r"\b(?:"+pattern+r")\b", text, re.I)), "")
 
 
+def _extract_date_milestone(phrase: str) -> tuple[str, str]:
+    """Detect Vietnamese/English calendar dates before stat extraction so 'Tháng 12 năm 1812' is never misread as '12 năm'."""
+    m_full = re.search(r"\bngày\s+(\d{1,2})\s+tháng\s+(\d{1,2})(?:\s+năm\s+(\d{4}))?", phrase, re.I)
+    if m_full:
+        d, mo, y = m_full.group(1), m_full.group(2), m_full.group(3)
+        date_str = f"{d}/{mo}/{y}" if y else f"{d}/{mo}"
+        rest = (phrase[:m_full.start()] + " " + phrase[m_full.end():]).strip(" ,.;:–—-")
+        return date_str, _short_headline(rest, 6)
+    m_my = re.search(r"\btháng\s+(\d{1,2})\s+năm\s+(\d{4})\b", phrase, re.I)
+    if m_my:
+        date_str = f"Tháng {m_my.group(1)}/{m_my.group(2)}"
+        rest = (phrase[:m_my.start()] + " " + phrase[m_my.end():]).strip(" ,.;:–—-")
+        return date_str, _short_headline(rest, 6)
+    return "", ""
+
+
 def _extract_stat(phrase: str) -> tuple[str, str]:
-    m = re.search(r"(\d[\d.,]*\s*(?:%|/\s*\d+|\s*(?:nghìn|triệu|tỷ|năm|tháng|tuần|người|k|M|B)\b))", phrase, re.I)
+    # Strip date expressions first so '12 năm 1812' or '24 tháng 6' is never misparsed as a quantity.
+    cleaned = re.sub(r"\b(?:ngày\s+\d{1,2}\s+)?tháng\s+\d{1,2}(?:\s+năm\s+\d{4})?\b", "", phrase, flags=re.I)
+    m = re.search(r"(\d[\d.,]*\s*(?:%|/\s*\d+|\s*(?:nghìn|triệu|tỷ|người|quân|k|M|B)\b))", cleaned, re.I)
     if m:
         val = re.sub(r"\s+", " ", m.group(1)).strip()
-        rest = (phrase[:m.start()] + " " + phrase[m.end():]).strip(" ,.;:–—-")
+        rest = (cleaned[:m.start()] + " " + cleaned[m.end():]).strip(" ,.;:–—-")
         words = rest.split()
         label = " ".join(words[:6]) if words else ""
         return val, label
     for pattern, pretty in _VI_STAT_WORDS:
-        m2 = re.search(pattern, phrase, re.I)
+        m2 = re.search(pattern, cleaned, re.I)
         if m2:
-            rest = (phrase[:m2.start()] + " " + phrase[m2.end():]).strip(" ,.;:–—-")
+            rest = (cleaned[:m2.start()] + " " + cleaned[m2.end():]).strip(" ,.;:–—-")
             words = rest.split()
             return pretty, " ".join(words[:6])
-    year_m = re.search(r"\b(1[5-9]\d{2}|20[0-2]\d)\b", phrase)
-    if year_m:
-        words = [w for w in phrase.split() if year_m.group(1) not in w]
-        return year_m.group(1), " ".join(words[:5])
     return "", ""
 
 
@@ -377,6 +391,19 @@ def _infer_story_fields(
             speech_text="",
             emotion=emotion,
             items=[],
+        )
+
+    date_val, date_label = _extract_date_milestone(phrase)
+    if date_val:
+        return dict(
+            layout="timeline",
+            headline=date_label or _short_headline(phrase, 6),
+            accent_word=date_val,
+            stat_value=date_val[:40],
+            stat_label=date_label[:80],
+            speech_text="",
+            emotion=emotion,
+            items=[date_val],
         )
 
     stat_val, stat_label = _extract_stat(phrase)
@@ -464,6 +491,9 @@ def _resolve(
     combined = f"{phrase} {visual_ctx}".strip()
     matched_world = _match(phrase, WORLD) or (_match(visual_ctx, WORLD) if is_first else "")
     world = matched_world or valid.get("world") or ("minimal" if previous in ("city", "room") else previous)
+    # Never let LLM hallucinate 'sun' unless the narration explicitly mentions sun/dawn.
+    if valid.get("subject") == "sun" and not _match(phrase, {"sun": SUBJECT["sun"]}):
+        valid.pop("subject", None)
     subject = _match(phrase, SUBJECT) or valid.get("subject") or "person"
     action = _match(phrase, ACTIONS) or valid.get("action") or ("point", "wonder", "walk")[ordinal % 3]
     symbol = str(guess.get("symbol") or "").strip().lower().replace(" ", "-")
@@ -533,10 +563,30 @@ def _continuity(shot: Shot, language: str) -> None:
     shot.line_beats = kept
 
 
+def _is_empty_motion_graphic(shot: Shot) -> bool:
+    if shot.shot_type != "motion_graphic":
+        return False
+    mg = shot.motion_graphic
+    if not mg or mg.template in ("none", ""):
+        return True
+    if mg.template == "star_trail_race":
+        return not (mg.data_race and mg.data_race.keyframes)
+    if mg.template == "vintage_journal_quote":
+        return not mg.quote_text.strip()
+    if mg.template == "naval_radar_map":
+        return not (mg.headline.strip() or mg.telemetry_label.strip())
+    # Generic motion graphics (map_focus, timeline, data_stat_card, etc.) need real data, not just an empty grid.
+    has_data = bool(mg.events or mg.labels or mg.stat_value.strip() or mg.quote_text.strip())
+    return not has_data
+
+
 async def direct_lines(shots: list[Shot], language: str, progress) -> None:
     """The model selects objects, layouts and gestures only. It cannot rewrite narration or emit SVG."""
     entries = []
     for shot in shots:
+        if _is_empty_motion_graphic(shot):
+            shot.shot_type = "2d_cinematic"
+            shot.scene_template = "line_art"
         if shot.shot_type != "2d_cinematic" or shot.scene_template not in ("none", "line_art"):
             continue
         text = get_spoken_narration(shot, language)
@@ -547,7 +597,9 @@ async def direct_lines(shots: list[Shot], language: str, progress) -> None:
         on_screen = shot.motion_graphic.headline.strip() if shot.motion_graphic else ""
         for beat_i, (index, phrase) in enumerate(_beats(text)):
             entries.append((shot, index, phrase, on_screen if beat_i == 0 else "", beat_i == 0))
-    available = get_settings().llm_provider == "ollama"
+    provider = get_settings().llm_provider
+    available = provider in ("gemini", "ollama")
+    batch_size = 40 if provider == "gemini" else 10
     schema = obj(
         **{k: {"enum": list(get_args(LineBeat.model_fields[k].annotation))}
            for k in ("world", "subject", "action", "layout", "emotion")},
@@ -555,29 +607,37 @@ async def direct_lines(shots: list[Shot], language: str, progress) -> None:
         headline=TEXT,
     )
     previous = "minimal"
-    for start in range(0, len(entries), 10):
-        batch = entries[start:start+10]
+    prev_layout = ""
+    for start in range(0, len(entries), batch_size):
+        batch = entries[start:start+batch_size]
         guesses = {}
         progress(f"Chọn chuyển động {start+1}–{start+len(batch)}/{len(entries)}")
         if available:
             request = {str(i): [phrase, s.visual_description_vi[:320] if s.visual_description_vi !=
                        get_spoken_narration(s, language) else ""] for i, (s, _, phrase, _, _) in enumerate(batch)}
+            lang_name = "Vietnamese" if language == "vi" else "English"
             try:
-                async with asyncio.timeout(25):
+                async with asyncio.timeout(45 if provider == "gemini" else 25):
                     reply = await call_llm(
-                        system_prompt="Direct a minimalist stick-figure explainer animation on a pure black background. "
-                        "Each numbered item is [spoken beat, optional shot visual context]. "
-                        "Prefer world='minimal' unless the beat explicitly depicts snow, map, sea, forest, city, room, space or peak. "
-                        "Select layout ('minimal_stage', 'title_card', 'stat_callout', 'comparison', 'dialogue', 'icon_strip', 'timeline'), "
-                        "emotion, primary subject, gesture, optional Lucide icon name, and a punchy 2-6 word headline in the narration language. "
-                        "No markdown or SVG paths.",
+                        system_prompt=f"Direct a minimalist stick-figure explainer animation on a pure black background. "
+                        f"Return ONLY valid JSON mapping each string index to {{world, subject, action, layout, emotion, symbol, headline}}. "
+                        f"IMPORTANT: headline MUST be in {lang_name} (2-6 words), NEVER English if the narration is Vietnamese. "
+                        f"Never use subject='sun' unless the narration literally mentions sunrise/sun. "
+                        f"Prefer world='minimal' unless the beat explicitly depicts snow, map, sea, forest, city, room, space or peak. "
+                        f"Vary layouts across consecutive beats so the video never feels repetitive.",
                         user_prompt=json.dumps(request, ensure_ascii=False), temperature=.1,
-                        schema=obj(**{k: schema for k in request}), max_tokens=1400)
-                    guesses = json.loads(reply)
+                        schema=obj(**{k: schema for k in request}), max_tokens=2800 if provider == "gemini" else 1400)
+                    cleaned_reply = re.sub(r"^```(?:json)?\s*|\s*```$", "", reply.strip(), flags=re.I)
+                    guesses = json.loads(cleaned_reply)
             except (TimeoutError, RuntimeError, ValueError):
                 available = False
         for i, (s, index, phrase, on_screen, is_first) in enumerate(batch):
             guess = guesses.get(str(i)) if isinstance(guesses, dict) else None
+            if isinstance(guess, dict) and language == "vi":
+                # Guard against English-only headlines hallucinated on Vietnamese narration.
+                gh = str(guess.get("headline") or "").strip()
+                if gh and not re.search(r"[ăâđêôơưạ-ỹàáảãèéìíòóùúỳý0-9]", gh.casefold()):
+                    guess = {**guess, "headline": ""}
             visual_ctx = s.visual_description_vi if s.visual_description_vi != get_spoken_narration(s, language) else ""
             beat = _resolve(
                 phrase,
@@ -589,7 +649,11 @@ async def direct_lines(shots: list[Shot], language: str, progress) -> None:
                 on_screen_text=on_screen,
                 is_first=is_first,
             )
+            # Anti-repetition: avoid identical minimal_stage + action back-to-back.
+            if beat.layout == prev_layout == "minimal_stage":
+                beat.action = ("point", "walk", "wonder", "reach")[(start + i) % 4]
             previous = beat.world
+            prev_layout = beat.layout
             s.line_beats.append(beat)
     for shot in shots:
         if not shot.line_beats:

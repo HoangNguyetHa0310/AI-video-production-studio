@@ -214,18 +214,45 @@
 
               <p id="sourceNotice" class="shot-meta notice-banner" hidden></p>
 
-              <label class="field" for="providerSelect">Chế độ tạo hình
-                <select id="providerSelect" name="provider">
-                  <option value="line_art" selected>Hoạt hình nét vẽ 2D · Tự động</option>
-                  <option value="library">Kho ảnh trên máy · Không sinh ảnh</option>
-                  <option value="archive">Kho máy + Openverse · Gửi từ khóa tìm ảnh</option>
-                  <option value="auto">Sinh ảnh tự động · Gemini, OpenAI, fal, MFLUX · Có thể tính phí</option>
-                  <option value="gemini">Chỉ Gemini Native Image · Có thể tính phí</option>
-                  <option value="openai">Chỉ OpenAI · Có thể tính phí</option>
-                  <option value="mflux">Chỉ tạo ảnh trên Mac · MFLUX</option>
-                  <option value="svg_2d">Vector 2D · Chỉ xem nháp</option>
-                </select>
-              </label>
+              <div class="field provider-picker" role="radiogroup" aria-label="Chế độ tạo hình">
+                <span class="field-label">Chế độ tạo hình</span>
+                <div class="provider-cards">
+                  <button type="button" class="provider-card is-active" data-provider-card="line_art" aria-pressed="true">
+                    <div class="provider-card-head">
+                      <strong>Hoạt hình nét vẽ 2D</strong>
+                      <span class="provider-badge is-recommended">Khuyên dùng · Miễn phí</span>
+                    </div>
+                    <small>Tự dựng stickman, chữ nhấn, mốc thời gian &amp; biểu đồ theo nhịp lời (kiểu video-mau2).</small>
+                  </button>
+                  <button type="button" class="provider-card" data-provider-card="archive" aria-pressed="false">
+                    <div class="provider-card-head">
+                      <strong>Kho ảnh miễn phí</strong>
+                      <span class="provider-badge">Miễn phí</span>
+                    </div>
+                    <small>Dùng ảnh bạn tải sẵn trong máy hoặc tự tìm ảnh bản quyền mở trên Openverse.</small>
+                  </button>
+                  <button type="button" class="provider-card" data-provider-card="auto" aria-pressed="false">
+                    <div class="provider-card-head">
+                      <strong>Sinh ảnh AI</strong>
+                      <span class="provider-badge is-paid">Có thể tính phí</span>
+                    </div>
+                    <small>Gọi AI vẽ tranh minh họa 2D riêng cho từng cảnh (cần hạn mức API tạo ảnh).</small>
+                  </button>
+                </div>
+                <details class="provider-advanced">
+                  <summary>Tùy chọn kỹ thuật lẻ (Gemini / OpenAI / MFLUX / Ảnh máy)</summary>
+                  <select id="providerSelect" name="provider" aria-label="Tùy chọn kỹ thuật chế độ tạo hình">
+                    <option value="line_art" selected>Hoạt hình nét vẽ 2D · Tự động</option>
+                    <option value="library">Kho ảnh trên máy · Không tìm mạng</option>
+                    <option value="archive">Kho máy + Openverse · Miễn phí</option>
+                    <option value="auto">Sinh ảnh AI tự động · Có thể tính phí</option>
+                    <option value="gemini">Chỉ Gemini Native Image · Có thể tính phí</option>
+                    <option value="openai">Chỉ OpenAI · Có thể tính phí</option>
+                    <option value="mflux">Chỉ tạo ảnh trên Mac · MFLUX</option>
+                    <option value="svg_2d">Vector 2D · Chỉ xem nháp</option>
+                  </select>
+                </details>
+              </div>
               <label class="check-row subtitles-option"><input type="checkbox" id="subtitlesCheck" name="subtitles" checked><span><strong>Phụ đề tự động</strong><small>Theo cụm lời, tô từng từ khi có mốc đọc</small></span></label>
 
             </details>

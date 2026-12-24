@@ -133,31 +133,64 @@ const StatCallout: React.FC<{beat: LineBeat; t: number; p: number; vertical: boo
   const val = beat.stat_value || '6 / 10';
   const ratioM = val.match(/(\d+)\s*\/\s*(\d+)/);
   const pctM = val.match(/(\d+)\s*%/);
+  const isRatio = Boolean(ratioM || pctM);
   const litCount = ratioM
     ? Math.min(10, Math.round((Number(ratioM[1]) / Math.max(1, Number(ratioM[2]))) * 10))
-    : pctM ? Math.min(10, Math.round(Number(pctM[1]) / 10)) : 6;
-  const topY = vertical ? 40 : 115;
+    : pctM ? Math.min(10, Math.round(Number(pctM[1]) / 10)) : 0;
+  const topY = vertical ? 45 : 120;
   return <g>
     {beat.stat_label && <text x="800" y={topY} textAnchor="middle" fill="#b8c4c7"
       fontFamily={font} fontSize="32" fontWeight="600" opacity={pop}>{beat.stat_label}</text>}
-    <text x="800" y={topY + 110} textAnchor="middle" fill={ember}
-      fontFamily={font} fontSize="108" fontWeight="800" letterSpacing="-0.03em"
-      transform={`translate(800 ${topY + 80}) scale(${0.86 + 0.14 * pop}) translate(-800 ${-(topY + 80)})`}>
+    <text x="800" y={topY + 115} textAnchor="middle" fill={ember}
+      fontFamily={font} fontSize={val.length > 8 ? '82' : '108'} fontWeight="800" letterSpacing="-0.03em"
+      transform={`translate(800 ${topY + 85}) scale(${0.86 + 0.14 * pop}) translate(-800 ${-(topY + 85)})`}>
       {val}
     </text>
-    <line x1="480" y1="749" x2="1120" y2="749" stroke="#364145" strokeWidth="3"/>
-    {range(10).map(i => {
-      const lit = i < litCount && p * 10 >= i * 0.45;
-      const x = 512 + i * 64;
-      return <g key={i} transform={`translate(${x} 748)`} opacity={lit ? 1 : 0.28}>
-        <circle cx="0" cy="-148" r="19" fill={lit ? white : '#5a666a'}/>
-        <path d="M0 -128 V-58 M0 -110 L-16 -76 M0 -110 L16 -76 M0 -58 L-14 0 M0 -58 L14 0"
-          stroke={lit ? white : '#5a666a'} strokeWidth="4.5" strokeLinecap="round" fill="none"/>
-        {lit && <path d="M-9 -185 L-2 -177 L11 -195" stroke={ember} strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" fill="none"/>}
-      </g>;
+    {isRatio ? <>
+      <line x1="480" y1="749" x2="1120" y2="749" stroke="#364145" strokeWidth="3"/>
+      {range(10).map(i => {
+        const lit = i < litCount && p * 10 >= i * 0.45;
+        const x = 512 + i * 64;
+        return <g key={i} transform={`translate(${x} 748)`} opacity={lit ? 1 : 0.28}>
+          <circle cx="0" cy="-148" r="19" fill={lit ? white : '#5a666a'}/>
+          <path d="M0 -128 V-58 M0 -110 L-16 -76 M0 -110 L16 -76 M0 -58 L-14 0 M0 -58 L14 0"
+            stroke={lit ? white : '#5a666a'} strokeWidth="4.5" strokeLinecap="round" fill="none"/>
+          {lit && <path d="M-9 -185 L-2 -177 L11 -195" stroke={ember} strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" fill="none"/>}
+        </g>;
+      })}
+    </> : <>
+      <rect x="510" y={topY + 175} width="580" height="14" rx="7" fill="#1e2528"/>
+      <rect x="510" y={topY + 175} width={580 * pop} height="14" rx="7" fill={ember}/>
+      <g transform="translate(800 748) scale(0.86)">
+        <Actor action={beat.action} t={t} emotion={beat.emotion}/>
+      </g>
+    </>}
+    <path d={starPath} fill={white} opacity={0.45 + 0.25 * Math.sin(t * 4)}
+      transform={`translate(800 ${topY + 235}) scale(${0.45 + 0.06 * Math.sin(t * 3)})`}/>
+  </g>;
+};
+
+const TimelineLayout: React.FC<{beat: LineBeat; t: number; p: number; vertical: boolean}> = ({beat, t, p, vertical}) => {
+  const grow = 1 - Math.pow(1 - clamp(p * 2.5), 3);
+  const dateText = beat.stat_value || beat.items?.[0] || '1812';
+  const y = vertical ? 360 : 380;
+  return <g>
+    <HeadlineBanner text={beat.headline} p={p} y={vertical ? 40 : 110}/>
+    <text x="800" y={y - 60} textAnchor="middle" fill={ember}
+      fontFamily={font} fontSize="64" fontWeight="800" letterSpacing="-0.02em" opacity={grow}>
+      {dateText}
+    </text>
+    <line x1="470" y1={y + 40} x2="1130" y2={y + 40} stroke="#384347" strokeWidth="4" strokeLinecap="round"/>
+    <line x1="470" y1={y + 40} x2={470 + 660 * grow} y2={y + 40} stroke={ember} strokeWidth="5" strokeLinecap="round"/>
+    {range(7).map(i => {
+      const cx = 490 + i * 103;
+      const active = grow >= i / 6.5;
+      return <circle key={i} cx={cx} cy={y + 40} r={active ? 10 : 6}
+        fill={active ? ember : '#4a5559'} stroke={active ? white : 'none'} strokeWidth="2.5"/>;
     })}
-    <path d={starPath} fill={white} opacity={0.5 + 0.3 * Math.sin(t * 4)}
-      transform={`translate(800 ${topY + 175}) scale(${0.55 + 0.08 * Math.sin(t * 3)})`}/>
+    <g transform={`translate(${540 + 460 * grow} 748) scale(0.75)`}>
+      <Actor action="walk" t={t} emotion={beat.emotion}/>
+    </g>
   </g>;
 };
 
@@ -246,7 +279,9 @@ export const LineArtShot: React.FC<{shot:ShotProps}> = ({shot}) => {
         <ComparisonLayout beat={beat} t={t} p={p} vertical={vertical}/>
       ) : layout === 'dialogue' ? (
         <DialogueLayout beat={beat} t={t} p={p} vertical={vertical}/>
-      ) : layout === 'icon_strip' || layout === 'timeline' ? (
+      ) : layout === 'timeline' ? (
+        <TimelineLayout beat={beat} t={t} p={p} vertical={vertical}/>
+      ) : layout === 'icon_strip' ? (
         <IconStripLayout beat={beat} t={t} p={p} vertical={vertical}/>
       ) : (
         <>

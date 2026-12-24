@@ -72,24 +72,30 @@ class Settings:
     remotion_concurrency: int
     asset_concurrency: int
     chrome_no_sandbox: bool
-    llm_provider: str = "ollama"
+    llm_provider: str = "gemini"
+    gemini_llm_model: str = "gemini-4-hydrogen"
     ollama_base_url: str = "http://127.0.0.1:11434"
-    ollama_model: str = "qwen3:4b"
+    ollama_model: str = "qwen3:8b"
 
     @property
     def llm_model(self) -> str:
-        return self.ollama_model if self.llm_provider == "ollama" else self.nhubcode_model
+        if self.llm_provider == "gemini":
+            return self.gemini_llm_model
+        if self.llm_provider == "ollama":
+            return self.ollama_model
+        return self.nhubcode_model
 
 
 def get_settings() -> Settings:
     vals = dotenv_values(ENV_PATH) if ENV_PATH.exists() else {}
     provider = (vals.get("LLM_PROVIDER") or os.getenv("LLM_PROVIDER") or "ollama").strip().lower()
-    if provider not in {"ollama", "nhubcode"}:
-        raise ValueError("LLM_PROVIDER phải là ollama hoặc nhubcode.")
+    if provider not in {"gemini", "ollama", "nhubcode"}:
+        raise ValueError("LLM_PROVIDER phải là gemini, ollama hoặc nhubcode.")
     return Settings(
         llm_provider=provider,
+        gemini_llm_model=(vals.get("GEMINI_LLM_MODEL") or os.getenv("GEMINI_LLM_MODEL") or "gemini-4-hydrogen").strip(),
         ollama_base_url=(vals.get("OLLAMA_BASE_URL") or os.getenv("OLLAMA_BASE_URL") or "http://127.0.0.1:11434").strip().rstrip("/"),
-        ollama_model=(vals.get("OLLAMA_MODEL") or os.getenv("OLLAMA_MODEL") or "qwen3:4b").strip(),
+        ollama_model=(vals.get("OLLAMA_MODEL") or os.getenv("OLLAMA_MODEL") or "qwen3:8b").strip(),
         nhubcode_base_url=(vals.get("NHUBCODE_BASE_URL") or os.getenv("NHUBCODE_BASE_URL") or "https://api.nhubcode.io.vn/v1").rstrip("/"),
         nhubcode_model=(vals.get("NHUBCODE_MODEL") or os.getenv("NHUBCODE_MODEL") or "claude-sonet-5.5-high").strip(),
         nhubcode_api_key=(vals.get("NHUBCODE_API_KEY") or os.getenv("NHUBCODE_API_KEY") or "").strip(),
@@ -115,6 +121,7 @@ def get_settings() -> Settings:
 def update_env_settings(updates: dict[str, str]) -> Settings:
     allowed_keys = {
         "LLM_PROVIDER",
+        "GEMINI_LLM_MODEL",
         "OLLAMA_MODEL",
         "NHUBCODE_BASE_URL",
         "NHUBCODE_MODEL",

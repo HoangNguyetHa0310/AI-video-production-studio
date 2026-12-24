@@ -37,7 +37,8 @@ const Mountains: React.FC<{t:number}> = ({t}) => <>
 
 export const LineWorld: React.FC<{beat: LineBeat; t: number; id: string}> = ({beat,t,id}) => {
   const {world,subject} = beat;
-  const sun = subject === 'sun';
+  const isGraphicLayout = Boolean(beat.layout && beat.layout !== 'minimal_stage' && beat.layout !== 'title_card');
+  const sun = subject === 'sun' && !isGraphicLayout;
   const minimal = world === 'minimal';
   const peak = world === 'peak' && !sun;
   const sea = world === 'sea' || world === 'deep';

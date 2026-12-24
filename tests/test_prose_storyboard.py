@@ -61,6 +61,21 @@ class ProseStoryboardTests(unittest.TestCase):
         self.assertIn("comparison", layouts)
         self.assertIn("icon_strip", layouts)
 
+    def test_date_milestones_use_timeline_and_never_misparse_as_duration(self):
+        from backend.services.line_story import _resolve
+        b1 = _resolve("Tháng 12 năm 1812. Giữa cánh đồng tuyết trắng xóa.", 0, {"subject": "sun"}, "minimal", 0)
+        self.assertEqual(b1.layout, "timeline")
+        self.assertEqual(b1.stat_value, "Tháng 12/1812")
+        self.assertNotEqual(b1.subject, "sun")
+
+        b2 = _resolve("Ngày 24 tháng 6 năm 1812, Đại quân vượt sông Niemen.", 0, {"subject": "sun"}, "minimal", 1)
+        self.assertEqual(b2.layout, "timeline")
+        self.assertEqual(b2.stat_value, "24/6/1812")
+
+        b3 = _resolve("Họ bước vào nước Nga với khoảng sáu trăm nghìn người.", 0, {}, "snow", 2)
+        self.assertEqual(b3.layout, "stat_callout")
+        self.assertEqual(b3.stat_value, "600,000")
+
     def test_real_napoleon_project_raw_input_parses_cleanly(self):
         proj_path = Path("projects/20261223-100351-0dd63c/project.json")
         if not proj_path.exists():
