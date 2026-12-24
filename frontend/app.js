@@ -105,7 +105,7 @@ function updateActivePresetBadge() {
   const preset = state.projectId ? state.project?.style_snapshot : state.stylePresets.find(p => p.id === state.selectedPresetId);
   if (preset) {
     const provider = state.projectId ? state.project?.visual_provider : el('providerSelect').value;
-    badge.textContent = provider === 'line_art' && !['motion_graphic_ui', 'data_race'].includes(preset.visual_mode)
+    badge.textContent = ['line_art', 'bouzuu_comic'].includes(provider) && !['motion_graphic_ui', 'data_race'].includes(preset.visual_mode)
       ? 'Hoạt hình nét vẽ 2D' : presetName(preset);
     badge.hidden = false;
   } else {
@@ -223,7 +223,7 @@ async function extractPresetFromTemplate(filename, button) {
 /* ── Create Form ──────────────────────────────────────────────────────────── */
 function updateDrawingMode() {
   const mode = el('providerSelect').value;
-  const line = mode === 'line_art';
+  const line = mode === 'line_art' || mode === 'bouzuu_comic';
   const preset = state.stylePresets.find(p => p.id === state.selectedPresetId);
   const graphic = ['data_race', 'motion_graphic_ui'].includes(preset?.visual_mode);
   el('lineExample').hidden = el('lineHint').hidden = !line || graphic;
@@ -968,7 +968,7 @@ function renderShots(project) {
     const id = escapeHtml(shot.shot_id);
     const motion = shot.shot_type === 'motion_graphic';
     const template = shot.scene_template || 'none';
-    const line = template === 'line_art';
+    const line = template === 'line_art' || template === 'bouzuu_comic';
     const templatePreview = templatePreviews[template];
     const beats = !line && !motion && !templatePreview ? shot.beats || [] : [];
     const subShots = shot.sub_shots || [];

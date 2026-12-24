@@ -219,12 +219,12 @@
               <div class="field provider-picker" role="radiogroup" aria-label="Chế độ tạo hình">
                 <span class="field-label">Chế độ tạo hình</span>
                 <div class="provider-cards">
-                  <button type="button" class="provider-card is-active" data-provider-card="pollinations" aria-pressed="true">
+                  <button type="button" class="provider-card is-active" data-provider-card="bouzuu_comic" aria-pressed="true">
                     <div class="provider-card-head">
                       <strong>Hoạt hình 2D Comic (Kiểu Bouzuu)</strong>
-                      <span class="provider-badge is-recommended">Khuyên dùng · Miễn phí</span>
+                      <span class="provider-badge is-recommended">Khuyên dùng · 0 USD</span>
                     </div>
-                    <small>Tự sinh tranh hoạt hình 2D riêng cho từng cảnh (viền đen dày, bối cảnh chi tiết, không lặp cảnh).</small>
+                    <small>Nhân vật đầu tròn viền đen dày &amp; bối cảnh 2D tông xám chuẩn Bouzuu bằng Remotion (đồng nhất 100%, không watermark).</small>
                   </button>
                   <button type="button" class="provider-card" data-provider-card="line_art" aria-pressed="false">
                     <div class="provider-card-head">
@@ -251,8 +251,9 @@
                 <details class="provider-advanced">
                   <summary>Tùy chọn kỹ thuật lẻ (Gemini / OpenAI / MFLUX / Ảnh máy)</summary>
                   <select id="providerSelect" name="provider" aria-label="Tùy chọn kỹ thuật chế độ tạo hình">
-                    <option value="pollinations" selected>Hoạt hình 2D Comic · Pollinations Flux miễn phí</option>
+                    <option value="bouzuu_comic" selected>Hoạt hình 2D Comic · Remotion Bouzuu (0 USD)</option>
                     <option value="line_art">Hoạt hình nét vẽ 2D · Tự động</option>
+                    <option value="pollinations">Pollinations Flux (Thử nghiệm)</option>
                     <option value="library">Kho ảnh trên máy · Không tìm mạng</option>
                     <option value="archive">Kho máy + Openverse · Miễn phí</option>
                     <option value="auto">Sinh ảnh AI tự động · Có thể tính phí</option>

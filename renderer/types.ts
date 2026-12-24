@@ -119,7 +119,7 @@ export interface ShotProps {
   narration_en: string;
   visual_description_vi: string;
   shot_type: '2d_cinematic' | 'motion_graphic';
-  scene_template?: 'line_art' | 'none' | 'cretaceous_coast' | 'parallax_city_walk' | 'control_room' | 'signal_network' | 'orbital_system';
+  scene_template?: 'line_art' | 'bouzuu_comic' | 'none' | 'cretaceous_coast' | 'parallax_city_walk' | 'control_room' | 'signal_network' | 'orbital_system';
   scene_content?: SceneContent;
   art_prompt_en: string;
   atmosphere_vfx:

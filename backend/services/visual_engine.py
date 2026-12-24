@@ -439,7 +439,7 @@ def _resolve_provider_order(visual_provider: str) -> list[str]:
         return [visual_provider]
     if visual_provider == "pollinations":
         return ["pollinations"]
-    if visual_provider in ("archive", "library", "line_art"):
+    if visual_provider in ("archive", "library", "line_art", "bouzuu_comic"):
         return []
     # "auto" or "ai_image": cloud APIs first, then local 0 USD mflux MLX, then free Pollinations Flux.
     return ["gemini", "openai", "fal", "mflux", "pollinations"]

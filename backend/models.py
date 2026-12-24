@@ -192,7 +192,7 @@ class Shot(BaseModel):
     narration_en: str = ""
     visual_description_vi: str = ""
     shot_type: Literal["2d_cinematic", "motion_graphic"] = "2d_cinematic"
-    scene_template: SceneTemplate | Literal["line_art"] = "none"
+    scene_template: SceneTemplate | Literal["line_art", "bouzuu_comic"] = "none"
     line_beats: list[LineBeat] = Field(default_factory=list)
     scene_content: SceneContent = Field(default_factory=SceneContent)
     review_notes: list[str] = Field(default_factory=list)
@@ -260,7 +260,7 @@ class Project(BaseModel):
     qa_events: list[dict] = Field(default_factory=list)
     target_duration_sec: Optional[int] = None
     thumbnail_url: Optional[str] = None
-    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d", "mflux", "library", "archive", "line_art", "pollinations"] = "auto"
+    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d", "mflux", "library", "archive", "line_art", "bouzuu_comic", "pollinations"] = "auto"
     subtitles_enabled: bool = True
     status: Literal[
         "created",
@@ -298,7 +298,7 @@ class CreateProjectRequest(BaseModel):
     visual_style: str = "dark_historical_2d"
     style_preset_id: str = ""
     target_duration_sec: Optional[int] = Field(default=None, ge=30, le=1800)
-    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d", "mflux", "library", "archive", "line_art", "pollinations"] = "line_art"
+    visual_provider: Literal["auto", "gemini", "openai", "ai_image", "svg_2d", "mflux", "library", "archive", "line_art", "bouzuu_comic", "pollinations"] = "line_art"
     subtitles_enabled: bool = True
     auto_run_full_pipeline: bool = True
 

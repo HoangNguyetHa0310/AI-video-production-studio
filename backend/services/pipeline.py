@@ -421,7 +421,7 @@ def validate_storyboard(parsed: dict, raw_input: str = "", input_mode: str = "sc
 
 def _configure_illustrations(project: Project) -> None:
     project.visual_notice = ""
-    if project.visual_provider == "line_art":
+    if project.visual_provider in ("line_art", "bouzuu_comic"):
         return
     if project.visual_provider == "svg_2d":
         project.visual_notice = "Vector chỉ dùng phác thảo. Thay ảnh trước khi xuất."
@@ -479,7 +479,7 @@ async def step1_parse_storyboard(project_id: str) -> Project:
         save_project(project)
 
     parsed = None
-    if (project.visual_provider == "line_art" and project.input_mode == "script"
+    if (project.visual_provider in ("line_art", "bouzuu_comic") and project.input_mode == "script"
             and (not preset_obj or preset_obj.visual_mode not in ("motion_graphic_ui", "data_race"))):
         parsed = script_board(project.raw_input, effective_lang)
     if parsed is None:
@@ -597,8 +597,12 @@ async def step1_parse_storyboard(project_id: str) -> Project:
         hashtags=[str(h) for h in (seo_raw.get("hashtags") or [])],
     )
     project.shots = shots
-    if project.visual_provider == "line_art":
+    if project.visual_provider in ("line_art", "bouzuu_comic"):
         await direct_lines(project.shots, effective_lang, parsing_progress)
+        if project.visual_provider == "bouzuu_comic":
+            for s in project.shots:
+                if s.scene_template == "line_art":
+                    s.scene_template = "bouzuu_comic"
     _configure_illustrations(project)
     _recompute_timeline_and_chapters(project)
     project.status = "ready_to_generate"
@@ -655,7 +659,7 @@ async def _align_existing(project: Project, shot: Shot) -> None:
 def _schedule(project: Project, shot: Shot) -> None:
     if shot.review_status == "locked":
         return
-    if shot.scene_template == "line_art":
+    if shot.scene_template in ("line_art", "bouzuu_comic"):
         return
     if shot.scene_template == "none":
         _fit_beats_to_duration(shot)
@@ -687,8 +691,10 @@ async def _artwork(project: Project, shot: Shot, ratio: str, *, regenerate: bool
     if shot.shot_type == "motion_graphic":
         shot.visual_source = f"remotion_{shot.motion_graphic.template}"
         return
-    if project.visual_provider == "line_art" and shot.scene_template == "none":
+    if project.visual_provider in ("line_art", "bouzuu_comic") and shot.scene_template == "none":
         await direct_lines([shot], _project_language(project), lambda _: None)
+        if project.visual_provider == "bouzuu_comic" and shot.scene_template == "line_art":
+            shot.scene_template = "bouzuu_comic"
     if shot.scene_template != "none":
         if not shot.image_url:
             shot.visual_source = f"remotion_{shot.scene_template}"
@@ -910,10 +916,14 @@ async def step2_generate_assets(project_id: str) -> Project:
                 await asyncio.gather(*(process(i, s, True) for i, s in active if not s.voice_url))
                 _recompute_timeline_and_chapters(project)
             _normalize_data_race_continuity(project.shots, _project_language(project))
-            if project.visual_provider == "line_art":
-                missing = [s for _, s in active if s.scene_template == "line_art" and not s.line_beats]
+            if project.visual_provider in ("line_art", "bouzuu_comic"):
+                missing = [s for _, s in active if s.scene_template in ("line_art", "bouzuu_comic") and not s.line_beats]
                 if missing:
                     await direct_lines(missing, _project_language(project), lambda _: None)
+                    if project.visual_provider == "bouzuu_comic":
+                        for s in missing:
+                            if s.scene_template == "line_art":
+                                s.scene_template = "bouzuu_comic"
             _set_stage(project, "visual", f"Giọng và khoảng nghỉ dài {project.total_duration_sec:.1f}s. Đang tạo hình và SFX.")
             project.progress_percent = 40
             save_project(project)
@@ -1046,7 +1056,7 @@ def composition_props(project: Project, single: Shot | None = None) -> dict:
 def _line_previews(project: Project, movie: Path) -> None:
     """Timeline thumbnails are actual frames. They are never inputs to the animation."""
     for shot in project.shots:
-        if shot.scene_template != "line_art":
+        if shot.scene_template not in ("line_art", "bouzuu_comic"):
             continue
         thumb = project_dir(project.id) / "assets" / f"line_{shot.shot_id}.jpg"
         try:
@@ -1106,7 +1116,7 @@ async def _step3_render_video_unlocked(
     project.subtitles_enabled = subs_on
     _normalize_data_race_continuity(project.shots, _project_language(project))
     for idx, shot in enumerate(project.shots):
-        if shot.scene_template == "line_art" and not shot.line_beats:
+        if shot.scene_template in ("line_art", "bouzuu_comic") and not shot.line_beats:
             raise ValueError(f"Cảnh {shot.shot_id} thiếu chuyển động. Hãy tiếp tục sản xuất trước khi xuất.")
         if shot.asset_manifest.get("pending"):
             raise ValueError(f"Cảnh {shot.shot_id} chưa cập nhật. Hãy tiếp tục sản xuất trước khi xuất.")
@@ -1215,7 +1225,7 @@ async def _step3_render_video_unlocked(
         ]
         if any(shot.scene_template == "cretaceous_coast" for shot in project.shots):
             cmd.append("--gl=swangle")
-        if project.visual_provider == "line_art" and all(
+        if project.visual_provider in ("line_art", "bouzuu_comic") and all(
             s.scene_template != "none" or s.shot_type == "motion_graphic" for s in project.shots
         ):
             # These scenes contain no staticFile references. Avoid copying older projects into Chrome.
@@ -1259,7 +1269,7 @@ async def _step3_render_video_unlocked(
 
     project.quality_checks.update(inspect_render(final_mp4, target_ratio, project.total_duration_sec, exports_dir / "subtitles_en.srt", subs_on))
 
-    if project.visual_provider == "line_art":
+    if project.visual_provider in ("line_art", "bouzuu_comic"):
         await asyncio.to_thread(_line_previews, project, final_mp4)
 
     # 5. Automated Render Self-QA + Gemini Vision QA (contact sheet)
@@ -1381,8 +1391,11 @@ async def regenerate_shot_asset(
         raise ValueError("Loại tài nguyên không hợp lệ.")
     invalidate_outputs(project)
     shot.preview_url = None
-    if shot.scene_template == "line_art":
+    if shot.scene_template in ("line_art", "bouzuu_comic"):
+        target_tpl = shot.scene_template
         await direct_lines([shot], _project_language(project), lambda _: None)
+        if target_tpl == "bouzuu_comic" and shot.scene_template == "line_art":
+            shot.scene_template = "bouzuu_comic"
         shot.sfx_url = None
     if target in ("audio", "all"):
         await _record(project, shot)
@@ -1391,7 +1404,7 @@ async def regenerate_shot_asset(
         _normalize_data_race_continuity(project.shots, _project_language(project))
         await _make_sfx(project, shot, project.shots.index(shot))
         shot.asset_manifest["voice"] = shot.voice_url
-    if shot.scene_template == "line_art" and target == "visual":
+    if shot.scene_template in ("line_art", "bouzuu_comic") and target == "visual":
         await _make_sfx(project, shot, project.shots.index(shot))
     if target in ("visual", "all"):
         await _artwork(project, shot, project.aspect_ratio, regenerate=True)
