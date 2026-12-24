@@ -1753,17 +1753,18 @@ if (window.CineUI) {
     if (val && val.startsWith('preset:')) {
       const pid = val.slice(7);
       const preset = customPresets.find((p) => p.id === pid);
-      if (preset) {
-        const imgUrl = `/api/style-presets/${encodeURIComponent(pid)}/preview`;
-        if (visual) {
-          visual.innerHTML = `<img src="${imgUrl}" alt="${escapeHtml(preset.name)}" onerror="this.outerHTML='<div style=\\'padding:24px;text-align:center;color:#94a3b8\\'><strong>${escapeHtml(preset.name)}</strong><br><small>Màu nền ${escapeHtml(preset.bg_color || '#111')} · Nhấn ${escapeHtml(preset.accent_color || '#8b5cf6')}</small></div>'">`;
-        }
-        if (caption) {
-          caption.textContent = `${preset.name} · Học từ ${preset.source_video || 'video mẫu'} (${preset.visual_mode || '2D'}, cắt ${preset.min_cut_sec}–${preset.max_cut_sec}s).`;
-        }
-        if (typeof state !== 'undefined') state.selectedPresetId = preset.id;
-        return;
+      const label = preset?.name || document.querySelector(`#styleGallerySelect option[value="${CSS.escape(val)}"]`)?.textContent || pid;
+      const imgUrl = `/api/style-presets/${encodeURIComponent(pid)}/preview?v=${Date.now()}`;
+      if (visual) {
+        visual.innerHTML = `<img src="${imgUrl}" alt="${escapeHtml(label)}">`;
       }
+      if (caption) {
+        caption.textContent = preset
+          ? `${preset.name} · Học từ ${preset.source_video || 'video mẫu'} (${preset.visual_mode || '2D'}, cắt ${preset.min_cut_sec}–${preset.max_cut_sec}s).`
+          : `${label} · Style từ Kho Style.`;
+      }
+      if (typeof state !== 'undefined') state.selectedPresetId = pid;
+      return;
     }
     const cfg = BUILTIN_STYLES[val] || BUILTIN_STYLES.bouzuu_comic;
     const provSel = document.getElementById('providerSelect');
