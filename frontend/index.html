@@ -145,7 +145,7 @@
             </details>
             <p class="field-feedback" id="productionError" role="alert" hidden></p>
 
-            <details class="reference-panel" id="referencePanel">
+            <details class="reference-panel" id="referencePanel" hidden>
               <summary>
                 <span class="feature-icon"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg></span>
                 <span><strong>Phân tích nhịp cắt từ tệp tải lên</strong><small>Đo tốc độ cắt cảnh cục bộ (tùy chọn bổ sung)</small></span>
@@ -174,11 +174,20 @@
           <section class="panel production-options" aria-labelledby="optionsTitle">
             <div class="panel-header">
               <div>
-                <h2 id="optionsTitle">Hoạt hình nét vẽ 2D</h2>
-                <p id="lineHint">Giọng đọc và thời lượng theo kịch bản.</p>
+                <h2 id="optionsTitle">Phong cách video (Style)</h2>
+                <p id="lineHint">Chọn phong cách để xem trước mẫu hình ảnh bên dưới.</p>
               </div>
             </div>
-            <img id="lineExample" alt="Khung hình mẫu với nhân vật nét trắng dưới ánh sao" width="960" height="540" src="/static/line-art-preview.jpg">
+            <div id="styleGalleryTabs" class="style-gallery-tabs" role="tablist" aria-label="Chọn phong cách video">
+              <button type="button" class="style-tab is-active" data-style-choice="bouzuu_comic" role="tab" aria-selected="true">2D Comic Bouzuu</button>
+              <button type="button" class="style-tab" data-style-choice="line_art" role="tab" aria-selected="false">2D Nét vẽ tối giản</button>
+              <button type="button" class="style-tab" data-style-choice="star_trail_race" role="tab" aria-selected="false">Đua dữ liệu</button>
+            </div>
+            <div id="stylePreviewStage" class="style-preview-stage">
+              <div id="stylePreviewVisual" class="style-preview-visual"></div>
+              <p id="stylePreviewCaption" class="style-preview-caption"></p>
+            </div>
+            <img id="lineExample" alt="Khung hình mẫu" width="960" height="540" src="/static/line-art-preview.jpg" hidden>
 
             <fieldset class="duration-picker" hidden>
               <legend>Thời lượng mục tiêu</legend>

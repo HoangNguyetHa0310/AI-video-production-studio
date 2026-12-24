@@ -1598,3 +1598,99 @@ if (window.CineUI) {
 } else {
   el('workspace').textContent = 'Thiếu gói giao diện. Chạy npm ci và npm run build:preview trong thư mục dự án, rồi tải lại trang.';
 }
+
+// Style Gallery live preview switcher (v15)
+(() => {
+  const STYLE_PREVIEWS = {
+    bouzuu_comic: {
+      caption: 'Hoạt hình 2D Comic kiểu Bouzuu · Nhân vật đầu tròn viền đen dày, nền xám trầm, phụ đề hộp trắng (0 USD).',
+      provider: 'bouzuu_comic',
+      visualStyle: 'bouzuu_comic_2d',
+      presetId: 'dark_documentary_2d',
+      html: `<svg viewBox="0 0 640 360" xmlns="http://www.w3.org/2000/svg">
+        <rect width="640" height="360" fill="#4f595c"/>
+        <rect x="34" y="18" width="260" height="288" fill="#9ea8a9" stroke="#111416" stroke-width="4"/>
+        <line x1="164" y1="18" x2="164" y2="306" stroke="#111416" stroke-width="4"/>
+        <rect x="430" y="28" width="76" height="100" fill="#7c8587" stroke="#111416" stroke-width="3"/>
+        <rect x="456" y="245" width="184" height="115" fill="#2c3336" stroke="#111416" stroke-width="4"/>
+        <g transform="translate(390 218)">
+          <path d="M-26 24 L-48 88 M26 24 L52 72" stroke="#111416" stroke-width="6" stroke-linecap="round"/>
+          <path d="M-28 20 Q-28 4 0 4 Q28 4 28 20 L34 106 H-34 Z" fill="#7c6e4b" stroke="#111416" stroke-width="4"/>
+          <g transform="translate(0 -32)">
+            <ellipse rx="38" ry="35" fill="#ecefed" stroke="#111416" stroke-width="4"/>
+            <path d="M-36 -10 Q-30 -38 0 -38 Q30 -38 36 -10 Q18 -18 0 -14 Q-18 -18 -36 -10 Z" fill="#4b392c" stroke="#111416" stroke-width="3.5"/>
+            <circle cx="-14" cy="-2" r="3.5" fill="#111416"/><circle cx="14" cy="-2" r="3.5" fill="#111416"/>
+            <path d="M-22 -12 L-6 -8 M22 -12 L6 -8" stroke="#111416" stroke-width="3" stroke-linecap="round"/>
+            <path d="M-1 0 L-4 9 L3 9" fill="none" stroke="#111416" stroke-width="2.5"/>
+            <path d="M-7 19 L7 18" stroke="#111416" stroke-width="2.8" stroke-linecap="round"/>
+          </g>
+        </g>
+        <g transform="translate(192 246) scale(1.22)">
+          <path d="M-28 20 Q-28 4 0 4 Q28 4 28 20 L34 106 H-34 Z" fill="#4d6578" stroke="#111416" stroke-width="4"/>
+          <ellipse cy="-32" rx="38" ry="35" fill="#ecefed" stroke="#111416" stroke-width="4"/>
+          <path d="M-39 -36 Q-40 -70 0 -70 Q40 -70 39 -36 Q24 -22 0 -26 Q-24 -22 -39 -36 Z" fill="#2c3338" stroke="#111416" stroke-width="4"/>
+        </g>
+        <rect x="175" y="308" width="290" height="34" rx="4" fill="#ffffff" stroke="#111416" stroke-width="2"/>
+        <text x="320" y="330" text-anchor="middle" fill="#111416" font-family="Inter,sans-serif" font-size="15" font-weight="700">khuôn mặt không chút huyết sắc.</text>
+      </svg>`,
+    },
+    line_art: {
+      caption: 'Hoạt hình nét vẽ 2D tối giản · Nhân vật Stickman nét trắng trên nền tối, chữ nhấn & biểu đồ (0 USD).',
+      provider: 'line_art',
+      visualStyle: 'dark_historical_2d',
+      presetId: 'dark_documentary_2d',
+      html: `<img src="/static/line-art-preview.jpg" alt="Mẫu Hoạt hình nét vẽ 2D tối giản">`,
+    },
+    star_trail_race: {
+      caption: 'Đua dữ liệu Star Trail · Vệt sáng đua thứ hạng theo thời gian, HUD NO.1 & hiệu ứng vượt ngôi (0 USD).',
+      provider: 'line_art',
+      visualStyle: 'dark_historical_2d',
+      presetId: 'star_trail_race',
+      html: `<svg viewBox="0 0 640 360" xmlns="http://www.w3.org/2000/svg">
+        <rect width="640" height="360" fill="#060913"/>
+        <path d="M40 270 Q200 250 320 180 T580 90" fill="none" stroke="#38bdf8" stroke-width="5" stroke-linecap="round"/>
+        <path d="M40 210 Q220 220 340 205 T580 155" fill="none" stroke="#a855f7" stroke-width="4" stroke-linecap="round" opacity="0.85"/>
+        <path d="M40 150 Q210 140 330 230 T580 235" fill="none" stroke="#f97316" stroke-width="4" stroke-linecap="round" opacity="0.8"/>
+        <circle cx="580" cy="90" r="8" fill="#ffffff"/>
+        <rect x="28" y="24" width="168" height="44" rx="8" fill="rgba(15,23,42,0.85)" stroke="rgba(56,189,248,0.5)"/>
+        <text x="44" y="51" fill="#38bdf8" font-family="Inter,sans-serif" font-size="16" font-weight="800">NO.1 · 2026</text>
+      </svg>`,
+    },
+  };
+
+  function applyStyleChoice(choice) {
+    const cfg = STYLE_PREVIEWS[choice] || STYLE_PREVIEWS.bouzuu_comic;
+    const visual = document.getElementById('stylePreviewVisual');
+    const caption = document.getElementById('stylePreviewCaption');
+    if (visual) visual.innerHTML = cfg.html;
+    if (caption) caption.textContent = cfg.caption;
+    document.querySelectorAll('#styleGalleryTabs .style-tab').forEach((btn) => {
+      const active = btn.dataset.styleChoice === choice;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+    const provSel = document.getElementById('providerSelect');
+    if (provSel && provSel.value !== cfg.provider) {
+      provSel.value = cfg.provider;
+      provSel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    const styleSel = document.getElementById('styleSelect');
+    if (styleSel && cfg.visualStyle) {
+      styleSel.value = cfg.visualStyle;
+    }
+    if (typeof state !== 'undefined' && cfg.presetId) {
+      state.selectedPresetId = cfg.presetId;
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const tabs = document.getElementById('styleGalleryTabs');
+    if (!tabs) return;
+    tabs.addEventListener('click', (e) => {
+      const btn = e.target.closest('.style-tab[data-style-choice]');
+      if (!btn) return;
+      applyStyleChoice(btn.dataset.styleChoice);
+    });
+    applyStyleChoice('bouzuu_comic');
+  });
+})();
