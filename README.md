@@ -50,7 +50,7 @@ brew install --cask google-chrome ollama
 ### Bước 1: Clone dự án về máy
 
 ```bash
-git clone https://github.com/HoangNguyetHa0310/AI-video-production-studio.git
+git clone https://github.com/hoangpv0310/AI-video-production-studio.git
 cd AI-video-production-studio
 ```
 
