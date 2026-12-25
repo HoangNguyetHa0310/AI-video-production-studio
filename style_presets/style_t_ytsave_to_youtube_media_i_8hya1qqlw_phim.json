@@ -1,0 +1,33 @@
+{
+  "id": "style_t_ytsave_to_youtube_media_i_8hya1qqlw_phim",
+  "name": "Style từ YTSave.to_YouTube_Media_I_8hya1QQlw_Phim-Kinh-Dị-Hay-MÃ-QUÉT-TỬ-THI-Phim-kinh-dị-BOUZUU-Gấu-Review_003_480p",
+  "description": "Giải phẫu tự động từ YTSave.to_YouTube_Media_I_8hya1QQlw_Phim-Kinh-Dị-Hay-MÃ-QUÉT-TỬ-THI-Phim-kinh-dị-BOUZUU-Gấu-Review_003_480p.mp4 (854x480, 1616s, nền tối).",
+  "visual_mode": "hybrid",
+  "aspect_ratio": "16:9",
+  "bg_color": "#5C5D5B",
+  "text_color": "#F8FAFC",
+  "accent_color": "#36AC3A",
+  "font_family": "Inter, sans-serif",
+  "min_cut_sec": 3.0,
+  "max_cut_sec": 8.0,
+  "camera_style": "hybrid",
+  "music_mood": "dark_documentary",
+  "voice_id": "en-US-ChristopherNeural",
+  "trim_silence": true,
+  "style_bible_suffix": "Reference-matched hybrid style from YTSave.to_YouTube_Media_I_8hya1QQlw_Phim-Kinh-Dị-Hay-MÃ-QUÉT-TỬ-THI-Phim-kinh-dị-BOUZUU-Gấu-Review_003_480p.mp4: canvas #5C5D5B, ink #F8FAFC, accent #36AC3A, pacing 3.0-8.0s per beat",
+  "source_video": "YTSave.to_YouTube_Media_I_8hya1QQlw_Phim-Kinh-Dị-Hay-MÃ-QUÉT-TỬ-THI-Phim-kinh-dị-BOUZUU-Gấu-Review_003_480p.mp4",
+  "locked": false,
+  "measurements": {
+    "samples": 300.0,
+    "light": 0.0133,
+    "brightness": 79.03,
+    "diagonal": 0.4033,
+    "multiple": 0.18,
+    "hud": 0.6367,
+    "middle": 0.3014,
+    "top": 0.2371,
+    "movement": 0.9967,
+    "beat_sec": 0.0
+  },
+  "created_at": "2026-12-24T08:11:02.650933+00:00"
+}

@@ -1,0 +1,33 @@
+{
+  "id": "style_t_video_mau1",
+  "name": "Style từ video-mau1",
+  "description": "Giải phẫu tự động từ video-mau1.mp4 (576x1024, 126s, nền tối).",
+  "visual_mode": "data_race",
+  "aspect_ratio": "9:16",
+  "bg_color": "#0D1218",
+  "text_color": "#F8FAFC",
+  "accent_color": "#557D8B",
+  "font_family": "Inter, sans-serif",
+  "min_cut_sec": 2.1,
+  "max_cut_sec": 5.77,
+  "camera_style": "spring_ui",
+  "music_mood": "upbeat",
+  "voice_id": "en-US-ChristopherNeural",
+  "trim_silence": true,
+  "style_bible_suffix": "Reference-matched data_race style from video-mau1.mp4: canvas #0D1218, ink #F8FAFC, accent #557D8B, pacing 2.1-5.8s per beat",
+  "source_video": "video-mau1.mp4",
+  "locked": true,
+  "measurements": {
+    "samples": 252.0,
+    "light": 0.0,
+    "brightness": 17.03,
+    "diagonal": 0.9405,
+    "multiple": 0.9167,
+    "hud": 0.9087,
+    "middle": 0.0292,
+    "top": 0.0664,
+    "movement": 0.9762,
+    "beat_sec": 3.5
+  },
+  "created_at": "2026-12-24T08:33:10.234969+00:00"
+}
