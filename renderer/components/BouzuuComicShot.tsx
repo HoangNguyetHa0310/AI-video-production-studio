@@ -69,12 +69,19 @@ function detectEmotion(blob: string, fallback?: LineBeat['emotion']): BouzuuEmot
   return 'neutral';
 }
 
-const RainOverlay: React.FC<{ t: number; intensity?: number }> = ({ t, intensity = 26 }) => (
-  <g stroke="#a5b8c2" strokeWidth="2.5" opacity="0.42" strokeLinecap="round">
+const RainOverlay: React.FC<{ t: number; intensity?: number; opacity?: number; centered?: boolean }> = ({
+  t,
+  intensity = 26,
+  opacity = 0.45,
+  centered = false,
+}) => (
+  <g stroke="#d5e1e8" strokeWidth="3.2" opacity={opacity} strokeLinecap="round">
     {Array.from({ length: intensity }, (_, i) => {
-      const rx = ((i * 89 + t * 140) % 1680) - 40;
+      const spanX = centered ? 680 : 1680;
+      const offsetX = centered ? 460 : -40;
+      const rx = ((i * 89 + t * 140) % spanX) + offsetX;
       const ry = ((i * 71 + t * 520) % 960) - 40;
-      return <line key={i} x1={rx} y1={ry} x2={rx - 14} y2={ry + 44} />;
+      return <line key={i} x1={rx} y1={ry} x2={rx - 18} y2={ry + 62} />;
     })}
   </g>
 );
@@ -84,25 +91,51 @@ const BouzuuBackdrop: React.FC<{
   cue: StoryCue;
   t: number;
   p: number;
+  sec: number;
+  durationSec: number;
+  textBlob: string;
   peepholeChar?: CharacterProfile;
-}> = ({ world, cue, t, p, peepholeChar }) => {
+}> = ({ world, cue, t, p, sec, durationSec, textBlob, peepholeChar }) => {
   const drift = p * 24;
 
   if (cue === 'door_knock') {
-    const knockPulse = Math.sin(t * 14) > 0.72 ? 1 : 0;
-    const shakeX = knockPulse * Math.sin(t * 95) * 6;
+    const frantic = /đập dồn dập|đập cửa|liên hồi|banging/.test(textBlob);
+    const total = Math.max(1.5, durationSec);
+    // Exactly 3 slow, measured knocks ("ba tiếng gõ chậm rãi") instead of rapid flickering every 0.4s.
+    const knockTimes = frantic
+      ? [total * 0.16, total * 0.34, total * 0.52, total * 0.70, total * 0.86]
+      : [total * 0.24, total * 0.50, total * 0.76];
+    const knockWindow = frantic ? 0.24 : 0.36;
+    let activeElapsed = -1;
+    for (const kt of knockTimes) {
+      const dt = sec - kt;
+      if (dt >= 0 && dt <= knockWindow) {
+        activeElapsed = dt;
+        break;
+      }
+    }
+    const knockProgress = activeElapsed >= 0 ? activeElapsed / knockWindow : -1;
+    const shakeDecay = knockProgress >= 0 && knockProgress < 0.45 ? 1 - knockProgress / 0.45 : 0;
+    const shakeX = shakeDecay > 0 ? Math.sin(activeElapsed * 75) * (frantic ? 4.5 : 2.2) * shakeDecay : 0;
+    const ringAlpha = knockProgress >= 0 ? Math.sin(knockProgress * Math.PI) * 0.72 : 0;
+    const ringRadius = knockProgress >= 0 ? 28 + knockProgress * 58 : 28;
     return (
       <g transform={`translate(${shakeX} 0)`}>
-        <rect width="1600" height="900" fill="#1d2226" />
+        <rect width="1600" height="900" fill="#181d21" />
+        {/* Wooden door with subtle streetlight glow on brass doorknob */}
         <rect x="520" y="70" width="560" height="830" fill="#3a2f2a" stroke={INK} strokeWidth="10" />
         <rect x="575" y="135" width="450" height="270" fill="#302622" stroke={INK} strokeWidth="7" />
         <rect x="575" y="455" width="450" height="310" fill="#302622" stroke={INK} strokeWidth="7" />
+        {/* Peephole */}
         <circle cx="800" cy="310" r="16" fill="#14181b" stroke="#8c969b" strokeWidth="5" />
+        {/* Brass doorknob with soft streetlight sheen */}
+        <circle cx="995" cy="525" r="36" fill="#d4b86a" opacity="0.14" />
         <circle cx="995" cy="525" r="24" fill="#b49a5a" stroke={INK} strokeWidth="6" />
-        {knockPulse > 0 && (
-          <g stroke="#f8fafc" strokeWidth="6" fill="none" opacity="0.85">
-            <circle cx="800" cy="390" r="54" />
-            <circle cx="800" cy="390" r="98" strokeDasharray="16 14" />
+        <circle cx="988" cy="518" r="6" fill="#f3e5b5" opacity="0.65" />
+        {/* Clean, single subtle impact ripple ONLY on the 3 actual knocks */}
+        {ringAlpha > 0.02 && (
+          <g stroke="#e2e8f0" fill="none" opacity={ringAlpha}>
+            <circle cx="800" cy="390" r={ringRadius} strokeWidth="4.5" />
           </g>
         )}
       </g>
@@ -110,41 +143,121 @@ const BouzuuBackdrop: React.FC<{
   }
 
   if (cue === 'peephole') {
-    const coatColor = peepholeChar?.shirt_color || '#2d4454';
-    const hairColor = peepholeChar?.hair_color || '#181c1f';
+    const coatColor = peepholeChar?.accessory === 'raincoat' ? '#3d4f66' : (peepholeChar?.shirt_color || '#3d4f66');
+    const hairColor = peepholeChar?.hair_color || '#1c2024';
     const isFemale = !peepholeChar || peepholeChar.gender !== 'male';
+    const swayY = Math.sin(sec * 2.0) * 3.5;
+    const trembleX = Math.sin(sec * 18) * 0.9;
     return (
       <g>
-        <rect width="1600" height="900" fill="#090c0e" />
+        <rect width="1600" height="900" fill="#070a0d" />
         <clipPath id="bz-peep-clip">
-          <circle cx="800" cy="445" r="320" />
+          <circle cx="800" cy="445" r="318" />
         </clipPath>
         <g clipPath="url(#bz-peep-clip)">
-          <rect x="460" y="100" width="680" height="690" fill="#2c353a" />
-          <line x1="520" y1="680" x2="1080" y2="680" stroke={INK} strokeWidth="7" />
-          <g transform={`translate(800 ${490 + Math.sin(t * 2.2) * 4})`}>
-            <path d="M-95 60 Q-95 10 0 10 Q95 10 95 60 L118 290 H-118 Z" fill={coatColor} stroke={INK} strokeWidth="9" />
-            <ellipse cx="0" cy="-64" rx="76" ry="72" fill="#bfc7c9" stroke={INK} strokeWidth="8" />
-            {isFemale ? (
-              <path
-                d="M-82 -76 Q-75 -150 0 -150 Q75 -150 82 -76 L92 38 Q48 16 0 30 Q-48 16 -92 38 Z"
-                fill={hairColor}
-                stroke={INK}
-                strokeWidth="7"
-              />
-            ) : (
-              <path
-                d="M-78 -72 Q-68 -144 0 -144 Q68 -144 78 -72 Q42 -94 0 -92 Q-42 -94 -78 -72 Z"
-                fill={hairColor}
-                stroke={INK}
-                strokeWidth="7"
-              />
-            )}
+          {/* Moody rainy dark hallway / outdoor backdrop */}
+          <rect x="460" y="100" width="680" height="690" fill="#232c33" />
+          <rect x="460" y="100" width="680" height="310" fill="#2d3942" opacity="0.55" />
+          {/* Background hallway railing / horizon */}
+          <line x1="480" y1="675" x2="1120" y2="675" stroke={INK} strokeWidth="7" />
+          {/* Rain behind character */}
+          <RainOverlay t={sec} intensity={16} opacity={0.32} centered />
+
+          {/* Bouzuu-style hooded raincoat figure (modeled after authentic Bouzuu Gấu Review art) */}
+          <g transform={`translate(${800 + trembleX} ${515 + swayY})`}>
+            {/* Two signature Bouzuu black ink stick arms hanging along sides with small round hands */}
+            <g stroke={INK} strokeWidth="13" strokeLinecap="round">
+              <path d="M-56 36 L-108 192" />
+              <path d="M56 36 L108 192" />
+            </g>
+            <circle cx="-110" cy="196" r="10" fill={INK} />
+            <circle cx="110" cy="196" r="10" fill={INK} />
+
+            {/* Slimmer buttoned raincoat torso */}
+            <path
+              d="M-58 24 Q-54 2 0 2 Q54 2 58 24 L78 245 H-78 Z"
+              fill={coatColor}
+              stroke={INK}
+              strokeWidth="9"
+              strokeLinejoin="round"
+            />
+            {/* Center coat placket & 4 round buttons */}
+            <line x1="0" y1="18" x2="0" y2="242" stroke={INK} strokeWidth="5.5" />
+            <circle cx="16" cy="64" r="6.5" fill="#182026" stroke={INK} strokeWidth="2.5" />
+            <circle cx="16" cy="112" r="6.5" fill="#182026" stroke={INK} strokeWidth="2.5" />
+            <circle cx="16" cy="160" r="6.5" fill="#182026" stroke={INK} strokeWidth="2.5" />
+            <circle cx="16" cy="208" r="6.5" fill="#182026" stroke={INK} strokeWidth="2.5" />
+
+            {/* Large puffy raincoat hood framing the round white Bouzuu head */}
+            <g transform="translate(0 -76)">
+              <ellipse cx="0" cy="-6" rx="116" ry="104" fill={coatColor} stroke={INK} strokeWidth="9" />
+              {/* Inner hood shadow rim */}
+              <ellipse cx="0" cy="6" rx="84" ry="76" fill="#263342" stroke={INK} strokeWidth="6" />
+              {/* Pale white Bouzuu face clearly visible inside hood */}
+              <clipPath id="bz-peep-face-clip">
+                <ellipse cx="0" cy="12" rx="76" ry="70" />
+              </clipPath>
+              <ellipse cx="0" cy="12" rx="76" ry="70" fill="url(#bz-head-grad)" />
+
+              {/* Soft curved hair bangs clipped cleanly inside the round face contour */}
+              <g clipPath="url(#bz-peep-face-clip)">
+                <path
+                  d="M-78 -48 Q-44 -70 -10 -62 Q-14 -30 -36 -26 Q-56 -24 -78 -30 Z"
+                  fill={hairColor}
+                  stroke={INK}
+                  strokeWidth="6.5"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M78 -48 Q44 -70 10 -62 Q14 -30 36 -26 Q56 -24 78 -30 Z"
+                  fill={hairColor}
+                  stroke={INK}
+                  strokeWidth="6.5"
+                  strokeLinejoin="round"
+                />
+                {isFemale && (
+                  <g fill={hairColor} stroke={INK} strokeWidth="5.5" strokeLinejoin="round">
+                    <path d="M-78 -28 Q-62 12 -64 66 L-82 66 Z" />
+                    <path d="M78 -28 Q62 12 64 66 L82 66 Z" />
+                  </g>
+                )}
+              </g>
+              {/* Crisp black outline around the round face */}
+              <ellipse cx="0" cy="12" rx="76" ry="70" fill="none" stroke={INK} strokeWidth="8.5" />
+
+              {/* Iconic Bouzuu dark-blue/grey dread shadow across the eye bridge */}
+              <ellipse cx="0" cy="6" rx="46" ry="18" fill="#5e6b7d" opacity="0.62" />
+
+              {/* Expressive white Bouzuu eyes with thick black outline */}
+              <ellipse cx="-30" cy="6" rx="12" ry="15" fill="#ffffff" stroke={INK} strokeWidth="5.5" />
+              <ellipse cx="30" cy="6" rx="12" ry="15" fill="#ffffff" stroke={INK} strokeWidth="5.5" />
+              <circle cx="-28" cy="10" r="3.5" fill={INK} />
+              <circle cx="28" cy="10" r="3.5" fill={INK} />
+
+              {/* Signature Bouzuu L-shaped nose */}
+              <path d="M-2 10 L-7 32 L7 32" fill="none" stroke={INK} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
+
+              {/* Tense flat mouth */}
+              <path d="M-16 52 L16 50" stroke={INK} strokeWidth="6" strokeLinecap="round" />
+            </g>
+
+            {/* Subtle Bouzuu shiver squiggle next to hood */}
+            <path
+              d="M-132 -78 Q-140 -64 -130 -52 Q-122 -40 -132 -26"
+              fill="none"
+              stroke="#dbe4ea"
+              strokeWidth="3.5"
+              strokeLinecap="round"
+              opacity={0.65}
+            />
           </g>
-          <RainOverlay t={t} intensity={16} />
+
+          {/* Diagonal rain streaks falling in foreground */}
+          <RainOverlay t={sec + 0.5} intensity={18} opacity={0.55} centered />
         </g>
-        <circle cx="800" cy="445" r="320" fill="none" stroke="#475569" strokeWidth="16" />
-        <circle cx="800" cy="445" r="332" fill="none" stroke={INK} strokeWidth="10" />
+        {/* Dark peephole lens vignette & metal rim */}
+        <circle cx="800" cy="445" r="318" fill="none" stroke="#475569" strokeWidth="14" />
+        <circle cx="800" cy="445" r="330" fill="none" stroke={INK} strokeWidth="10" />
       </g>
     );
   }
@@ -451,15 +564,9 @@ const BouzuuActor: React.FC<ActorProps> = ({
         </g>
       )}
 
-      {/* Raincoat hood behind head */}
+      {/* Raincoat hood behind head (matches authentic Bouzuu raincoat hood) */}
       {accessory === 'raincoat' && (
-        <path
-          d="M-108 -78 Q-108 -182 0 -182 Q108 -182 108 -78 L98 46 H-98 Z"
-          fill={shirtColor}
-          stroke={INK}
-          strokeWidth="9"
-          strokeLinejoin="round"
-        />
+        <ellipse cx="0" cy="-80" rx="124" ry="112" fill={shirtColor} stroke={INK} strokeWidth="9" />
       )}
 
       {/* Back hair layer (locked to character.hair_style) */}
@@ -467,6 +574,17 @@ const BouzuuActor: React.FC<ActorProps> = ({
 
       {/* Capsule torso */}
       <path d={torsoPath} fill={shirtColor} stroke={INK} strokeWidth="9" strokeLinejoin="round" />
+
+      {/* Raincoat front placket & buttons */}
+      {!facingBack && accessory === 'raincoat' && (
+        <g>
+          <line x1="0" y1="22" x2="0" y2="262" stroke={INK} strokeWidth="6" />
+          <circle cx="16" cy="70" r="6.5" fill="#182026" stroke={INK} strokeWidth="2.5" />
+          <circle cx="16" cy="122" r="6.5" fill="#182026" stroke={INK} strokeWidth="2.5" />
+          <circle cx="16" cy="174" r="6.5" fill="#182026" stroke={INK} strokeWidth="2.5" />
+          <circle cx="16" cy="226" r="6.5" fill="#182026" stroke={INK} strokeWidth="2.5" />
+        </g>
+      )}
 
       {/* Gender-distinct collar / outfit details */}
       {!facingBack && (
@@ -729,6 +847,9 @@ export const BouzuuComicShot: React.FC<{ shot: ShotProps; characters?: Character
           cue={cue}
           t={t}
           p={p}
+          sec={sec}
+          durationSec={shot.duration_sec}
+          textBlob={textBlob}
           peepholeChar={activeChars[1] ?? secondaryChar}
         />
 
