@@ -1,206 +1,222 @@
-# 🎬 CineBoard AI Studio — Xưởng Sản Xuất Phim Tài Liệu Hoạt Hình 2D Quốc Tế
+# 🎬 CineBoard AI Studio — Xưởng Sản Xuất Video Hoạt Hình 2D & Đồ Họa Tự Động
 
-Hệ thống sản xuất video AI tự động khép kín chạy ngay trên máy Mac Apple Silicon của bạn, thiết kế riêng cho người tập trung vào **ý tưởng & kịch bản** (không cần kỹ năng dựng phim hay cắt ghép).
+**CineBoard AI Studio** là ứng dụng Web chạy cục bộ (Local Web App) giúp biến **1 kịch bản (hoặc ý tưởng ngắn)** + **1 phong cách video mẫu** thành video `.mp4` Full HD hoàn chỉnh (`16:9` YouTube hoặc `9:16` Shorts/TikTok/Reels), kèm giọng đọc, phụ đề chuẩn nhịp, hiệu ứng âm thanh, ảnh bìa `1280×720` và bộ nội dung SEO — thiết kế cho nhà sáng tạo nội dung không cần kỹ năng dựng phim thủ công.
 
-## Từ kịch bản đến MP4 · v11
+> **Chạy ngay 0 USD (Không bắt buộc API Key trả phí):** Mặc định Studio dựng hoạt hình 2D bằng code Remotion + giọng đọc miễn phí + hòa âm FFmpeg ngay trên máy của bạn. Khi muốn nâng cấp sang tranh minh họa AI hoặc chấm điểm bằng Vision AI, chỉ cần điền thêm khóa API vào `.env`.
 
-Mở [Studio](http://127.0.0.1:8000/), dán lời bình tiếng Việt hoặc tiếng Anh rồi bấm **Sản xuất video**. Mặc định Studio tự chọn giọng đọc, chia cảnh, vẽ hoạt hình nét trắng trên nền tối, thêm phụ đề và hòa âm. Khi xuất xong, bấm **Tải MP4**. Khung ngang 16:9 được chọn sẵn. Có thể chuyển sang 9:16 trước khi bắt đầu.
+---
 
-- Văn bản thường được tách theo câu và ngắt đoạn. Tiêu đề Markdown cấp 1 dùng để đặt tên. Bảng Markdown hoặc bảng phân cách bằng tab dùng lời bình ở cột thứ ba. Trong chế độ kịch bản, thời lượng đi theo bản thu.
-- Remotion vẽ nhân vật, cử chỉ, cảnh nền và đạo cụ bằng SVG. Một số đạo cụ dùng [Lucide](https://github.com/lucide-icons/lucide) theo [giấy phép đi kèm](docs/licenses/lucide-static.txt). Hình thu nhỏ trên dòng thời gian lấy từ phim đã xuất. Chế độ này không cần kho ảnh, bước duyệt ảnh hay API tạo ảnh.
-- Với lời bình thông thường, Ollama chọn chuyển động từ danh sách có sẵn. Khi mô hình không trả lời, Studio chọn theo từ khóa. Chủ đề lạ có thể chỉ được minh họa tượng trưng. Chế độ ý tưởng, dịch, bảng không chuẩn và một số đồ họa đặc biệt vẫn dùng bộ phân tích kịch bản đầy đủ.
-- Studio ưu tiên VieNeu cho tiếng Việt và Kokoro cho tiếng Anh nếu có trên máy. Tải mô hình lần đầu hoặc dùng Edge có thể cần mạng. Nếu không có mốc nhận dạng từng từ, Studio căn theo khoảng ngắt trong bản thu và ước lượng thời điểm trong cụm.
-- API tạo phim nhận `POST /api/projects` với `{"raw_input":"Vì sao ngôi sao trên đỉnh núi vẫn sáng?"}`. Theo dõi `GET /api/projects/{id}` và lấy đường dẫn trong `outputs["16:9"]`. Các chế độ tư liệu và ảnh cũ nằm trong **Giọng đọc, phụ đề và cách tạo hình**. Dự án cũ giữ cấu hình đã lưu.
+## ✨ Tính năng nổi bật (Cập nhật v17)
 
-## Giao diện Studio · v9
+1. **Học Phong Cách từ Video Mẫu (`Deep StyleDNA`):**
+   - Tải bất kỳ video `.mp4` mẫu nào vào **Kho Style & Video mẫu** (hoặc thư mục `video-template/`), Studio tự giải phẫu bằng OpenCV (+ Gemini Vision tùy chọn) để nhận diện **4 họ phong cách**:
+     - **2D Comic Nhân vật (`comic_rig_2d`):** Nhân vật đầu tròn viền mực đen dày, bối cảnh 2D trầm, phụ đề hộp trắng chữ đen (kiểu *Bouzuu / Storytime*).
+     - **2D Nét vẽ Giải thích (`minimal_explainer`):** Nhân vật Stickman, tiêu đề nhấn, so sánh, timeline & biểu đồ tối giản.
+     - **Đua dữ liệu Động (`data_motion`):** Vệt sao băng đua thứ hạng theo mốc thời gian kèm HUD `NO.1` & hiệu ứng vượt ngôi.
+     - **2D Tài liệu Điện ảnh (`cinematic_2d`):** Tranh minh họa 2D ánh sáng sâu (*Fern / Lemmino / Kurzgesagt* style) với chuyển động camera 2.5D.
+2. **Đồng nhất Đa Nhân Vật Nam & Nữ (`Character Bible`):**
+   - Tự động trích xuất toàn bộ nhân vật (nam, nữ, vai phụ) trong kịch bản và **khóa cứng ngoại hình** (giới tính, 9 kiểu tóc, màu áo riêng không trùng lặp, phụ kiện kính/áo mưa/mũ/cà vạt...) xuyên suốt mọi khung cảnh.
+   - Ở chế độ tạo ảnh AI, tự động tiêm `CHARACTER LOCK` theo đúng nhân vật có mặt trong từng cảnh và truyền ảnh gốc làm ảnh tham chiếu (`inlineData`) cho Gemini Native Image.
+3. **Sân Khấu 2.5D Đa Chủ Đề & Parametric Character Rig:**
+   - Hỗ trợ **17 bối cảnh sân khấu 2D tham số hóa** (phòng đêm mưa, bệnh viện ECG, phòng thí nghiệm, đồn cảnh sát bảng manh mối, quán cà phê, văn phòng, lớp học, hành lang, phố đêm, đại dương, núi tuyết, rừng sương, bản đồ...) kết hợp **12 tư thế nhân vật** (nằm giường cầm điện thoại, ngồi bàn đối thoại, cầm hồ sơ, chỉ tay giải thích, nghe điện thoại, chạy/đi bộ...).
+4. **Cổng Kiểm Duyệt Trước Khi Xuất (`Pre-Render QA & Auto-Heal`):**
+   - Chụp nhanh khung hình thật của toàn bộ các cảnh chỉ trong vài giây (nhờ cached bundle Remotion), hiển thị **Lưới Storyboard Xem Nhanh** trên giao diện và tự động chỉnh lỗi tràn chữ / che khuất nhân vật **trước khi** tốn thời gian render MP4.
+5. **Âm thanh & Xuất bản trọn gói:**
+   - Hỗ trợ **Tiếng Việt** và **Tiếng Anh**, tự động đo thời lượng cảnh khớp từng mili-giây theo file giọng đọc, trộn hiệu ứng âm thanh + nhạc nền có **Audio Ducking** chuẩn `-14 LUFS`, xuất `.mp4`, `.srt` và Thumbnail YouTube `1280×720`.
 
-Khi cài mới hoặc cập nhật các gói phụ thuộc, chạy `npm ci` và `npm run build:preview` để tạo gói giao diện và trình xem trước. Sau đó chạy `./start.sh` hoặc tải lại trang nếu Studio đang mở. Bản dựng dùng phông Inter, [SweetAlert2](https://github.com/sweetalert2/sweetalert2) cho xác nhận và nhập nhãn, [Toastify JS](https://github.com/apvarun/toastify-js) cho thông báo. Trình duyệt tải các tệp từ Studio.
+---
 
-- Tìm tên dự án có dấu hoặc không dấu ở thanh bên. Trên màn hình nhỏ, bấm biểu tượng góc trái để mở danh sách.
-- Trong **Cảnh phim**, bấm từng cảnh để tua video hoặc bản nháp. Bấm bút để sửa. **Kiểm duyệt** hiển thị các lưu ý. **Đăng tải** chứa ảnh bìa và nội dung để sao chép. Bấm **Xuất video** để chọn ngang hoặc dọc.
-- Khi xóa dự án, kiểm tra tên trước khi xác nhận. Bấm **Hủy** hoặc Esc để quay lại. Xóa vĩnh viễn bao gồm cả tài nguyên và bản xuất của dự án.
+## 🛠️ Yêu cầu hệ thống
 
-## Đạo diễn cục bộ với Ollama · v7
+- **Hệ điều hành:** macOS (tối ưu tốt nhất cho Apple Silicon M1–M6) hoặc Linux.
+- **Công cụ cần cài sẵn:**
+  - **Python 3.11+** và trình quản lý gói **[uv](https://docs.astral.sh/uv/)**
+  - **Node.js 22.6+** & `npm`
+  - **FFmpeg** (bao gồm `ffmpeg` và `ffprobe`)
+  - **Google Chrome** hoặc **Chromium** (để Remotion kết xuất khung hình)
+  - *(Khuyên dùng cho chế độ AI miễn phí trên máy)* **[Ollama](https://ollama.com/)** với model `qwen3:4b`
 
-Mở ứng dụng Ollama trên Mac. Nếu chưa có mô hình, chạy `ollama pull qwen3:4b`. Khởi động Studio bằng `./start.sh` và kiểm tra dòng **Ollama · qwen3:4b** trên giao diện. Bạn có thể thoát cửa sổ trò chuyện bằng `/bye` và để ứng dụng Ollama chạy nền.
+Trên **macOS (có Homebrew)**, bạn có thể cài nhanh các công cụ nền bằng:
 
-Studio mặc định dùng các giá trị sau, kể cả khi `.env` còn khóa NHUBCODE cũ.
-
-```dotenv
-LLM_PROVIDER=ollama
-OLLAMA_MODEL=qwen3:4b
-OLLAMA_BASE_URL=http://127.0.0.1:11434
+```bash
+brew install uv node ffmpeg
+brew install --cask google-chrome ollama
 ```
 
-- Ollama xử lý ý tưởng, phân cảnh, rút gọn lời và vẽ SVG. Studio tắt suy luận dài cho từng yêu cầu và hiển thị số ký tự đã nhận. Mỗi lượt chờ và sinh có giới hạn tổng cộng 5 phút. Nếu mất kết nối khi phân cảnh, mở lại Ollama rồi bấm **Tiếp tục sản xuất**. Studio không tự chuyển sang Claude.
-- Với bảng Markdown hoặc văn bản phân cột bằng tab, ghi rõ **Lời bình tiếng Việt** hoặc **Lời bình tiếng Anh** ở cột 3 để giữ nguyên lời khi đọc cùng ngôn ngữ. Mẫu tài liệu 2D xử lý tối đa 4 cảnh mỗi lượt. Bảng dính cột dùng bộ phân tích tổng quát. Với ý tưởng đua dữ liệu, dán bảng điểm để Studio dùng đúng dữ liệu và đọc kết quả từ bảng. Cần duyệt bản dịch, các nhãn, lời bình và số liệu minh họa.
-- Chọn **Kho ảnh trên máy**, Ollama và giọng cục bộ đã cài nếu muốn dựng từ tư liệu của mình. Edge, các nhà cung cấp ảnh trên mạng và Vision có thể dùng mạng. Chế độ kho ảnh và Openverse bỏ qua Gemini Vision khi xuất tự động.
-- Nếu chủ động muốn dùng lại API từ xa, đặt `LLM_PROVIDER=nhubcode` và `NHUBCODE_API_KEY` trong `.env`. Khi `ALLOW_RUNTIME_SETTINGS=false`, cửa sổ **Cài đặt API** chỉ hiển thị cấu hình. Không đưa `.env` vào Git.
+---
 
-## Duyệt bản dựng v6
+## 🚀 Hướng dẫn cài đặt từ A–Z (Cho người mới Clone về)
 
-Chạy `npm ci` khi cập nhật từ v5. Lệnh `./start.sh` biên dịch trình xem trước. Nếu khởi động uvicorn trực tiếp, chạy `npm run build:preview` sau mỗi lần đổi mã renderer.
+### Bước 1: Clone dự án về máy
 
-- Chọn mẫu trước khi tạo dự án. Studio đề xuất tỷ lệ một lần và lưu cấu hình theo dự án. Mẫu chưa đủ dấu hiệu sẽ hiện **Chưa khóa**. Các màu, nhịp và kiểu dựng là ước lượng. Phông hiển thị phụ thuộc phông có sẵn trên máy.
-- Bấm **Xem bản nháp** để duyệt ngay trong trình duyệt. Bấm cảnh trên timeline để tua. Bản nháp dùng giọng và SFX riêng từng cảnh. Bản MP4 có thêm nhạc, hạ âm nền và chuẩn hóa âm lượng.
-- Sửa lời ở ngôn ngữ đang đọc, chọn **Lưu lời bình** rồi **Thu âm lại**. Studio gỡ liên kết đến bản xuất cũ. Cần mở khóa trước khi sửa. Khi **Tiếp tục sản xuất**, Studio tận dụng các tệp còn dùng được.
-- Xem bảng kiểm duyệt để đến cảnh cần sửa. FFmpeg quét toàn phim để tìm đoạn đen hoặc đứng hình. Cảnh cố ý tối hoặc tĩnh có thể cần người duyệt. Vision chỉ có điểm sau khi chạy thành công. Khi thiếu khóa, bảng hiển thị **Chưa chạy**.
-- Phần tạo ảnh có lựa chọn **MFLUX** trên Mac khi tìm thấy CLI và trọng số Schnell tương thích trong bộ nhớ đệm Hugging Face. Tác vụ ảnh này chạy ngoại tuyến, mỗi lần một ảnh. Các dịch vụ ảnh, giọng và Vision khác vẫn có thể cần mạng. Studio không tự tải trọng số MFLUX.
+```bash
+git clone https://github.com/HoangNguyetHa0310/AI-video-production-studio.git
+cd AI-video-production-studio
+```
 
-### Nhập bảng điểm tùy chọn
+### Bước 2: Cài đặt thư viện Python & Node.js
 
-Với mẫu đua dữ liệu, có thể dán CSV hoặc các ô phân cách bằng tab ở cuối nội dung. Bảng minh họa sau dùng số liệu giả.
+```bash
+# Tạo môi trường ảo .venv và cài đúng phiên bản thư viện Python
+uv sync --locked
+
+# Cài thư viện giao diện & Remotion Renderer, sau đó build gói xem trước
+npm ci
+npm run build:preview
+```
+
+### Bước 3: Khởi tạo tệp cấu hình `.env`
+
+```bash
+cp .env.example .env
+```
+
+> Mặc định `.env` được thiết lập chạy local miễn phí (`LLM_PROVIDER=ollama`, không bật khóa đăng nhập localhost và tự động tìm Google Chrome trên máy).
+> - Nếu dùng **Ollama local**, hãy mở ứng dụng Ollama và tải model một lần:
+>   ```bash
+>   ollama pull qwen3:4b
+>   ```
+>   *(Ngay cả khi chưa mở Ollama, bạn vẫn dán kịch bản có sẵn và xuất video hoạt hình 2D bình thường nhờ bộ đạo diễn quy tắc offline).*
+> - Nếu muốn dùng **Gemini** hoặc **OpenAI** để tạo tranh minh họa AI và chấm Vision QA, mở tệp `.env` và điền `GEMINI_API_KEY=...` hoặc `OPENAI_API_KEY=...`.
+
+### Bước 4: Khởi động Studio
+
+```bash
+chmod +x ./start.sh
+./start.sh
+```
+
+Mở trình duyệt truy cập: **http://127.0.0.1:8000**
+
+---
+
+## 📖 Hướng dẫn sử dụng nhanh trên Web Studio
+
+### 1. Tạo video đầu tiên trong 1 phút
+1. Tại màn hình **Tạo video mới**, chọn chế độ:
+   - **Kịch bản:** Dán lời bình văn bản thường, kịch bản chia theo `Cảnh 1 / Hình ảnh: / Lời dẫn: / Chữ trên màn hình:`, hoặc bảng phân cảnh 6 cột từ Word/Google Docs/Sheets (bấm **Thử kịch bản mẫu** để xem ví dụ).
+   - **Ý tưởng nhanh:** Chỉ cần gõ 1–3 câu chủ đề và chọn thời lượng mục tiêu (`30 giây` → `10 phút`), AI sẽ tự viết kịch bản và phân cảnh.
+2. Chọn **Phong cách video (Style)** (mặc định: *2D Comic Bouzuu · 0 USD*) và khung hình (**16:9 Ngang** hoặc **9:16 Dọc**).
+3. Bấm **Sản xuất video** — Studio sẽ tự động chia cảnh, khóa ngoại hình nhân vật, thu giọng đọc, chụp lưới Storyboard kiểm tra trước và kết xuất video `.mp4`.
+
+### 2. Học phong cách mới từ bất kỳ video `.mp4` mẫu nào
+1. Mở mục **Kho Style & Video mẫu** ở thanh bên trái.
+2. Tải lên một tệp video `.mp4` mẫu mà bạn muốn học phong cách (hoặc chép sẵn tệp vào thư mục `video-template/`), đặt tên tùy chọn rồi bấm **Phân tích & Lưu Style**.
+3. Bấm **Dùng Style này** — Studio tự áp dụng họ engine, bảng màu, độ dày nét vẽ, kiểu phụ đề và nhịp chuyển cảnh của video mẫu cho các kịch bản tiếp theo.
+
+### 3. Kiểm tra nhanh, chỉnh sửa từng cảnh & Xuất video
+- **Nhân vật đã khóa & Lưới Storyboard xem nhanh:** Ngay sau khi tạo tài nguyên, bạn thấy ngay danh sách nhân vật (giới tính, kiểu tóc, màu áo) và ảnh chụp từng cảnh mà chưa cần chờ xuất MP4.
+- **Xem bản nháp trực tiếp:** Bấm **Xem bản nháp** ở khung trình phát để phát thử chuyển động + lời đọc + SFX ngay trên trình duyệt bằng Remotion Player (0 giây chờ render).
+- **Chỉnh sửa lẻ từng cảnh:** Sửa lời bình → **Lưu lời bình** → **Thu âm lại**, hoặc bấm **Xem 1 Frame** / **Kiểm tra nhanh Storyboard**. Cảnh nào đã ưng ý có thể bấm **Khóa cảnh** để bảo toàn tuyệt đối ở các lần chạy sau.
+- **Xuất & Tải MP4:** Mở nút **Xuất video**, chọn khổ `16:9` hoặc `9:16`, bật/tắt phụ đề và bấm **Xuất & Tải về máy (.mp4)**.
+
+---
+
+## ⚙️ Các tùy chọn nâng cao
+
+### 1. Thêm nhạc nền bản quyền sạch của riêng bạn
+Bỏ các tệp nhạc `.mp3` / `.wav` (ví dụ từ *YouTube Audio Library*) vào thư mục `music_library/` theo tâm trạng:
+- `music_library/dark_documentary/`
+- `music_library/tech_explainer/`
+- `music_library/dramatic/`
+- `music_library/upbeat/`
+
+Studio sẽ tự chọn nhạc khớp phong cách, căn nhịp cắt cảnh (Beat-Sync) và tự hạ nhỏ nhạc nền khi có giọng đọc (Audio Ducking). Nếu thư mục trống, hệ thống tự sinh nhạc nền dự phòng offline.
+
+### 2. Bảng điểm CSV cho phong cách Đua dữ liệu (`Star-Trail Data Race`)
+Khi chọn Style **Đua dữ liệu Star Trail**, bạn có thể dán kèm bảng dữ liệu CSV ở cuối ô nội dung để biểu đồ chạy chính xác 100% theo số liệu thật:
 
 ```csv
 date,entity,score,unit,source
-01.2025,Alpha,50,points,Demo A
-01.2025,Beta,40,points,Demo A
-02.2025,Alpha,54,points,Demo B
-02.2025,Beta,62,points,Demo B
+01.2025,Alpha,50,points,Nguồn A
+01.2025,Beta,40,points,Nguồn A
+02.2025,Alpha,54,points,Nguồn B
+02.2025,Beta,62,points,Nguồn B
 ```
 
-Giữ đúng tên cột, thứ tự thời gian và một đơn vị điểm từ 0 đến 100. Mỗi ngày có ít nhất hai đối thủ. Nếu ngày hoặc tên trong kịch bản AI không khớp, Studio dừng trước khi thu âm. Khi đồng điểm, giữ người dẫn đầu nếu còn trong nhóm cao nhất, sau đó xét mã đối thủ theo thứ tự chữ. Điểm ở giữa hai mốc là nội suy để dựng hình. Tác giả cần đối chiếu nguồn và nội dung trước khi đăng.
-
-### Tùy chọn giọng tiếng Anh Kokoro
-
-Trên máy mới, tạo môi trường riêng tại thư mục gốc dự án nếu cần hai giọng này.
+### 3. Giọng đọc tiếng Anh local với Kokoro ONNX (Tùy chọn)
+Nếu muốn thu giọng tiếng Anh hoàn toàn offline không qua `Edge-TTS`:
 
 ```bash
 uv venv --python 3.12 output/kokoro/venv
 uv pip install --python output/kokoro/venv/bin/python kokoro-onnx==0.6.1 soundfile==0.14.0
 ```
 
-Đặt hai tệp `kokoro-v1.0.int8.onnx` và `voices-v1.0.bin` từ [Kokoro ONNX](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) vào `output/kokoro/`. Tải lại Studio và chọn **Michael** hoặc **George**. Nếu Edge tiếng Anh thử lại vẫn thất bại, hệ thống dùng Kokoro khi môi trường này có sẵn. Các tệp này nằm ngoài Git và Docker. Xóa `output/` cũng xóa bộ giọng. Mốc thời gian của giọng cục bộ là ước lượng nếu chưa bật nhận dạng MLX Whisper.
+Tải `kokoro-v1.0.int8.onnx` và `voices-v1.0.bin` từ [Kokoro ONNX](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) đặt vào `output/kokoro/`, sau đó tải lại Studio để chọn giọng **Michael** hoặc **George**.
 
-## ✨ Tính năng cốt lõi
-1. **Đạo diễn AI (mặc định Ollama với Qwen3):** Ném kịch bản phân cảnh thô (6 cột, kể cả bị dính dòng) hoặc chỉ 1 câu ý tưởng — tự động viết lời bình Tiếng Anh chuẩn phim tài liệu Mỹ (*Fern / Lemmino / Imperial* style), chia phân cảnh JSON và tạo trọn bộ tiêu đề/mô tả/chapters/hashtags cho YouTube, TikTok và Facebook Reels.
-2. **Kết hợp Hoạt hình 2D Điện ảnh & Đồ họa Code chính xác (Remotion 4):**
-   - **Cảnh Hoạt hình 2D (`2d_cinematic`):** Sinh tranh minh họa 2D đồng nhất phong cách + hiệu ứng máy quay (`Camera Shake`, `Push-in`, `Split-level Pan`, `Bird's-eye Descend`, `Horizontal Pan`) + hiệu ứng hạt thời gian thực (tia lửa vụ nổ, bọt khí & tia nắng dưới đáy biển, ánh bình minh).
-   - **Cảnh Đồ họa Chuyển động (`motion_graphic`):** Remotion dựng đồ họa từ nội dung kịch bản, gồm mốc thời gian, trích dẫn, sơ đồ liên kết, tọa độ và số liệu. Mẫu radar và nhật ký vẫn dùng được cho kịch bản phù hợp.
-3. **Giọng đọc Tiếng Anh + Phụ đề từng từ + Trộn SFX đa lớp (0 USD):**
-   - Giọng đọc thuyết minh Tiếng Anh trầm hùng (`edge-tts` WordBoundary, có thể chọn hoặc dự phòng bằng Kokoro cục bộ khi đã cài) điều chỉnh thời lượng từng cảnh theo tệp giọng đọc.
-   - Tự tổng hợp hiệu ứng âm thanh điện ảnh (sóng biển đêm, ngư lôi rít, tiếng nổ, sonar bíp, nhịp tim, động cơ cánh quạt, tiếng ngòi bút máy trên giấy, còi tàu...) + nhạc nền phim tài liệu + **Audio Ducking** tự hạ âm lượng nền khi có lời bình, chuẩn hóa âm lượng mục tiêu `-14 LUFS`.
-4. **Xuất đa khung hình:** Hỗ trợ cả `16:9` (`1920x1080` YouTube Documentary) và `9:16` (`1080x1920` TikTok / Shorts / Facebook Reels), kèm file phụ đề `.srt` và `thumbnail_1280x720.jpg`.
-5. **Production checkpoints & Human-in-the-loop:** Mỗi dự án lưu stage, manifest asset và trạng thái duyệt/khóa từng shot; có thể tiếp tục sau khi pipeline bị gián đoạn mà không tạo lại asset còn nguyên.
-6. **Quality gate hậu kỳ:** Sau khi mux MP4, hệ thống dùng `ffprobe` để ghi nhận file tồn tại, thời lượng render và chênh lệch timeline.
-
-## 🧭 Cơ chế vận hành mới
-
-- Mỗi shot có trạng thái `draft → review → approved → locked`.
-- Shot đã `locked` không bị regenerate tự động.
-- API `POST /api/projects/{id}/resume` tiếp tục từ checkpoint gần nhất.
-- Asset đã có trong manifest sẽ được tái sử dụng (voice, SFX và artwork).
-- Có thể bật căn phụ đề bằng MLX Whisper trên Apple Silicon:
+### 4. Căn phụ đề từng từ bằng MLX Whisper trên Apple Silicon (Tùy chọn)
 
 ```bash
 export ENABLE_WHISPER_ALIGNMENT=1
 export MLX_WHISPER_MODEL=mlx-community/whisper-small-mlx
 ```
 
-Nếu MLX Whisper chưa cài hoặc model chưa tải, hệ thống tự quay về Edge-TTS WordBoundary và phân bổ thời gian dự phòng.
+---
 
-### Kiểm tra nội dung và nguồn hình
+## 📁 Cấu trúc thư mục dự án
 
-Trước khi tạo tài nguyên, Studio kiểm tra thứ tự mã cảnh và màu từ bảng Markdown. Đồ họa thiếu dữ liệu sẽ báo mã cảnh cần sửa. Ví dụ, `timeline` cần ít nhất hai mốc, `quote_card` cần nguyên văn trích dẫn và `network` cần 2–6 nhãn. `map_focus` hiển thị lưới tọa độ minh họa và chỉ đặt điểm khi có cặp vĩ độ, kinh độ dạng số.
-
-### Dùng lại tư liệu cho nhiều kịch bản
-
-- **Kho ảnh trên máy** là lựa chọn riêng khi muốn dựng từ ảnh có sẵn. Đặt ảnh có quyền sử dụng vào `image_library/` ở gốc dự án, đặt tên theo chủ thể, chẳng hạn `solar-panels-roof.jpg`. Studio khớp từ khóa với tên tệp, không phân tích ngữ nghĩa của pixel. Hỗ trợ JPG, PNG, WebP tối đa 16 MiB và 32 megapixel. Các mẫu hoạt hình và đồ họa bằng mã vẫn hoạt động riêng.
-- **Kho máy + Openverse** tìm trong kho và bộ nhớ đệm trước. Khi thiếu, Studio gửi cụm từ tìm ảnh tới Openverse, lọc kết quả được gắn CC0 hoặc PDM và tải từ các máy chủ được hỗ trợ. Nếu ảnh gốc không truy cập được, ảnh xem trước có thể có độ phân giải thấp. Xem ghi chú từng cảnh và kiểm tra nguồn, quyền sử dụng, chủ thể và độ nét trước khi duyệt. Tư liệu tải về nằm trong `image_library/.archive/` và có thể dùng lại ngoại tuyến với cùng từ khóa.
-- Trong từng cảnh, sửa cụm từ rồi chọn **Tìm trên máy**, **Tìm Openverse** hoặc **Chọn ảnh**. Studio giữ giọng đọc và các ảnh khác. Dùng **Duyệt cảnh** sau khi kiểm tra các ảnh được đề xuất. Bộ kiểm tra dừng trước khi xuất nếu thiếu ảnh, ảnh gần đơn sắc hoặc còn bản phác thảo SVG. **Xuất video** dùng lại hình đã chọn, kể cả khi đổi tỉ lệ. Kiểm tra khung cắt dọc ở bản nháp.
-- Các chế độ sinh ảnh và vẽ SVG phải được chọn riêng. **Sinh ảnh tự động** có thể lần lượt gọi nhiều dịch vụ tính phí. Kho ảnh và Openverse không gọi mô hình sinh ảnh. Ollama vẫn phân tích văn bản. Phụ đề dùng mốc phát âm khi có, hoặc khớp khoảng nghỉ trong bản thu và ước lượng từ bên trong cụm.
-
-Trước khi báo hoàn tất, Studio kiểm tra các nguồn minh họa, độ phân giải gốc nếu biết, nội dung đồ họa, luồng hình, tiếng, thời lượng và SRT. Xem từng mã cảnh ở trạng thái **Cần kiểm tra**. Với dự án cũ dùng radar ngoài ngữ cảnh, bản xuất chuyển sang sơ đồ liên kết và đánh dấu cảnh để duyệt. Đối chiếu từ khóa có thể bỏ sót lỗi hoặc báo nhầm khi câu được diễn đạt lại. Người dựng vẫn cần kiểm tra dữ kiện và xem phim trước khi đăng.
-
-Nếu server bị dừng giữa chừng, mở lại ứng dụng và bấm **Tiếp tục từ checkpoint**. Chỉ chạy một worker server: cơ chế ngăn các tác vụ trùng cho cùng dự án hoạt động trong một tiến trình, không phải hàng đợi phân tán.
-
-Kiểm tra offline: `.venv/bin/python -m unittest discover -s tests -v` và `npx tsc --noEmit`. GitHub Actions chạy các kiểm tra này khi push hoặc mở pull request; chúng không gọi API hay đánh giá chất lượng hình ảnh/giọng đọc thực tế.
-
-### Kiểm tra chuyển động và phụ đề
-
-Dùng Node.js 22.6 trở lên để chạy trực tiếp mô-đun TypeScript chia phụ đề dùng chung cho video và SRT. Chạy `npm run test:renderer` để kiểm tra việc khôi phục dấu câu, giới hạn hai dòng mỗi cụm với tối đa 7 từ ở 16:9 và 5 từ ở 9:16, thời điểm tô sáng từ, chuyển động camera và độ phủ khung hình. Phụ đề đối chiếu lời bình với các mốc từ đã thu. Nếu sửa lời bình, hãy thu âm lại trước khi xuất.
-
-Để thử giao diện với dữ liệu tạm, chạy `PYTHONPATH=. .venv/bin/python tests/preview_shots.py` ở thư mục gốc. Trong cửa sổ Terminal khác, chạy các lệnh sau từ cùng thư mục. Đóng máy chủ thử bằng Ctrl+C khi xong.
-
-```bash
-mkdir -p output/playwright
-cd output/playwright
-npx --yes --package @playwright/cli playwright-cli --session cityreview open http://127.0.0.1:18927 --browser=chrome
-npx --yes --package @playwright/cli playwright-cli --session cityreview run-code --filename=../../tests/shot-controls.js
-npx --yes --package @playwright/cli playwright-cli --session cityreview run-code --filename=../../tests/studio-ui.js
-npx --yes --package @playwright/cli playwright-cli --session cityreview close
+```text
+├── backend/                  # FastAPI server & AI production pipeline
+│   ├── main.py               # REST API endpoints & media serving
+│   ├── models.py             # Pydantic schemas (Project, Shot, CharacterProfile, StyleDNA...)
+│   └── services/             # Đạo diễn LLM, Character Bible, StyleDNA, Pre-Render QA, TTS, SFX
+├── renderer/                 # Remotion 4 React/TypeScript video composition engine
+│   ├── DocumentaryVideo.tsx  # Trình ghép cảnh & chuyển cảnh chính
+│   ├── characterCast.ts      # Khóa danh tính nhân vật nam/nữ xuyên cảnh
+│   ├── stageGrammar.ts       # Ngữ pháp nhận diện 17 bối cảnh sân khấu 2D
+│   └── components/           # BouzuuComicShot, ParametricBackdrop2D, LineArtShot, StarTrailRace...
+├── frontend/                 # Giao diện Web Studio (Neutral Dark Studio, không cần framework nặng)
+├── docs/                     # Kịch bản mẫu 6 cột & giấy phép tài nguyên
+├── tests/                    # Bộ kiểm thử tự động Python unittest & Node/TypeScript renderer tests
+├── video-template/           # (Local, gitignored) Nơi bỏ video .mp4 mẫu để học Style
+├── style_presets/            # (Local, gitignored) Các Style Preset JSON bạn đã học từ video mẫu
+├── music_library/            # (Local, gitignored) Kho nhạc nền sạch của bạn
+├── projects/                 # (Local, gitignored) Dữ liệu dự án, âm thanh và video MP4 đã xuất
+└── start.sh                  # Script kiểm tra cổng, build preview và khởi chạy Studio 1 lệnh
 ```
 
-Ảnh kiểm tra nằm tại `output/playwright/beats.png` và `output/playwright/shot-locked.png`. Thư mục `output/` và các bản phim MP4 chỉ lưu cục bộ.
+---
 
-## 🚀 Cách khởi động nhanh (Chỉ 1 lệnh)
+## 🧪 Kiểm thử tự động (Dành cho người phát triển)
+
+Chạy kiểm tra toàn bộ hệ thống trước khi sửa đổi hoặc đóng góp code:
 
 ```bash
-chmod +x /Users/hoangpv/Project/video-ai/start.sh
-/Users/hoangpv/Project/video-ai/start.sh
+# 1. Kiểm tra kiểu dữ liệu TypeScript (0 lỗi)
+npx tsc --noEmit
+
+# 2. Kiểm tra logic phụ đề, camera, nhãn đua dữ liệu, nhân vật & bối cảnh Remotion
+npm run test:renderer
+
+# 3. Kiểm tra cú pháp JavaScript giao diện & đóng gói bản xem trước
+node --check frontend/app.js
+npm run build:preview
+
+# 4. Chạy toàn bộ bộ kiểm thử Python (offline, không tốn hạn mức API)
+.venv/bin/python -m unittest discover -s tests -v
 ```
 
-Sau đó mở trình duyệt truy cập: **http://127.0.0.1:8000**
+---
 
-## Chọn nguồn hình cho từng cảnh
+## 🚢 Triển khai qua Docker (Tùy chọn cho máy chủ / VPS ARM64 & x86_64)
 
-Trong **Bảng phân cảnh**, mở khóa cảnh minh họa rồi chọn **Nguồn hình**. Thao tác này đưa cảnh về trạng thái **Chờ duyệt**. Lời bình, âm thanh và thời lượng vẫn giữ nguyên. Chọn **Xuất 16:9** hoặc **Xuất 9:16** để áp dụng thay đổi vào video. Các cảnh đồ họa như bản đồ và nhật ký dùng mẫu riêng.
-
-- **Ảnh minh họa** dùng ảnh đã có nếu phù hợp với tỷ lệ xuất. Camera di chuyển theo các mốc thời gian và đổi khung theo nhịp lời bình. Mở mục **Lời bình, âm thanh** để xem các nhịp máy đã lưu. Với dự án cũ chưa có nhịp, lần xuất tiếp theo sẽ tính và lưu nhịp cho cảnh minh họa. Với ảnh đã phóng lớn hoặc ảnh Pollinations cũ chưa rõ kích thước nguồn, mức phóng thêm của mỗi nhịp giới hạn ở 1,14×. Nhân vật trong ảnh vẫn là hình tĩnh. Chọn lại mục này để quay về ảnh sau khi thử một mẫu.
-- **Phòng điều hành** có 1–6 người vận hành, màn hình động và cửa trượt.
-- **Mạng liên kết** truyền tín hiệu giữa 2–6 nhãn. Khi chọn bằng tay, nhập các nhãn từ lời bình và ngăn cách bằng dấu phẩy.
-- **Hệ quỹ đạo** minh họa 1–6 vật thể chuyển động quanh một hành tinh. Quỹ đạo chỉ có tính minh họa.
-- **Phố đêm 2D phân lớp** có người đi bộ, xe và các lớp nền cuộn với tốc độ khác nhau. Mẫu phù hợp với cảnh đường phố hiện đại theo phong cách vector phẳng.
-- **Bờ biển 3D khủng long** dùng Three.js và Remotion để dựng hai nhân vật, ba góc máy, sóng tràn và tro bay. Có thể thử ở cảnh 1.4 của dự án khủng long.
-
-Chạy `npm run remotion:studio` để xem trước `ParallaxWalk`, `ParallaxWalkVertical`, `CretaceousCoast` và `CretaceousCoastVertical`. Hai mẫu dùng nhân vật dựng sẵn.
-
-Đạo diễn chọn `scene_template` và các tham số phù hợp trong `scene_content` như màu nhấn, ánh sáng, tốc độ, số lượng, hành động hoặc nhãn. Có thể gửi các trường này qua `PUT /api/projects/{id}/shots/{shot_id}`.
-
-### Clip điểm nhấn có phí
-
-Khi có `FAL_KEY`, cảnh minh họa đã có ảnh PNG và đang mở khóa sẽ có nút **Tạo clip 5 giây · Có phí**. Sau khi bạn xác nhận, Studio gửi ảnh và mô tả tới [Wan 2.7 trên fal.ai](https://fal.ai/models/fal-ai/wan/v2.7/image-to-video/api). Chỉ bật được tối đa hai clip cùng lúc trong một phim. Bước sản xuất tự động không gọi dịch vụ tạo clip này. Chế độ ảnh tự động vẫn có thể dùng fal.ai để tạo ảnh nếu có khóa.
-
-Xuất lại phim để ghép clip ở đầu cảnh, tắt tiếng của clip và chuyển dần về ảnh gốc. Có thể tắt rồi bật lại clip đã lưu cho cùng một ảnh. Tạo lại ảnh hoặc đổi sang ảnh tỷ lệ khác sẽ gỡ liên kết clip cũ. Nếu dịch vụ hết thời gian chờ, kiểm tra lịch sử tính phí trên fal.ai trước khi thử lại.
-
-## 🔎 Phân tích video tham chiếu có quyền sử dụng
-
-Trong màn tạo dự án, mở **Phân tích cấu trúc video tham chiếu**, dán URL YouTube/TikTok (để ghi nguồn) và tải lên bản video mà bạn có quyền dùng để phân tích. Studio dùng PySceneDetect và `ffprobe` tại máy để tạo brief về thời lượng, nhịp cắt và các vai trò nhịp truyện; tệp tạm bị xóa ngay sau khi phân tích.
-
-Brief chỉ được chuyển vào đạo diễn AI như tham chiếu cấu trúc. Nó không tạo transcript, không lưu/tái sử dụng frame hoặc âm thanh nguồn, và prompt cấm sao chép lời thoại, chuỗi cảnh, phong cách nhận diện, nhạc/SFX hay tài sản của video tham chiếu. YouTube không cho phép tải hay sử dụng nội dung trừ khi dịch vụ hoặc chủ sở hữu quyền cho phép, vì vậy Studio không tự tải video từ link; hãy dùng bản mà bạn có quyền sử dụng. [YouTube Terms](https://yt-terms.static.usercontent.goog/pdf/terms/20231215/en_us_20231215.pdf)
-
-Thành phần nguồn mở được tích hợp: [PySceneDetect (BSD-3-Clause)](https://github.com/Breakthrough/PySceneDetect) cho scene-cut/pacing. Các lựa chọn giai đoạn sau là faster-whisper/WhisperX để căn transcript theo từ khi người dùng có quyền xử lý audio; chúng chưa được bật mặc định vì tải model lớn trên máy cục bộ.
-
-## 🚢 Triển khai Docker trên VPS ARM64
-
-Ảnh Docker được thiết kế để build ngay trên máy chủ đích, tránh khác biệt giữa
-Apple Silicon và Oracle Ampere ARM64:
+Khi triển khai lên máy chủ từ xa, hãy bật `APP_TOKEN` (hoặc `APP_USERNAME` + `APP_PASSWORD`) trong `.env` để bảo vệ API:
 
 ```bash
 cp .env.example .env
 chmod 600 .env
-# Đặt APP_TOKEN và OLLAMA_BASE_URL mà container có thể truy cập trong .env
-# Nếu chọn NHUBCODE, đặt LLM_PROVIDER=nhubcode và NHUBCODE_API_KEY
+# Mở .env và đặt APP_TOKEN=<chuỗi-ngẫu-nhiên-dài>, giữ ALLOW_RUNTIME_SETTINGS=false
 docker compose up -d --build
 docker compose logs -f app
 ```
 
-Trong container, `127.0.0.1` là chính container. Với Docker Desktop trên Mac có thể thử `OLLAMA_BASE_URL=http://host.docker.internal:11434` nếu Ollama cho phép kết nối từ container.
+Mặc định container chỉ lắng nghe tại `127.0.0.1:8000`; có thể truy cập an toàn qua SSH tunnel (`ssh -L 8000:127.0.0.1:8000 user@IP_MAY_CHU`) hoặc đặt sau HTTPS reverse proxy.
 
-Mặc định container chỉ bind vào `127.0.0.1:8000`. Có thể truy cập an toàn qua
-SSH tunnel:
+---
 
-```bash
-ssh -L 8000:127.0.0.1:8000 ubuntu@IP_MAY_CHU
-```
+## ❓ Xử lý sự cố thường gặp (Troubleshooting)
 
-Sau đó mở `http://127.0.0.1:8000` trên máy cá nhân. Khi đặt Caddy hoặc reverse
-proxy HTTPS phía trước, hãy giữ `APP_TOKEN` hoặc cặp `APP_USERNAME`/`APP_PASSWORD`
-để bảo vệ toàn bộ API và thư mục media. Không bật `ALLOW_RUNTIME_SETTINGS` trên
-máy chủ công khai; cấu hình API nên được thay đổi trực tiếp trong `.env`.
-
-Health check dành cho UptimeRobot:
-
-```text
-https://ten-mien-cua-ban.example/api/health
-```
+- **Bấm khởi chạy báo thiếu `uvicorn` hoặc thư viện Python:** Chạy `uv sync --locked` ở thư mục gốc dự án rồi chạy lại `./start.sh`.
+- **Giao diện báo *"Thiếu gói giao diện"*:** Chạy `npm ci && npm run build:preview` rồi tải lại trình duyệt (`Cmd+Shift+R`).
+- **Mở `http://127.0.0.1:8000` bị hỏi mật khẩu (`401 Unauthorized`):** Mở tệp `.env` và xóa trống các dòng `APP_TOKEN=`, `APP_USERNAME=`, `APP_PASSWORD=` khi dùng trên máy cá nhân.
+- **Lỗi không xuất được khung hình Remotion trên macOS:** Kiểm tra máy đã cài **Google Chrome** tại `/Applications/Google Chrome.app` (hoặc khai báo đường dẫn trình duyệt vào `CHROME_BIN` trong `.env`).

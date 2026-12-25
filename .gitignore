@@ -32,5 +32,8 @@ frontend/ui.bundle.js
 frontend/ui.bundle.css
 frontend/ui-fonts/
 
-# User-supplied local visual library
+# User-supplied local visual, audio, template & learned style libraries
 image_library/
+video-template/
+style_presets/
+music_library/
