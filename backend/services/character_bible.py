@@ -143,8 +143,8 @@ _ROLE_ARCHETYPES: list[dict[str, Any]] = [
         "name": "Cảnh sát",
         "gender": "male",
         "age_group": "adult",
-        "patterns": [r"\b(?:viên\s+cảnh\s+sát|cảnh\s+sát|thám\s+tử|detective|police\s+officer)\b"],
-        "aliases": ["cảnh sát", "viên cảnh sát", "thám tử", "detective", "officer"],
+        "patterns": [r"\b(?:viên\s+cảnh\s+sát|người\s+cảnh\s+sát|thám\s+tử|detective|police\s+officer)\b"],
+        "aliases": ["viên cảnh sát", "người cảnh sát", "thám tử", "detective", "officer"],
         "preferred_hair": "short_neat",
         "accessory": "hat",
     },
@@ -250,9 +250,18 @@ def _infer_gender_from_evidence(name: str, contexts: list[str], explicit_gender:
 
 def _infer_traits(name: str, gender: str, contexts: list[str], preferred_hair: str = "", default_acc: str = "none") -> dict[str, Any]:
     blob = " ".join(contexts).lower()
-    # Filter to sentences mentioning this character when possible so traits don't bleed across characters.
+    # Extract tight local clauses right around `name` (up to 52 chars after name) so traits of Character A
+    # never bleed into Character B when both appear in the same sentence!
     pat = re.compile(rf"(?:^|\W){re.escape(name)}(?:$|\W)", re.I)
-    own_blob = " ".join(c for c in contexts if pat.search(c)).lower() or blob
+    local_windows: list[str] = []
+    for c in contexts:
+        for m in pat.finditer(c):
+            # Stop before another clause / opposing character marker like "ngồi đối diện", "cùng với", "còn "
+            tail = c[m.start() : min(len(c), m.end() + 58)]
+            tail = re.split(r"\b(?:ngồi\s+đối\s+diện|đối\s+diện|cùng\s+với|bên\s+cạnh|còn\s+|trong\s+khi)\b", tail, maxsplit=1, flags=re.I)[0]
+            head = c[max(0, m.start() - 18) : m.start()]
+            local_windows.append(f"{head} {tail}")
+    own_blob = " ".join(local_windows).lower().strip() or blob
 
     age_group = "adult"
     if re.search(r"\b(?:cậu\s+bé|cô\s+bé|đứa\s+trẻ|học\s+sinh|child|kid|boy|girl)\b", own_blob):

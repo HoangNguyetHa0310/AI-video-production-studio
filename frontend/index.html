@@ -102,7 +102,7 @@
         <p class="breadcrumb"><a href="#">Studio</a> <span aria-hidden="true">/</span> <strong id="currentViewLabel">Tạo video</strong></p>
       </div>
       <div class="topbar-right">
-        <span id="appVersionBadge" class="version-pill" title="Phiên bản triển khai theo kế hoạch">v15</span>
+        <span id="appVersionBadge" class="version-pill" title="Phiên bản triển khai theo kế hoạch">v17</span>
         <span id="activePresetBadge" class="preset-pill" hidden>Preset: mặc định</span>
         <span id="llmStatusPill" class="connection" role="status"><span class="status-dot"></span><span id="llmStatusText">Đang kiểm tra AI…</span></span>
       </div>
@@ -371,6 +371,7 @@
             </div>
           </div>
           <div class="button-row project-exports" aria-label="Xuất video">
+            <button id="runPrerenderQaBtn" type="button" class="button button-soft" title="Chụp khung hình mọi cảnh và kiểm tra lỗi tạo hình trước khi xuất MP4"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"/></svg> Kiểm tra nhanh Storyboard</button>
             <button id="generateThumbBtn" type="button" class="button button-soft"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg> Tạo ảnh bìa</button>
             <details id="exportMenu">
               <summary class="button button-primary"><svg class="icon"><use href="#i-upload"/></svg> Xuất video <svg class="icon"><use href="#i-chevron"/></svg></summary>
@@ -496,6 +497,10 @@
             </div>
           </section>
         </div>
+
+        <!-- Locked Cast Bible + Quick Visual Storyboard Strip (v17) -->
+        <section id="castStripBox" class="panel cast-strip-panel" aria-label="Hồ sơ nhân vật đã khóa" hidden></section>
+        <section id="storyboardQuickBox" class="panel sb-quick-panel" aria-label="Lưới Storyboard xem nhanh trước khi xuất" hidden></section>
 
         <!-- Storyboard Shot Cards -->
         <section class="storyboard" aria-labelledby="storyboardTitle">

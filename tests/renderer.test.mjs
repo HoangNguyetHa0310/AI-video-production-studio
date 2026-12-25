@@ -167,6 +167,7 @@ test('phrase estimates preserve pauses and strip Markdown in both display and SR
 
 import {lineAt} from '../renderer/lineTiming.ts';
 import {inferProjectFallbackCast, resolveActiveCharacters, resolveSecondaryCharacter} from '../renderer/characterCast.ts';
+import {detectStageEnvironment} from '../renderer/stageGrammar.ts';
 
 test('line art changes gesture on the speech boundary and clamps overlap frames', () => {
   const beats = [{at_sec: 0, action: 'walk'}, {at_sec: 1.9, action: 'wave'}];
@@ -208,4 +209,18 @@ test('character cast locks female and male identities consistently across all sc
   ]);
   assert.equal(fallback[0].gender, 'female');
   assert.equal(fallback[0].hair_style, 'long_straight');
+});
+
+test('multi-genre stage detector maps diverse script topics and respects safe_stage heal override', () => {
+  assert.equal(detectStageEnvironment('phòng cấp cứu bệnh viện', 'phòng cấp cứu bệnh viện nhịp tim', 'room'), 'hospital');
+  assert.equal(detectStageEnvironment('bác sĩ trong phòng xét nghiệm', 'phòng xét nghiệm mẫu vật', 'room'), 'laboratory');
+  assert.equal(detectStageEnvironment('bảng manh mối đồn cảnh sát', 'đồn cảnh sát hồ sơ vụ án', 'room'), 'police_board');
+  assert.equal(detectStageEnvironment('quán cà phê tối đèn', 'lan ngồi ở quán cà phê', 'room'), 'cafe_diner');
+  assert.equal(detectStageEnvironment('phòng họp công ty', 'màn hình máy tính văn phòng', 'room'), 'office');
+  assert.equal(detectStageEnvironment('thư viện kệ sách', 'đọc sách trong thư viện', 'room'), 'classroom');
+  assert.equal(detectStageEnvironment('dưới ánh đèn đường', 'bước đi trên con phố đêm', 'city'), 'street_night');
+  assert.equal(detectStageEnvironment('boong tàu giữa sóng biển', 'con tàu ngoài đại dương', 'sea'), 'ocean_deck');
+  assert.equal(detectStageEnvironment('linh nhìn qua mắt thần, ngoài hành lang ướt sũng', 'mắt thần', 'room', false), 'peephole');
+  // When Pre-Render Auto-Heal enables safeOverride, occluded door/peephole views open into a clear character room stage
+  assert.equal(detectStageEnvironment('linh nhìn qua mắt thần, ngoài hành lang ướt sũng', 'mắt thần', 'room', true), 'hallway');
 });

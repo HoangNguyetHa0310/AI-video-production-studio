@@ -64,7 +64,7 @@ const ShotContainer: React.FC<{
           return <Cinematic2DShot shot={shot} aspectRatio={aspectRatio} />;
       }
     }
-    if (shot.scene_template === 'bouzuu_comic') return <BouzuuComicShot shot={shot} characters={characters} />;
+    if (shot.scene_template === 'bouzuu_comic') return <BouzuuComicShot shot={shot} characters={characters} style={style} />;
     if (shot.scene_template === 'line_art') return <LineArtShot shot={shot} characters={characters} />;
     if (['signal_network', 'orbital_system', 'control_room'].includes(shot.scene_template ?? '')) {
       return <AnimatedScene shot={shot} />;
@@ -94,6 +94,7 @@ const ShotContainer: React.FC<{
           words={shot.word_timestamps}
           aspectRatio={aspectRatio}
           bouzuuStyle={shot.scene_template === 'bouzuu_comic'}
+          style={style}
         />
       )}
     </AbsoluteFill>

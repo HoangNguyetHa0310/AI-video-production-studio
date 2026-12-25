@@ -118,6 +118,24 @@ class SubShot(BaseModel):
     visual_source: str = ""
 
 
+class StyleDNA(BaseModel):
+    """Deep visual grammar extracted from a reference template video."""
+
+    engine_family: Literal["comic_rig_2d", "cinematic_2d", "minimal_explainer", "data_motion"] = "comic_rig_2d"
+    recommended_provider: Literal["bouzuu_comic", "line_art", "auto"] = "bouzuu_comic"
+    visual_style_key: str = "bouzuu_comic_2d"
+    caption_style: Literal["white_box", "dark_glass", "karaoke_pill", "minimal_clean"] = "white_box"
+    character_head_scale: float = Field(default=1.0, ge=0.7, le=1.35, allow_inf_nan=False)
+    stroke_width: float = Field(default=8.5, ge=2.0, le=14.0, allow_inf_nan=False)
+    face_fill: str = Field(default="#ECEFED", pattern=r"^#[0-9a-fA-F]{6}$")
+    ink_color: str = Field(default="#111416", pattern=r"^#[0-9a-fA-F]{6}$")
+    vignette_strength: float = Field(default=0.65, ge=0.0, le=0.95, allow_inf_nan=False)
+    motion_intensity: Literal["calm", "moderate", "dynamic"] = "moderate"
+    atmosphere_palette: list[str] = Field(default_factory=list, max_length=6)
+    reference_frames: list[str] = Field(default_factory=list, max_length=4)
+    vision_summary_vi: str = ""
+
+
 class StylePreset(BaseModel):
     """Locked visual & pacing blueprint extracted from a reference video or custom spec."""
 
@@ -140,6 +158,7 @@ class StylePreset(BaseModel):
     source_video: str = ""
     locked: bool = True
     measurements: dict[str, float] = Field(default_factory=dict)
+    style_dna: StyleDNA = Field(default_factory=StyleDNA)
     created_at: str = ""
 
 

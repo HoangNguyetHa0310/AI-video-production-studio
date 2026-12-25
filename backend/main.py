@@ -25,15 +25,18 @@ from backend.services.openverse_client import (
 )
 from backend.services.style_extractor import (
     delete_style_preset,
+    enrich_style_preset_with_vision,
     extract_style_preset_from_video,
     get_style_preset,
     list_style_presets,
     list_template_videos,
     save_style_preset,
 )
+from backend.services.prerender_qa import run_prerender_qa_and_heal
 from backend.services.visual_engine import get_provider_health_snapshot, reset_provider_health
 from backend.services.visual_review import apply_qa, run_vision_self_qa
 from backend.services.pipeline import (
+    _artwork,
     composition_props, invalidate_outputs, make_thumbnail, _project_language,
     create_project_record,
     list_all_projects,
@@ -583,6 +586,26 @@ async def api_preview_shot_still(project_id: str, shot_id: str, frame_ratio: flo
         _active_projects.discard(project_id)
 
 
+@app.post("/api/projects/{project_id}/prerender-qa")
+async def api_run_prerender_qa(project_id: str) -> dict:
+    """Capture fast per-shot stills, run Shift-Left Visual QA & Auto-Heal without full MP4 rendering."""
+    project = load_project(project_id)
+    if not project.shots:
+        raise HTTPException(status_code=409, detail="Dự án chưa có phân cảnh để kiểm tra.")
+    reserve_project(project_id)
+    try:
+        report = await run_prerender_qa_and_heal(
+            project,
+            composition_props,
+            _artwork,
+            force_stills=True,
+        )
+        save_project(project)
+    finally:
+        _active_projects.discard(project_id)
+    return {"report": report, "project": project.model_dump()}
+
+
 @app.post("/api/projects/{project_id}/vision-qa")
 async def api_run_vision_qa(project_id: str) -> dict:
     project = load_project(project_id)
@@ -658,17 +681,18 @@ async def api_extract_style_preset(payload: dict) -> dict:
         raise HTTPException(status_code=404, detail=f"Không tìm thấy {filename} trong thư mục video-template/.")
     try:
         preset = await asyncio.to_thread(extract_style_preset_from_video, video_path, name)
+        preset = await enrich_style_preset_with_vision(preset)
         saved = save_style_preset(preset)
-        # Extract a clean preview frame from the template video for the Style Gallery.
         preview_jpg = STYLE_PRESETS_DIR / f"{saved.id}.jpg"
-        try:
-            subprocess.run(
-                [FFMPEG_BIN, "-y", "-ss", "5", "-i", str(video_path), "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "3", str(preview_jpg)],
-                capture_output=True,
-                timeout=15,
-            )
-        except Exception:
-            pass
+        if not preview_jpg.is_file():
+            try:
+                subprocess.run(
+                    [FFMPEG_BIN, "-y", "-ss", "5", "-i", str(video_path), "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "3", str(preview_jpg)],
+                    capture_output=True,
+                    timeout=15,
+                )
+            except Exception:
+                pass
         data = saved.model_dump()
         if preview_jpg.is_file():
             data["preview_url"] = f"/api/style-presets/{saved.id}/preview?v={preview_jpg.stat().st_mtime_ns}"

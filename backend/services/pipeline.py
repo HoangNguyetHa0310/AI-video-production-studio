@@ -30,6 +30,7 @@ from backend.services.sfx_engine import build_master_soundtrack, pick_licensed_m
 from backend.services.storyboard_table import read_table
 from backend.services.race_table import apply_scores, read_scores
 from backend.services.style_extractor import get_style_preset
+from backend.services.prerender_qa import run_prerender_qa_and_heal
 from backend.services.thumbnail_engine import generate_youtube_thumbnail
 from backend.services.visual_engine import generate_visual_for_shot, limit_artwork_zoom, illustration_available
 from backend.services.visual_review import apply_qa, graphic_error, render_graphic, review_project, run_vision_self_qa
@@ -208,6 +209,21 @@ def create_project_record(
         language = detect_language(raw_input)
     if not voice_id or voice_id == "auto":
         voice_id = default_voice(language)
+    style_snap = get_style_preset(style_preset_id)
+    # If the user selected a learned template StylePreset, automatically honor its StyleDNA engine when default mode is used
+    if style_snap and style_snap.style_dna:
+        dna = style_snap.style_dna
+        if style_snap.visual_mode == "data_race":
+            visual_provider = "line_art"
+        elif style_preset_id not in ("", "dark_documentary_2d", "clean_explainer_ui", "star_trail_race"):
+            if dna.engine_family == "comic_rig_2d" and visual_provider in ("line_art", "bouzuu_comic"):
+                visual_provider = "bouzuu_comic"
+                visual_style = "bouzuu_comic_2d"
+            elif dna.engine_family == "minimal_explainer" and visual_provider in ("line_art", "bouzuu_comic"):
+                visual_provider = "line_art"
+            elif dna.engine_family == "cinematic_2d" and illustration_available(get_settings()) and visual_provider == "auto":
+                visual_style = dna.visual_style_key or visual_style
+
     proj = Project(
         id=pid,
         title="Dự án Video AI mới",
@@ -219,7 +235,7 @@ def create_project_record(
         voice_id=voice_id,
         visual_style=visual_style,
         style_preset_id=style_preset_id,
-        style_snapshot=get_style_preset(style_preset_id),
+        style_snapshot=style_snap,
         target_duration_sec=target_duration_sec,
         visual_provider=visual_provider,  # type: ignore[arg-type]
         subtitles_enabled=subtitles_enabled,
@@ -998,7 +1014,12 @@ async def step2_generate_assets(project_id: str) -> Project:
             return save_project(project)
 
     await _subtitles(project)
-    project.quality_checks = review_project(project, assets, project.aspect_ratio)
+    # Shift-Left Pre-Render Storyboard Preview + Auto-Heal BEFORE pause/export
+    try:
+        await run_prerender_qa_and_heal(project, composition_props, _artwork)
+    except Exception:
+        pass
+    project.quality_checks.update(review_project(project, assets, project.aspect_ratio))
     if await _pause_for_art(project):
         return project
     project.status = "assets_ready"
@@ -1101,7 +1122,14 @@ def composition_props(project: Project, single: Shot | None = None) -> dict:
         "aspectRatio": project.aspect_ratio,
         "subtitlesEnabled": project.subtitles_enabled,
         "totalDurationSec": single.duration_sec if single else project.total_duration_sec,
-        "style": preset.model_dump(include={"font_family", "bg_color", "text_color", "accent_color"}) if preset else None,
+        "style": (
+            {
+                **preset.model_dump(include={"font_family", "bg_color", "text_color", "accent_color"}),
+                "style_dna": preset.style_dna.model_dump() if preset.style_dna else None,
+            }
+            if preset
+            else None
+        ),
         "characters": [c.model_dump() for c in project.characters],
         "shots": remotion_shots,
     }

@@ -192,11 +192,39 @@ export interface ShotProps {
   motion_graphic: MotionGraphicSpec;
 }
 
+export type StyleEngineFamily =
+  | 'comic_rig_2d'
+  | 'cinematic_2d'
+  | 'minimal_explainer'
+  | 'data_motion';
+
+export type CaptionVisualStyle =
+  | 'white_box'
+  | 'dark_glass'
+  | 'karaoke_pill'
+  | 'minimal_clean';
+
+export interface StyleDNA {
+  engine_family?: StyleEngineFamily;
+  recommended_provider?: 'bouzuu_comic' | 'line_art' | 'auto';
+  visual_style_key?: string;
+  caption_style?: CaptionVisualStyle;
+  character_head_scale?: number;
+  stroke_width?: number;
+  face_fill?: string;
+  ink_color?: string;
+  vignette_strength?: number;
+  motion_intensity?: 'calm' | 'moderate' | 'dynamic';
+  atmosphere_palette?: string[];
+  vision_summary_vi?: string;
+}
+
 export type CompositionStyle = {
   font_family: string;
   bg_color: string;
   text_color: string;
   accent_color: string;
+  style_dna?: StyleDNA | null;
 };
 
 export interface DocumentaryCompositionProps {

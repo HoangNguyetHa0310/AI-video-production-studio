@@ -842,11 +842,22 @@ function renderQaChecklist(project) {
     rows.push(`<button class="button button-small" type="button" data-jump="${escapeHtml(event.shot_id)}" data-second="${Number(event.at_sec)}">
       ${escapeHtml(event.label)} · ${number.format(event.at_sec)}s · Cảnh ${escapeHtml(event.shot_id)}</button>`);
   }
+  if (qc.prerender_qa_ok) {
+    const preScore = qc.prerender_qa_score ? `${qc.prerender_qa_score}/100` : 'Đạt';
+    const preOk = !qc.prerender_qa_score || Number(qc.prerender_qa_score) >= 75;
+    rows.push(`<div class="qa-row"><span>Kiểm tra trước khi xuất (Pre-QA)</span><span class="qa-badge ${preOk ? 'ok' : 'warn'}">${escapeHtml(preScore)}</span></div>`);
+  }
+  if (qc.prerender_healed_shots) {
+    rows.push(`<div class="qa-row"><span>Đã tự chỉnh trước khi xuất</span><span class="qa-badge ok">Cảnh ${escapeHtml(qc.prerender_healed_shots)}</span></div>`);
+  }
+  if (qc.prerender_qa_summary) {
+    rows.push(`<p class="shot-meta">${escapeHtml(qc.prerender_qa_summary)}</p>`);
+  }
   if (!qc.vision_checked) {
-    rows.push(`<div class="qa-row"><span>Vision Self-QA</span><span class="qa-badge warn">${qc.vision_state === 'error' ? 'Lỗi kiểm tra' : 'Chưa chạy'}</span></div>`);
+    rows.push(`<div class="qa-row"><span>Vision Self-QA (MP4)</span><span class="qa-badge warn">${qc.vision_state === 'error' ? 'Lỗi kiểm tra' : 'Chưa chạy'}</span></div>`);
   } else if (qc.vision_qa_score !== '') {
     const scoreNum = Number(qc.vision_qa_score);
-    rows.push(`<div class="qa-row"><span>Vision Self-QA</span><span class="qa-badge ${scoreNum >= 75 ? 'ok' : 'warn'}">${escapeHtml(qc.vision_qa_score)}/100</span></div>`);
+    rows.push(`<div class="qa-row"><span>Vision Self-QA (MP4)</span><span class="qa-badge ${scoreNum >= 75 ? 'ok' : 'warn'}">${escapeHtml(qc.vision_qa_score)}/100</span></div>`);
   }
   if (qc.vision_qa_summary) {
     rows.push(`<p class="shot-meta">${escapeHtml(qc.vision_qa_summary)}</p>`);
@@ -860,6 +871,10 @@ function renderQaChecklist(project) {
   }
   if (qc.duration_warning) {
     rows.push(`<p class="shot-warning">${escapeHtml(qc.duration_warning)}</p>`);
+  }
+  const preSheetUrl = mediaPath(project.outputs?.prerender_storyboard_sheet);
+  if (preSheetUrl) {
+    rows.push(`<div class="thumb-preview-box" style="margin-top:8px"><div class="publish-heading"><h3>Bảng Storyboard Pre-QA</h3></div><img src="${escapeHtml(preSheetUrl)}" alt="Bảng Storyboard kiểm tra trước khi xuất" loading="lazy"></div>`);
   }
   const sheetUrl = mediaPath(project.outputs?.qa_contact_sheet);
   if (sheetUrl) {
@@ -923,6 +938,7 @@ function renderProject(project) {
   renderPlayer(project.outputs || {}, busy);
   renderTimeline(project);
   renderQaChecklist(project);
+  renderCastAndQuickStoryboard(project);
 
   // Thumbnail preview
   const thumbUrl = mediaPath(project.thumbnail_url || project.outputs?.thumbnail);
@@ -1036,6 +1052,61 @@ function describeBeats(beats) {
 const spokenField = project => project.language?.startsWith('vi') ? 'narration_vi' : 'narration_en';
 const spokenText = (project, shot) => shot?.[spokenField(project)] || shot?.narration_en || shot?.narration_vi || '';
 
+function renderCastAndQuickStoryboard(project) {
+  const castBox = el('castStripBox');
+  if (castBox) {
+    const chars = project.characters || [];
+    if (!chars.length) {
+      castBox.hidden = true;
+      updateMarkup(castBox, '');
+    } else {
+      const genderVi = { female: 'Nữ', male: 'Nam', neutral: 'Nhân vật' };
+      const hairVi = {
+        long_straight: 'Tóc dài thẳng', long_wavy: 'Tóc dài xoăn', ponytail: 'Tóc đuôi ngựa',
+        bob: 'Tóc ngắn bob', bun: 'Tóc búi', short_neat: 'Tóc ngắn gọn',
+        short_spiky: 'Tóc dựng', side_part: 'Tóc rẽ ngôi', bald: 'Đầu trọc',
+      };
+      const accVi = {
+        glasses: ' · Kính', raincoat: ' · Áo mưa', scarf: ' · Khăn', tie: ' · Cà vạt',
+        hat: ' · Mũ', bicorne: ' · Mũ 2 sừng', earrings: ' · Khuyên tai', none: '',
+      };
+      const pills = chars.map((c) => `
+        <span class="cast-pill" title="Khóa ngoại hình xuyên suốt mọi cảnh">
+          <span class="cast-swatch" style="background:${escapeHtml(c.shirt_color || '#4d6578')};border-color:${escapeHtml(c.hair_color || '#23282d')}"></span>
+          <strong>${escapeHtml(c.name)}</strong>
+          <small>${escapeHtml(genderVi[c.gender] || 'Nhân vật')} · ${escapeHtml(hairVi[c.hair_style] || c.hair_style || '')}${escapeHtml(accVi[c.accessory || 'none'] || '')}</small>
+        </span>`).join('');
+      castBox.hidden = false;
+      updateMarkup(castBox, `<div class="cast-strip-head"><strong>Nhân vật đã khóa đồng nhất (${chars.length})</strong><small>Giữ nguyên giới tính, kiểu tóc &amp; màu áo qua mọi khung cảnh</small></div><div class="cast-strip">${pills}</div>`);
+    }
+  }
+
+  const sbBox = el('storyboardQuickBox');
+  if (sbBox) {
+    const shotsWithImg = (project.shots || []).filter((s) => Boolean(shotImage(s)));
+    if (!shotsWithImg.length) {
+      sbBox.hidden = true;
+      updateMarkup(sbBox, '');
+    } else {
+      const vertical = project.aspect_ratio === '9:16';
+      const tiles = project.shots.map((shot) => {
+        const img = shotImage(shot);
+        const sid = escapeHtml(shot.shot_id);
+        const caption = escapeHtml((shot.visual_description_vi || spokenText(project, shot)).slice(0, 64));
+        return `<button type="button" class="sb-quick-tile ${vertical ? 'is-vertical' : ''}" data-jump="${sid}" title="Nhảy tới chỉnh cảnh ${sid}">
+          <div class="sb-quick-thumb">${img ? `<img loading="lazy" src="${escapeHtml(img)}" alt="Cảnh ${sid}">` : `<span>Cảnh ${sid}</span>`}
+            <span class="sb-quick-badge">Cảnh ${sid} · ${number.format(shot.duration_sec || 0)}s</span>
+          </div>
+          <span class="sb-quick-caption">${caption}</span>
+        </button>`;
+      }).join('');
+      const summary = project.quality_checks?.prerender_qa_summary || 'Bấm vào từng ô để sửa nhanh cảnh đó trước khi xuất MP4.';
+      sbBox.hidden = false;
+      updateMarkup(sbBox, `<div class="cast-strip-head"><strong>Lưới Storyboard xem nhanh (${shotsWithImg.length}/${project.shots.length} cảnh)</strong><small>${escapeHtml(summary)}</small></div><div class="sb-quick-grid">${tiles}</div>`);
+    }
+  }
+}
+
 function renderShots(project) {
   const vi = spokenField(project) === 'narration_vi';
   const grid = el('shotsGrid');
@@ -1142,6 +1213,7 @@ function syncProjectButtons() {
   el('exportHint').hidden = !el('render16x9Btn').disabled;
   setText('exportHint', inactive ? 'Đang xử lý, vui lòng đợi.' : 'Cập nhật tài nguyên trước khi xuất.');
   if (el('generateThumbBtn')) el('generateThumbBtn').disabled = inactive || !state.project;
+  if (el('runPrerenderQaBtn')) el('runPrerenderQaBtn').disabled = inactive || !state.project?.shots?.length;
   if (el('runVisionQaBtn')) el('runVisionQaBtn').disabled = inactive || !state.project?.outputs?.[state.project.aspect_ratio];
   el('retryFailedBtn').disabled = inactive;
   el('resumeProjectBtn').disabled = inactive;
@@ -1457,6 +1529,11 @@ function init() {
     await api(`${path}/thumbnail`, { method: 'POST' });
     return 'Đã tạo ảnh bìa YouTube 1280×720.';
   }));
+  el('runPrerenderQaBtn')?.addEventListener('click', () => projectAction(async (path) => {
+    toast('Đang chụp khung hình toàn bộ các cảnh & chạy kiểm duyệt trước khi xuất…', 'info');
+    const res = await api(`${path}/prerender-qa`, { method: 'POST' });
+    return res.report?.summary || 'Đã cập nhật lưới Storyboard và hoàn tất kiểm tra trước khi xuất.';
+  }));
   el('runVisionQaBtn')?.addEventListener('click', () => projectAction(async (path) => {
     const res = await api(`${path}/vision-qa`, { method: 'POST' });
     if (!res.report.vision_checked) return res.report.vision_summary || 'Chưa chạy Vision.';
@@ -1757,9 +1834,26 @@ if (window.CineUI) {
       if (visual) {
         visual.innerHTML = `<img src="${imgUrl}" alt="${escapeHtml(label)}">`;
       }
+      const dna = preset?.style_dna;
+      if (dna) {
+        const provSel = document.getElementById('providerSelect');
+        if (provSel && dna.recommended_provider && provSel.value !== dna.recommended_provider) {
+          provSel.value = dna.recommended_provider;
+          provSel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        const styleSel = document.getElementById('styleSelect');
+        if (styleSel && dna.visual_style_key) {
+          styleSel.value = dna.visual_style_key;
+        }
+      }
+      const form = document.getElementById('productionForm');
+      if (preset?.aspect_ratio && form?.elements?.aspectRatio && !state.initializedRatio) {
+        form.elements.aspectRatio.value = preset.aspect_ratio;
+      }
       if (caption) {
+        const dnaNote = dna?.vision_summary_vi || '';
         caption.textContent = preset
-          ? `${preset.name} · Học từ ${preset.source_video || 'video mẫu'} (${preset.visual_mode || '2D'}, cắt ${preset.min_cut_sec}–${preset.max_cut_sec}s).`
+          ? `${preset.name} · ${dnaNote || `Học từ ${preset.source_video || 'video mẫu'}`} (nhịp ${preset.min_cut_sec}–${preset.max_cut_sec}s).`
           : `${label} · Style từ Kho Style.`;
       }
       if (typeof state !== 'undefined') state.selectedPresetId = pid;
@@ -1908,9 +2002,17 @@ if (window.CineUI) {
         listEl.innerHTML = '<p class="library-empty">Chưa có style nào. Hãy tải video mẫu ở cột bên trái để phân tích.</p>';
         return;
       }
+      const familyNames = {
+        comic_rig_2d: '2D Comic Rig',
+        cinematic_2d: '2D Điện ảnh',
+        minimal_explainer: 'Nét vẽ Giải thích',
+        data_motion: 'Đua dữ liệu',
+      };
       const builtinIds = new Set(['dark_documentary_2d', 'star_trail_race', 'tech_explainer_ui', 'clean_explainer_ui', 'bouzuu_comic_2d']);
       listEl.innerHTML = items.map((p) => {
         const isBuiltin = builtinIds.has(p.id);
+        const famLabel = familyNames[p.style_dna?.engine_family] || p.visual_mode || '2D';
+        const summaryLine = p.style_dna?.vision_summary_vi || '';
         return `
         <div class="style-studio-card">
           <div class="style-studio-thumb" style="background:${escapeHtml(p.bg_color || '#14191f')}">
@@ -1921,7 +2023,8 @@ if (window.CineUI) {
               <strong class="style-card-title" data-style-title="${escapeHtml(p.id)}">${escapeHtml(p.name)}</strong>
               ${isBuiltin ? '' : `<button type="button" class="inline-edit-icon" data-rename-style="${escapeHtml(p.id)}" data-style-name="${escapeHtml(p.name)}" title="Đổi tên Style" aria-label="Đổi tên Style">${icon('edit')}</button>`}
             </div>
-            <small>${escapeHtml(p.source_video || (isBuiltin ? 'Style có sẵn' : 'Video mẫu'))} · ${escapeHtml(p.visual_mode || '2D')}</small>
+            <small><span class="dna-family-tag">${escapeHtml(famLabel)}</span> · ${escapeHtml(p.source_video || (isBuiltin ? 'Style có sẵn' : 'Video mẫu'))}</small>
+            ${summaryLine ? `<small style="opacity:0.82">${escapeHtml(summaryLine)}</small>` : ''}
             <div class="button-row">
               <button type="button" class="button button-tiny button-primary" data-use-style="${escapeHtml(p.id)}">Dùng Style này</button>
               ${isBuiltin ? '' : `<button type="button" class="button button-tiny button-danger-soft" data-del-style="${escapeHtml(p.id)}">Xóa</button>`}
